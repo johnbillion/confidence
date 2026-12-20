@@ -152,6 +152,57 @@ class FlowsTest {
     }
 
     @Test
+    fun unsettleASettledSessionFromItsMenu() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            settleOne("menu unsettle")
+            compose.onNodeWithTag("open-settled").performClick()
+            compose.onNodeWithText("menu unsettle").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-menu"), 5_000)
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("settle").assertDoesNotExist()
+            compose.onNodeWithTag("unsettle").performClick()
+            compose.waitUntil(10_000) { t.onServer { sessions.values.single().status } != SessionStatus.Settled }
+            compose.onNodeWithTag("session-menu").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun swipeASettledSessionToUnsettleIt() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            settleOne("swipe unsettle")
+            compose.onNodeWithTag("open-settled").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-swipe"), 5_000)
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
+            compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
+            assertTrue(t.onServer { sessions.values.single().status != SessionStatus.Settled })
+        }
+    }
+
+    @Test
+    fun swipeASettledSessionToDeleteIt() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            settleOne("swipe delete")
+            compose.onNodeWithTag("open-settled").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-swipe"), 5_000)
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeLeft() }
+            compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
+            assertTrue(t.onServer { sessions.values.single().trashedAt != null })
+        }
+    }
+
+    /** Starts a session, settles it from its menu and waits on the home screen. */
+    private fun settleOne(prompt: String) {
+        startSession(prompt)
+        compose.waitUntilAtLeastOneExists(hasText("You said: $prompt"), 10_000)
+        compose.onNodeWithTag("session-menu").performClick()
+        compose.onNodeWithTag("settle").performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("open-settled"), 10_000)
+    }
+
+    @Test
     fun aSessionSwipedToSettleInAProjectListComesBackSettled() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {
