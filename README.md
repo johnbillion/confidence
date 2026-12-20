@@ -1,2 +1,109 @@
-# confidence
-Personal agent client: Linux server, native Android and macOS apps, over Tailscale
+# Confidence
+
+A single-user agent client. Coding agents (Claude, Codex and agents that speak the Agent Client
+Protocol) run on an Ubuntu server, and native clients drive them over Tailscale. This repository
+holds the server and the Android app; a macOS app comes later.
+
+- `server/`: Node and TypeScript server, CLI and MCP server.
+- `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
+  examples for every type. TypeScript and Kotlin types are generated from it.
+- `android/`: the Android app (Kotlin, Jetpack Compose).
+- `scenarios/`: client behaviour scenarios shared by the Android tests and future clients.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building and testing.
+
+## How it fits together
+
+```
+Android app ──HTTPS/WebSocket over Tailscale──▶ tailscale serve ──▶ 127.0.0.1:7420 Confidence server
+                                                                         │
+                         Claude (Agent SDK) ◀───────────────────────────┤
+                         Codex (codex app-server, JSON-RPC over stdio) ◀─┤
+                         ACP agents (JSON-RPC over stdio) ◀──────────────┘
+```
+
+- The server listens on localhost only. `tailscale serve` gives it an HTTPS address on your
+  tailnet and forwards to it.
+- There is no sign-in. Each connection is checked with Tailscale: the server reads the
+  `Tailscale-User-Login` header that `tailscale serve` adds, looks up the connecting address with
+  the Tailscale LocalAPI (`whois`), and accepts only devices owned by the same Tailscale user as the
+  server.
+- Every feature is an operation in the registry in `schema/confidence.schema.yaml`, with a kind:
+  `read`, `change`, `reversible` (names its undo operation) or `permanent` (carries confirmation
+  text). The WebSocket API, the `confidence` CLI and the MCP server are generated from it.
+- Agent events are normalised into one event model (messages, reasoning, tool calls and results,
+  file changes, plans, approvals and questions, turn start and end) and kept in a SQLite event log
+  with per-session sequence numbers. Clients catch up from their last sequence number.
+
+## Install the server
+
+Requirements: Ubuntu with Node 24, git, Tailscale, and the `claude` and `codex` CLIs logged in.
+
+```sh
+git clone https://github.com/johnbillion/confidence.git
+cd confidence
+npm ci
+node server/bin/confidence.js install
+```
+
+`install` writes `~/.config/systemd/user/confidence.service`, then enables and starts it. Use
+`node server/bin/confidence.js install --print` to see the unit without installing it. To keep the
+server running while you are logged out:
+
+```sh
+loginctl enable-linger "$USER"
+```
+
+Then publish it on your tailnet, HTTPS only, reachable only from your tailnet:
+
+```sh
+tailscale serve --bg --https=443 http://127.0.0.1:7420
+```
+
+The app connects to `https://<machine>.<tailnet>.ts.net`. Check it with
+`tailscale serve status`. Logs: `journalctl --user -u confidence -f`.
+
+Settings:
+
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `CONFIDENCE_PORT` | `7420` | Local port. |
+| `CONFIDENCE_DATA_DIR` | `~/.confidence` | Database, local token, the "No project" folder. |
+| `CONFIDENCE_ACP_AGENTS` | none | JSON list of ACP agents, for example `[{"id":"gemini","name":"Gemini","command":"gemini","args":["--experimental-acp"]}]`. The same list can go in `~/.confidence/acp-agents.json`. |
+| `CONFIDENCE_TEST_MODE` | off | `1` adds the scripted fake agents. |
+
+## The `confidence` command
+
+Every operation is a subcommand:
+
+```sh
+confidence --help
+confidence sessions.list --view active
+confidence projects.add --path ~/code/thing
+confidence sessions.fork --help
+```
+
+On the server the CLI authenticates with `~/.confidence/local-token`. Inside agent sessions it is on
+`PATH` and uses the session's own token, so the guard rails below apply to it.
+
+## Agents controlling Confidence
+
+Agent sessions get the Confidence MCP server by default and the CLI on `PATH`, so a prompt can do
+anything the app can. The server enforces the guard rails for every operation an agent runs,
+whichever way it calls it, before the operation runs:
+
+- `read` operations run freely.
+- `reversible` operations run without asking and show Undo in the app.
+- `permanent` operations always ask for confirmation in the app.
+- Changing a setting always asks first. Sessions that run Codex or ACP agents with approvals off do
+  not get the settings tools at all.
+- Agents can never change guard rails (settings marked `changeableBy: user`), their own
+  permissions, or answer approvals.
+- Every operation an agent runs is in the audit log (`confidence audit.list`).
+
+## "No project"
+
+Sessions without a project run in `~/.confidence/home`, one hidden folder shared by all of them.
+It has its own `AGENTS.md` (no `CLAUDE.md`; Claude gets the same text as extra instructions),
+`skills/` and `memory/`. It is a git repository, and the server commits after each turn so changes
+can be undone.
