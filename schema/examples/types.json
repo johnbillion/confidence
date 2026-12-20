@@ -37,7 +37,7 @@
     {"name": "confidence", "path": "/home/me/code/confidence", "isDir": true, "isGitRepo": true},
     {"name": "notes.txt", "path": "/home/me/notes.txt", "isDir": false}
   ],
-  "SessionStatus": ["idle", "running", "waiting", "settled", "error"],
+  "SessionStatus": ["idle", "running", "waiting", "background", "settled", "error"],
   "ForkMethod": ["native", "replay"],
   "ForkInfo": [
     {"sessionId": "s-1", "sequence": 12, "method": "replay"}

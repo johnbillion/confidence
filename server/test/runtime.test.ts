@@ -52,6 +52,31 @@ test('a turn the agent starts by itself ends, and the next message starts a new 
   assert.equal(r.delivery, 'started');
 });
 
+test('a session with background work rests as background, then idle when the work ends', async () => {
+  const id = await create(script([{ background: true }, { text: 'watching checks' }, { later: [{ background: false }, { text: 'checks passed' }], afterMs: 50 }]), { agent: 'fake-steer' });
+  await waitForEvent(server.app, id, turnEnded);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'background');
+  await waitUntil(() => types(id).filter((t) => t === 'turnEnded').length === 2);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'idle');
+});
+
+test('background work that ends during a later turn leaves the session idle after it', async () => {
+  const id = await create(script([{ background: true }, { text: 'started' }]), { agent: 'fake-steer' });
+  await waitForEvent(server.app, id, turnEnded);
+  await waitUntil(() => server.app.store.getSession(id)?.status === 'background');
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: script([{ background: false }, { text: 'done' }]) });
+  await waitUntil(() => types(id).filter((t) => t === 'turnEnded').length === 2);
+  assert.equal(server.app.store.getSession(id)?.status, 'idle');
+});
+
+test('settling a session with background work settles it', async () => {
+  const id = await create(script([{ background: true }, { text: 'started' }]));
+  await waitForEvent(server.app, id, turnEnded);
+  await waitUntil(() => server.app.store.getSession(id)?.status === 'background');
+  await phone.run('sessions.settle', { sessionId: id });
+  assert.equal(server.app.store.getSession(id)?.status, 'settled');
+});
+
 test('a message sent during a turn is queued when the agent cannot steer, and runs next', async () => {
   const id = await create(script([{ sleep: 150 }, { text: 'first done' }]));
   const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'second' });

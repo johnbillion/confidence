@@ -45,6 +45,7 @@ export class ClaudeAgent implements AgentAdapter {
   private config!: AgentConfig;
   private interrupted = false;
   private inTurn = false;
+  private background = false;
   // Streamed blocks are matched to finished blocks by their order within an API message.
   private streamCounters = new Map<string, number>();
   private finalCounters = new Map<string, number>();
@@ -58,6 +59,8 @@ export class ClaudeAgent implements AgentAdapter {
   async start(o: AgentStartOptions): Promise<void> {
     this.config = o.config;
     this.sessionId = o.resume;
+    // The SDK sends the background task set only on change, never at process start.
+    this.setBackground(false);
     this.inbox = new Inbox();
     const canUseTool: CanUseTool = (name, input, opts) => this.canUseTool(name, input, opts.suggestions);
     this.q = query({
@@ -170,6 +173,12 @@ export class ClaudeAgent implements AgentAdapter {
     }
   }
 
+  private setBackground(active: boolean) {
+    if (active === this.background) return;
+    this.background = active;
+    this.host.backgroundWork(active);
+  }
+
   private itemFor(map: Map<string, number>, messageId: string, kind: string) {
     const key = `${messageId}:${kind}`;
     const n = map.get(key) ?? 0;
@@ -219,6 +228,10 @@ export class ClaudeAgent implements AgentAdapter {
           const output = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c: any) => c.text ?? '').join('') : '';
           this.host.emit({ type: 'toolResult', itemId: block.tool_use_id, output: output.slice(0, 20000), ...(block.is_error ? { isError: true } : {}) });
         }
+        return;
+      }
+      case 'system': {
+        if (m.subtype === 'background_tasks_changed') this.setBackground(m.tasks.some((t) => !t.ambient));
         return;
       }
       case 'result': {
