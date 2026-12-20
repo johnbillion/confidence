@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow
+
+name: Lint workflow files
+on:
+  pull_request:
+    branches:
+      - '**'
+    paths:
+      # Only run when changes are made to workflow files.
+      - '.github/workflows/**'
+  push:
+    branches:
+      - trunk
+    paths:
+      # Only run when changes are made to workflow files.
+      - '.github/workflows/**'
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    permissions:
+      security-events: write # Required for codeql-action/upload-sarif to upload SARIF files.
+      actions: read          # Needed for codeql-action/upload-sarif to read workflow run info.
+      contents: read         # Needed to clone the repo.
+    uses: johnbillion/plugin-infrastructure/.github/workflows/reusable-workflow-lint.yml@b10f3df5caee83f5f1e11efcc44ed314706b053c # 4.1.0
+
+  lockfile:
+    name: Verify actions lockfile
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # Needed to clone the repo.
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify actions lockfile
+        uses: github/gh-actions-lock@verify/v0.5.1
+        with:
+          args: --verify --fail-on-warning
