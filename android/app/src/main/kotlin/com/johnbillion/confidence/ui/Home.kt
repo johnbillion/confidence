@@ -166,7 +166,7 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { AppSnackbarHost(snackbar) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { nav.go(Screen.NewSession(null)) },

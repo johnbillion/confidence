@@ -78,7 +78,7 @@ fun ProjectScreen(projectId: String, nav: Nav, snackbar: SnackbarHostState) {
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { AppSnackbarHost(snackbar) },
         floatingActionButton = {
             ExtendedFloatingActionButton(onClick = { nav.go(Screen.NewSession(projectId)) }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("New session") })
         },
@@ -107,7 +107,7 @@ fun NewProjectScreen(nav: Nav, snackbar: SnackbarHostState) {
     var picking by remember { mutableStateOf(false) }
     val tabs = listOf("New", "Clone", "Existing folder")
 
-    Scaffold(topBar = { BackBar("Add project", nav) }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    Scaffold(topBar = { BackBar("Add project", nav) }, snackbarHost = { AppSnackbarHost(snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             ConnectionBanner(server)
             PrimaryTabRow(selectedTabIndex = tab) {
@@ -193,7 +193,7 @@ fun TrashScreen(nav: Nav, snackbar: SnackbarHostState) {
     val server = state.current ?: return
     val sessions = server.sessions.filter { it.trashedAt != null }.sortedByDescending { it.trashedAt }
     val projects = server.projects.filter { it.trashedAt != null }
-    Scaffold(topBar = { BackBar("Trash", nav) }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    Scaffold(topBar = { BackBar("Trash", nav) }, snackbarHost = { AppSnackbarHost(snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             ConnectionBanner(server)
             Text("Items here are deleted for good after 30 days.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
