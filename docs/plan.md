@@ -379,6 +379,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
 - [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
 - [x] Active list screen in the app
+- [x] App: "Settled sessions" row under the active list opens a list of settled sessions across projects, newest activity first
 - [x] App: swipe a session left to right in a session list to settle it; right to left has no action yet
 - [x] App: session rows show the status as an icon in a left column; no project name in a project's own list
 - [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
