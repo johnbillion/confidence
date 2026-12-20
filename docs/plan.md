@@ -355,6 +355,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it. On Android, swiping a session left to right in a session list settles it. Swiping right to left is recognised but has no action yet.
 - **Delete:** a separate action from the list (context menu on macOS; on Android, still to decide, possibly the right-to-left swipe). It moves the session to the trash, with Undo; deleting it for good from the trash asks first.
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
+- **Session rows:** each row shows its status as an icon with a short label in a column on the left. The project name shows under the title, except in a project's own session list.
 - **Drafts:** text typed and not sent is kept on the device. A new session that was never sent shows in the session lists as a draft, with its project and agent options, and opens back into the start screen with the text filled in. An unsent message in an existing session is put back in its message box. Clearing the text or sending removes the draft. Drafts are per device and never reach the server.
 
 **Status**
@@ -373,6 +374,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
 - [x] Active list screen in the app
 - [x] App: swipe a session left to right in a session list to settle it; right to left has no action yet
+- [x] App: session rows show the status as an icon in a left column; no project name in a project's own list
 - [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
 - [x] App: an unsent message in an existing session is saved and put back in the message box
 

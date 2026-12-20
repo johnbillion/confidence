@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
  * has no action yet and springs back.
  */
 @Composable
-fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav) {
+fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav, showProject: Boolean = true) {
     val actions = LocalActions.current
     val scope = rememberCoroutineScope()
     val state = rememberSwipeToDismissBoxState()
@@ -59,6 +59,6 @@ fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav) {
             }
         },
     ) {
-        SessionRow(s, server, nav)
+        SessionRow(s, server, nav, showProject)
     }
 }
