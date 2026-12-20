@@ -92,6 +92,9 @@ private fun App(snackbar: SnackbarHostState) {
             override fun back() {
                 if (stack.size > 1) stack.removeAt(stack.lastIndex)
             }
+            override fun home() {
+                stack.removeRange(1, stack.size)
+            }
         }
     }
     if (!state.loaded) return

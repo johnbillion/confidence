@@ -284,6 +284,7 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                         DropdownMenuItem(text = { Text("Settle") }, modifier = Modifier.testTag("settle"), onClick = {
                             menu = false
                             actions.run("sessions.settle", json("sessionId" to sessionId), "Settled")
+                            nav.home()
                         })
                         DropdownMenuItem(text = { Text("Delete") }, onClick = {
                             menu = false
