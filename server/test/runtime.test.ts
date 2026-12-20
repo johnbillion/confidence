@@ -1,0 +1,209 @@
+// Session behaviour with the scripted fake agent: streaming, steering and queueing, stop and
+// force stop, approvals, settling, agent switches, forks and the No project folder.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fakeAgentLog } from '../src/agents/fake.ts';
+import { FORCE_STOP_MS } from '../src/runtime.ts';
+import { newId } from '../src/util.ts';
+import type { Client } from '../src/client.ts';
+import type { EventBody } from '../src/generated/protocol.ts';
+import { isEvent, script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
+
+let server: TestServer;
+let phone: Client;
+
+before(async () => {
+  server = await startServer();
+  phone = await server.device();
+});
+after(() => server.close());
+
+const bodies = (sessionId: string) => server.app.events.read(sessionId, 0).map((e) => e.body);
+const types = (sessionId: string) => bodies(sessionId).map((b) => b.type);
+
+async function create(prompt: string, config?: { agent?: string }) {
+  const sessionId = newId('s-');
+  await phone.run('sessions.create', { sessionId, prompt, ...(config ? { config } : {}) });
+  return sessionId;
+}
+
+test('a turn streams text, then a final message, with sequence numbers in order', async () => {
+  const id = await create(script([{ text: 'Hello there, friend', chunks: 4 }, { tool: 'Bash', input: { command: 'ls' }, output: 'a b' }, { plan: [{ text: 'Do it', status: 'inProgress' }] }]));
+  await waitForEvent(server.app, id, turnEnded);
+  const t = types(id);
+  assert.equal(t[0], 'userMessage');
+  assert.ok(t.includes('textDelta'));
+  assert.ok(t.indexOf('message') > t.indexOf('textDelta'));
+  assert.ok(t.includes('toolCall') && t.includes('toolResult') && t.includes('plan'));
+  assert.equal(t.at(-1), 'turnEnded');
+  const seqs = server.app.events.read(id, 0).map((e) => e.sequence);
+  assert.deepEqual(seqs, seqs.map((_, i) => i + 1));
+});
+
+test('a message sent during a turn is queued when the agent cannot steer, and runs next', async () => {
+  const id = await create(script([{ sleep: 150 }, { text: 'first done' }]));
+  const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'second' });
+  assert.equal(r.delivery, 'queued');
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: second');
+  assert.equal(types(id).filter((t) => t === 'turnStarted').length, 2);
+});
+
+test('a message sent during a turn steers when the agent can', async () => {
+  const id = await create(script([{ sleep: 150 }, { text: 'first done' }]), { agent: 'fake-steer' });
+  const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'also this' });
+  assert.equal(r.delivery, 'steered');
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'Steered: also this');
+  assert.equal(types(id).filter((t) => t === 'turnStarted').length, 1);
+});
+
+test('stop interrupts the turn', async () => {
+  const id = await create(script([{ hang: true }]));
+  await waitUntil(() => server.app.runtime.isTurnActive(id));
+  const r = await phone.run('sessions.stop', { sessionId: id });
+  assert.equal(r.forced, false);
+  const e = await waitForEvent(server.app, id, turnEnded);
+  assert.equal((e.body as { outcome: string }).outcome, 'interrupted');
+});
+
+test('stop force stops an agent that does not confirm within about 2 seconds', async () => {
+  const id = await create(script([{ hang: true, ignoreInterrupt: true }]));
+  await waitUntil(() => server.app.runtime.isTurnActive(id));
+  const started = Date.now();
+  await phone.run('sessions.stop', { sessionId: id });
+  await waitForEvent(server.app, id, turnEnded, FORCE_STOP_MS + 2000);
+  const took = Date.now() - started;
+  assert.ok(took >= FORCE_STOP_MS - 50 && took < FORCE_STOP_MS + 1000, `force stop took ${took} ms`);
+  assert.ok(bodies(id).some((b) => b.type === 'notice' && b.text.startsWith('Force stopped')));
+  // The next message starts a fresh agent.
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'still there?' });
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: still there?');
+});
+
+test('questions are answered from the client', async () => {
+  const id = await create(script([{ question: 'Which database?', choices: ['SQLite', 'Postgres'] }]));
+  const req = await waitForEvent(server.app, id, (b) => b.type === 'approvalRequested');
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'waiting');
+  const body = req.body as Extract<EventBody, { type: 'approvalRequested' }>;
+  assert.deepEqual(body.questions?.[0].choices, ['SQLite', 'Postgres']);
+  await phone.run('approvals.answer', { sessionId: id, requestId: body.requestId, optionId: 'answer', answers: { q1: 'SQLite' } });
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'Answer: SQLite');
+});
+
+test('settle stops the agent, closes terminals, keeps history; a message reopens it', async () => {
+  const id = await create('hi');
+  await waitForEvent(server.app, id, turnEnded);
+  await phone.run('terminal.open', { sessionId: id });
+  const before = server.app.events.currentSequence(id);
+  const r = await phone.run('sessions.settle', { sessionId: id });
+  assert.equal(r.session.status, 'settled');
+  assert.equal(server.app.runtime.hasAgent(id), false);
+  assert.equal(server.app.terminals.list(id).length, 0);
+  assert.ok(server.app.events.currentSequence(id) > before);
+  const active = await phone.run('sessions.list', { view: 'active' });
+  assert.ok(!active.sessions.some((s) => s.id === id));
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'back again' });
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: back again');
+  assert.notEqual((await phone.run('sessions.get', { sessionId: id })).session.status, 'settled');
+});
+
+test('changing agent mid-session continues on the new agent by replaying history', async () => {
+  const id = await create('remember the word banana');
+  await waitForEvent(server.app, id, turnEnded);
+  await phone.run('sessions.configure', { sessionId: id, config: { agent: 'fake-steer' } });
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'what was the word?' });
+  await waitForEvent(server.app, id, (b) => b.type === 'turnEnded' && server.app.events.read(id, 0).filter((e) => e.body.type === 'turnEnded').length === 2);
+  const prompt = fakeAgentLog.at(-1)!.prompt;
+  assert.match(prompt, /remember the word banana/);
+  assert.match(prompt, /what was the word\?$/);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.config.agent, 'fake-steer');
+});
+
+test('model changes apply from the next turn', async () => {
+  const id = await create(script([{ sleep: 100 }, { text: 'one' }]));
+  await phone.run('sessions.configure', { sessionId: id, config: { model: 'fake-large' } });
+  assert.equal(fakeAgentLog.at(-1)!.config.model, undefined);
+  await waitForEvent(server.app, id, turnEnded);
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'two' });
+  await waitUntil(() => fakeAgentLog.at(-1)!.prompt === 'two');
+  assert.equal(fakeAgentLog.at(-1)!.config.model, 'fake-large');
+});
+
+test('fork falls back to replay when the agent cannot fork, and says so', async () => {
+  const id = await create('the code word is kiwi', { agent: 'fake-steer' });
+  await waitForEvent(server.app, id, turnEnded);
+  const fork = await phone.run('sessions.fork', { sessionId: id, atSequence: server.app.events.currentSequence(id), newSessionId: newId('s-') });
+  assert.equal(fork.session.forkedFrom?.method, 'replay');
+  assert.ok(bodies(fork.session.id).some((b) => b.type === 'notice' && /Forked by replay/.test(b.text)));
+  await phone.run('sessions.send', { sessionId: fork.session.id, messageId: newId('c-'), text: 'say it' });
+  await waitUntil(() => fakeAgentLog.at(-1)!.prompt.endsWith('say it'));
+  assert.match(fakeAgentLog.at(-1)!.prompt, /kiwi/);
+});
+
+test('a native fork resumes from the forked agent session and copies history up to the message', async () => {
+  const id = await create('one');
+  await waitForEvent(server.app, id, turnEnded);
+  const firstEnd = server.app.events.currentSequence(id);
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'two' });
+  await waitUntil(() => bodies(id).filter((b) => b.type === 'turnEnded').length === 2);
+  const fork = await phone.run('sessions.fork', { sessionId: id, atSequence: firstEnd, newSessionId: newId('s-') });
+  assert.equal(fork.session.forkedFrom?.method, 'native');
+  const texts = bodies(fork.session.id).filter((b) => b.type === 'userMessage').map((b) => (b as { text: string }).text);
+  assert.deepEqual(texts, ['one']);
+  assert.equal(server.app.cwdFor(server.app.store.getSession(fork.session.id)!), server.app.cwdFor(server.app.store.getSession(id)!));
+});
+
+test('No project sessions run in the shared home folder, which commits after each turn', async () => {
+  const id = await create(script([{ text: 'noted' }]));
+  await waitForEvent(server.app, id, turnEnded);
+  const cwd = server.app.cwdFor(server.app.store.getSession(id)!);
+  assert.equal(cwd, server.app.homeProjectPath);
+  const log = execFileSync('git', ['log', '--oneline'], { cwd, encoding: 'utf8' });
+  assert.match(log, /Set up the No project folder/);
+});
+
+test('a resent command runs once', async () => {
+  const id = await create('x');
+  await waitForEvent(server.app, id, turnEnded);
+  const commandId = newId('c-');
+  const a = await phone.command('sessions.send', { sessionId: id, messageId: commandId, text: 'only once' }, commandId);
+  const b = await phone.command('sessions.send', { sessionId: id, messageId: commandId, text: 'only once' }, commandId);
+  assert.equal(a.ok, true);
+  assert.equal(b.duplicate, true);
+  await waitUntil(() => bodies(id).filter((x) => x.type === 'turnEnded').length === 2);
+  assert.equal(bodies(id).filter((x) => x.type === 'userMessage' && x.text === 'only once').length, 1);
+});
+
+test('subscribing from a cursor sends missed events, then live ones', async () => {
+  const id = await create('catch me up');
+  await waitForEvent(server.app, id, turnEnded);
+  const client = await server.device();
+  client.send({ type: 'subscribe', sessionId: id, afterSequence: 1 });
+  await client.waitFor(isEvent(id, turnEnded));
+  const got = client.messages.filter((m) => m.type === 'sessionEvent').map((m) => (m as { event: { sequence: number } }).event.sequence);
+  assert.equal(got[0], 2);
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'live' });
+  await client.waitFor(isEvent(id, (b) => b.type === 'message' && b.text === 'You said: live'));
+});
+
+test('clients are told when lists change', async () => {
+  const id = await create('notify me');
+  await phone.waitFor((m) => m.type === 'changed' && m.topic === 'sessions' && m.id === id);
+});
+
+test('push notifications go out when no device is connected', async () => {
+  const s = await startServer();
+  try {
+    const local = await s.local();
+    await local.run('push.register', { token: 't', platform: 'android' }).catch(() => {});
+    s.app.store.putPushToken('dev', 'push-token', 'android', 1);
+    const id = newId('s-');
+    await local.run('sessions.create', { sessionId: id, prompt: script([{ approval: 'deploy' }]) });
+    await waitForEvent(s.app, id, (b) => b.type === 'approvalRequested');
+    await waitUntil(() => s.push.sent.length > 0);
+    assert.equal(s.push.sent[0].notification.kind, 'approval');
+    assert.equal(s.push.sent[0].token, 'push-token');
+  } finally {
+    await s.close();
+  }
+});

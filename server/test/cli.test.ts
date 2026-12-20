@@ -1,0 +1,89 @@
+// The CLI and MCP server are generated from the registry; check they reach every operation.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { operations, type OperationSpec } from '../src/generated/protocol.ts';
+import { parseArgs, usage } from '../src/cli/main.ts';
+import { agentTools, toolName } from '../src/cli/mcp.ts';
+import { unitFile } from '../src/cli/install.ts';
+import { Client } from '../src/client.ts';
+import { newId } from '../src/util.ts';
+import { startServer, turnEnded, waitForEvent, type TestServer } from './helpers.ts';
+
+const run = promisify(execFile);
+const bin = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'bin/confidence');
+
+let server: TestServer;
+before(async () => {
+  server = await startServer();
+});
+after(() => server.close());
+
+test('the CLI lists every operation', () => {
+  const text = usage();
+  for (const op of Object.keys(operations)) assert.ok(text.includes(op), op);
+});
+
+test('CLI flags are typed from the input schema', () => {
+  const spec = operations['sessions.events'] as OperationSpec;
+  assert.deepEqual(parseArgs(spec, ['--sessionId', 's-1', '--afterSequence', '4']), { sessionId: 's-1', afterSequence: 4 });
+  assert.deepEqual(parseArgs(operations['fs.list'] as OperationSpec, ['--showHidden']), { showHidden: true });
+  assert.deepEqual(parseArgs(operations['settings.set'] as OperationSpec, ['--key', 'push.enabled', '--scope', 'server', '--value', 'false']), { key: 'push.enabled', scope: 'server', value: false });
+  assert.throws(() => parseArgs(spec, ['--nope', '1']), /no field nope/);
+});
+
+test('the CLI runs operations against the server', async () => {
+  const env = { ...process.env, CONFIDENCE_URL: server.url, CONFIDENCE_TOKEN: server.app.localToken };
+  const { stdout } = await run(bin, ['projects.list'], { env });
+  assert.ok((JSON.parse(stdout) as { projects: unknown[] }).projects.length > 0);
+  const failed = await run(bin, ['sessions.get', '--sessionId', 'missing'], { env }).catch((e) => e as { code: number; stderr: string });
+  assert.equal((failed as { code: number }).code, 1);
+  assert.match((failed as { stderr: string }).stderr, /not_found/);
+});
+
+test('the CLI asks before a permanent operation and cancels without a terminal', async () => {
+  const env = { ...process.env, CONFIDENCE_URL: server.url, CONFIDENCE_TOKEN: server.app.localToken };
+  const r = await run(bin, ['sessions.purge', '--sessionId', 'x'], { env }).catch((e) => e as { code: number; stderr: string });
+  assert.equal((r as { code: number }).code, 1);
+  assert.match((r as { stderr: string }).stderr, /Cancelled/);
+});
+
+test('the MCP server exposes the operations agents may run', async () => {
+  const sessionId = newId('s-');
+  const phone = await Client.connect(server.url, { 'tailscale-user-login': 'me@example.com', 'x-forwarded-for': '100.64.0.2' });
+  await phone.run('sessions.create', { sessionId, prompt: 'hi' });
+  await waitForEvent(server.app, sessionId, turnEnded);
+  const launch = (server.app as unknown as { launch(s: unknown, c: unknown): { env: Record<string, string>; mcp: { command: string; args: string[] } } }).launch(server.app.store.getSession(sessionId), server.app.store.getSession(sessionId)!.config);
+  const transport = new StdioClientTransport({ command: launch.mcp.command, args: launch.mcp.args, env: { ...process.env, ...launch.env } as Record<string, string> });
+  const mcp = new McpClient({ name: 'test', version: '1' });
+  await mcp.connect(transport);
+  try {
+    const { tools } = await mcp.listTools();
+    const names = tools.map((t) => t.name).sort();
+    assert.deepEqual(names, agentTools(true).map((s) => toolName(s.name)).sort());
+    assert.ok(!names.includes('approvals_answer'));
+    const r = await mcp.callTool({ name: 'sessions_get', arguments: { sessionId } });
+    assert.match((r.content as { text: string }[])[0].text, new RegExp(sessionId));
+  } finally {
+    await mcp.close();
+    phone.close();
+  }
+});
+
+test('the MCP server leaves out settings tools when they are off', () => {
+  const names = agentTools(false).map((s) => s.name);
+  assert.ok(!names.includes('settings.set'));
+  assert.ok(!names.includes('sessions.configure'));
+  assert.ok(names.includes('settings.list'));
+});
+
+test('the systemd unit runs the server', () => {
+  const unit = unitFile('/usr/bin/node', '/opt/confidence/server/bin/confidence.js', 7420);
+  assert.match(unit, /ExecStart=\/usr\/bin\/node \/opt\/confidence\/server\/bin\/confidence.js serve/);
+  assert.match(unit, /WantedBy=default.target/);
+});
