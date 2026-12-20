@@ -1,0 +1,83 @@
+# The outbox: actions are kept locally, sent once, and resent in order after reconnecting.
+scenarios:
+  - id: outbox.offline-status
+    title: Actions taken offline are queued, then sent when the connection returns
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.send, input: {sessionId: s1, messageId: m1, text: one}}
+      - expect: {outbox: [{op: sessions.send, status: queued}]}
+      - network: online
+      - expect: {outbox: [{op: sessions.send, status: sent}], serverRan: [{op: sessions.send, text: one}]}
+
+  - id: outbox.order-per-session
+    title: Messages queued offline are sent in order, one at a time per session
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.send, input: {sessionId: s1, messageId: m1, text: one}}
+      - user: {op: sessions.send, input: {sessionId: s1, messageId: m2, text: two}}
+      - user: {op: sessions.send, input: {sessionId: s1, messageId: m3, text: three}}
+      - server: {respond: false}
+      - network: online
+      - expect: {outbox: [{op: sessions.send, status: sending}, {op: sessions.send, status: queued}, {op: sessions.send, status: queued}], serverRan: [{op: sessions.send, text: one}]}
+      - server: {respond: true}
+      - expect: {serverRan: [{op: sessions.send, text: one}, {op: sessions.send, text: two}, {op: sessions.send, text: three}]}
+
+  - id: outbox.offline-draft
+    title: A session started offline is a local draft whose first message is queued, and follow-ups go after it
+    given: {network: offline}
+    steps:
+      - user: {op: sessions.create, input: {sessionId: d1, prompt: plan the week, messageId: m1}}
+      - user: {op: sessions.send, input: {sessionId: d1, messageId: m2, text: and the weekend}}
+      - expect: {outbox: [{op: sessions.create, status: queued}, {op: sessions.send, status: queued}]}
+      - network: online
+      - expect: {serverRan: [{op: sessions.create, sessionId: d1}, {op: sessions.send, text: and the weekend}], server: {activeSessions: [d1]}}
+
+  - id: outbox.receipts.arrived
+    title: After a drop, a command the server already ran is not run again
+    given: {server: {projects: [{id: p1, name: Old}]}}
+    steps:
+      - server: {respond: false}
+      - user: {op: projects.rename, input: {projectId: p1, name: New}}
+      - expect: {outbox: [{op: projects.rename, status: sending}]}
+      - server: {cut: true}
+      - server: {respond: true}
+      - clock: {advance: 1000}
+      - expect: {connection: connected, outbox: [{op: projects.rename, status: sent}], serverRan: [projects.rename], serverReceived: {projects.rename: 1, commands.receipts: 1}}
+
+  - id: outbox.receipts.missing
+    title: After a drop, a command the server never got is resent
+    given: {server: {projects: [{id: p1, name: Old}]}}
+    steps:
+      - server: {dropIncoming: 1}
+      - user: {op: projects.rename, input: {projectId: p1, name: New}}
+      - expect: {outbox: [{op: projects.rename, status: sending}]}
+      - server: {cut: true}
+      - clock: {advance: 1000}
+      - expect: {outbox: [{op: projects.rename, status: sent}], serverRan: [projects.rename], server: {projects: {p1: {name: New}}}}
+
+  - id: outbox.lost-result
+    title: A lost result is recovered by asking for receipts after reconnecting
+    given: {server: {projects: [{id: p1, name: Old}]}}
+    steps:
+      - server: {dropResults: 1}
+      - user: {op: projects.rename, input: {projectId: p1, name: New}}
+      - expect: {outbox: [{op: projects.rename, status: sending}]}
+      - server: {cut: true}
+      - clock: {advance: 1000}
+      - expect: {outbox: [{op: projects.rename, status: sent}], serverRan: [projects.rename]}
+
+  - id: outbox.failed-and-retry
+    title: A command the server rejects shows as failed and can be retried
+    steps:
+      - user: {op: projects.rename, input: {projectId: missing, name: New}, as: bad}
+      - expect: {outbox: [{op: projects.rename, status: failed}]}
+      - user: {retry: bad}
+      - expect: {outbox: [{op: projects.rename, status: failed}], serverReceived: {projects.rename: 2}}
+
+  - id: outbox.failed-does-not-block
+    title: A failed command does not hold up later ones in the same lane
+    given: {server: {projects: [{id: p1, name: Old}]}}
+    steps:
+      - user: {op: projects.rename, input: {projectId: missing, name: New}}
+      - user: {op: projects.rename, input: {projectId: p1, name: New}}
+      - expect: {outbox: [{op: projects.rename, status: failed}, {op: projects.rename, status: sent}]}

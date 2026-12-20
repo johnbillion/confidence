@@ -1,0 +1,27 @@
+# Every permanent operation asks first. Cancelling at the prompt changes nothing.
+scenarios:
+  - id: permanent.sessions.purge.cancel.online
+    title: Cancel a permanent delete at the prompt, online
+    given: {server: {sessions: [{id: s1, title: Old chat, trashed: true}]}}
+    steps:
+      - user: {op: sessions.purge, input: {sessionId: s1}}
+      - expect: {confirmation: "Are you sure? This deletes the session and its history for good.", outbox: []}
+      - user: {confirm: false}
+      - expect: {confirmation: null, outbox: [], serverRan: [], server: {sessions: {s1: {trashed: true}}}}
+  - id: permanent.sessions.purge.cancel.offline
+    title: Cancel a permanent delete at the prompt, offline, and nothing is sent later
+    given: {network: offline, server: {sessions: [{id: s1, title: Old chat, trashed: true}]}}
+    steps:
+      - user: {op: sessions.purge, input: {sessionId: s1}}
+      - expect: {confirmation: "Are you sure? This deletes the session and its history for good."}
+      - user: {confirm: false}
+      - expect: {confirmation: null, outbox: []}
+      - network: online
+      - expect: {connection: connected, serverRan: [], server: {sessions: {s1: {trashed: true}}}}
+  - id: permanent.sessions.purge.confirm
+    title: Confirming a permanent delete runs it
+    given: {server: {sessions: [{id: s1, title: Old chat, trashed: true}]}}
+    steps:
+      - user: {op: sessions.purge, input: {sessionId: s1}}
+      - user: {confirm: true}
+      - expect: {confirmation: null, serverRan: [sessions.purge], server: {activeSessions: []}, outbox: [{op: sessions.purge, status: sent}]}

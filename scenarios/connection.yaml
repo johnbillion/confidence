@@ -1,0 +1,129 @@
+# Connection states, retries and heartbeats.
+scenarios:
+  - id: connection.no-network
+    title: With no network the client shows it and does not try to connect
+    given: {network: offline}
+    steps:
+      - expect: {connection: noNetwork, connectAttempts: 0}
+      - clock: {advance: 600000}
+      - expect: {connection: noNetwork, connectAttempts: 0}
+      - network: online
+      - expect: {connection: connected, connectAttempts: 1}
+
+  - id: connection.tailscale-down.no-vpn
+    title: Internet but no VPN transport shows Tailscale down and only probes every 60 seconds
+    given: {network: noVpn, server: {reachable: false}}
+    steps:
+      - expect: {connection: tailscaleDown, connectAttempts: 0}
+      - clock: {advance: 59000}
+      - expect: {connectAttempts: 0}
+      - clock: {advance: 1000}
+      - expect: {connection: tailscaleDown, connectAttempts: 1}
+      - clock: {advance: 30000}
+      - expect: {connectAttempts: 1}
+      - clock: {advance: 30000}
+      - expect: {connectAttempts: 2}
+      - server: {reachable: true}
+      - network: online
+      - expect: {connection: connected, connectAttempts: 3}
+
+  - id: connection.tailscale-down.no-dns
+    title: A server name that does not resolve also counts as Tailscale down
+    given: {network: noDns}
+    steps:
+      - expect: {connection: tailscaleDown, connectAttempts: 0}
+      - network: online
+      - expect: {connection: connected, connectAttempts: 1}
+
+  - id: connection.server-unreachable.backoff
+    title: An unreachable server is retried with jittered backoff from 1 to 30 seconds
+    given: {server: {reachable: false}}
+    steps:
+      - expect: {connection: serverUnreachable, connectAttempts: 1, retryDelayWithin: [500, 1000]}
+      - clock: {advance: 1000}
+      - expect: {connectAttempts: 2, retryDelayWithin: [1000, 2000]}
+      - clock: {advance: 2000}
+      - expect: {connectAttempts: 3, retryDelayWithin: [2000, 4000]}
+      - clock: {advance: 4000}
+      - expect: {connectAttempts: 4, retryDelayWithin: [4000, 8000]}
+      - clock: {advance: 8000}
+      - expect: {connectAttempts: 5, retryDelayWithin: [8000, 16000]}
+      - clock: {advance: 16000}
+      - expect: {connectAttempts: 6, retryDelayWithin: [15000, 30000]}
+      - clock: {advance: 30000}
+      - expect: {connectAttempts: 7, retryDelayWithin: [15000, 30000]}
+      - server: {reachable: true}
+      - clock: {advance: 30000}
+      - expect: {connection: connected}
+
+  - id: connection.server-unreachable.background
+    title: In the background retries back off further, up to 5 minutes
+    given: {foreground: false, server: {reachable: false}}
+    steps:
+      - clock: {advance: 1000000}
+      - expect: {connection: serverUnreachable, retryDelayWithin: [150000, 300000]}
+
+  - id: connection.network-change-resets
+    title: A network change resets backoff and tries at once
+    given: {server: {reachable: false}}
+    steps:
+      - clock: {advance: 15000}
+      - expect: {connectAttempts: 5}
+      - server: {reachable: true}
+      - network: noVpn
+      - expect: {connection: tailscaleDown}
+      - network: online
+      - expect: {connection: connected, connectAttempts: 6}
+
+  - id: connection.foreground-resets
+    title: Coming to the foreground resets backoff and tries at once
+    given: {foreground: false, server: {reachable: false}}
+    steps:
+      - clock: {advance: 60000}
+      - server: {reachable: true}
+      - user: {foreground: true}
+      - expect: {connection: connected}
+
+  - id: connection.foreground-probe.old-socket-dead
+    title: On foreground a dead old socket loses the race to a new one
+    steps:
+      - expect: {connection: connected, connectAttempts: 1}
+      - user: {foreground: false}
+      - server: {silence: true}
+      - user: {foreground: true}
+      - expect: {connection: connected, connectAttempts: 2, serverConnections: 1}
+      - user: {op: server.info, input: {}}
+      - expect: {serverReceived: {server.info: 1}}
+
+  - id: connection.foreground-probe.old-socket-alive
+    title: On foreground a live old socket answers the probe and the new one is dropped
+    steps:
+      - user: {foreground: false}
+      - user: {foreground: true}
+      - expect: {connection: connected, connectAttempts: 2, serverConnections: 1}
+
+  - id: connection.heartbeat
+    title: A connection that stops answering heartbeats is replaced
+    steps:
+      - expect: {connection: connected}
+      - server: {silence: true}
+      - clock: {advance: 20000}
+      - expect: {connection: connected}
+      - clock: {advance: 10000}
+      - expect: {connection: serverUnreachable}
+      - clock: {advance: 1000}
+      - expect: {connection: connected, connectAttempts: 2}
+
+  - id: connection.cursor-resume
+    title: After a drop the client resumes a session from its cursor with no gaps or repeats
+    given: {server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {open: s1}
+      - server: {emit: {sessionId: s1, text: one}}
+      - expect: {cache: {s1: {cursor: 1, events: 1}}}
+      - server: {cut: true}
+      - server: {emit: {sessionId: s1, text: two}}
+      - server: {emit: {sessionId: s1, text: three}}
+      - expect: {connection: serverUnreachable, cache: {s1: {cursor: 1, events: 1}}}
+      - clock: {advance: 1000}
+      - expect: {connection: connected, cache: {s1: {cursor: 3, events: 3}}}
