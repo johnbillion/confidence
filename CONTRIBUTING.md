@@ -41,6 +41,8 @@ in `server/src/agents/fake.ts`.
   connections mid-stream. It also runs standalone in front of a real server:
   `node server/src/testing/fault-proxy.ts --listen 7421 --target ws://127.0.0.1:7420/ws --delay 200`.
 - `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
+- `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
+  the QR code as terminal text and as a PNG, and the pairing message printed at start.
 
 ## Android
 
@@ -75,8 +77,13 @@ permanent operation has no `permanent.<op>.cancel.online` and `.cancel.offline` 
 
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
-an approval, settling a session, and cancelling a permanent delete. They use an in-memory database
-and the fake server from `:core`, so no real server is needed.
+an approval, settling a session, and cancelling a permanent delete. `PairingTest` covers the
+first-run pairing screen with a fake camera (scan, paste, the hidden address entry) and opening a
+`confidence://pair` link. They use an in-memory database and the fake server from `:core`, so no
+real server is needed.
+
+QR decoding itself is unit tested in `QrDecodeTest`, against the exact text the server prints
+(`android/app/src/test/resources/pairing-qr.txt`; a server test fails if the two drift apart).
 
 Create an API 37 emulator once:
 
@@ -100,7 +107,7 @@ emulator -avd confidence37 -no-window -no-snapshot -no-audio -memory 2048 &
 adb wait-for-device
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w -e class com.johnbillion.confidence.FlowsTest \
+adb shell am instrument -w -e class com.johnbillion.confidence.FlowsTest,com.johnbillion.confidence.PairingTest \
   com.johnbillion.confidence.test/androidx.test.runner.AndroidJUnitRunner
 adb emu kill
 ```

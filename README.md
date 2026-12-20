@@ -63,7 +63,26 @@ tailscale serve --bg --https=443 http://127.0.0.1:7420
 ```
 
 The app connects to `https://<machine>.<tailnet>.ts.net`. Check it with
-`tailscale serve status`. Logs: `journalctl --user -u confidence -f`.
+`tailscale serve status`. Logs: `journalctl --user -u confidence -f`. If port 443 is already used
+on the machine, publish on another port, for example `--https=7443`. The server finds the address
+from `tailscale serve`, whichever port it is on.
+
+### Pair your phone
+
+```sh
+node server/bin/confidence.js pair
+```
+
+This prints a QR code and a link, and saves the QR code as `~/.confidence/pairing.png`. Scan the
+QR code in the app, or open the link on the phone. Until a phone has connected, the server also
+prints them when it starts (see the logs above). Agents can get the same link with the
+`server.pair` operation over MCP.
+
+The link looks like
+`confidence://pair?v=1&url=https%3A%2F%2Fbox.tail1234.ts.net&name=box&id=srv-…`. It holds the
+server's tailnet address, its name and its id, and nothing secret: anyone can see it, and the
+server still lets in only your own devices, checked with Tailscale. Use
+`confidence pair --url https://host:port` if the address isn't the one `tailscale serve` shows.
 
 Settings:
 
@@ -84,8 +103,10 @@ cd android
 ./gradlew :app:installDebug
 ```
 
-On first start the app asks for the server address, for example `box.tail1234.ts.net`. More
-servers can be added later in Settings. The app never mentions servers while there is only one.
+On first start the app asks you to pair: scan the QR code from `confidence pair`, choose a
+screenshot or photo of it, or paste the link. The camera permission is asked for only when you
+tap Scan. Typing an address is still possible from the ⋮ menu. More servers can be added later in
+Settings, the same way. The app never mentions servers while there is only one.
 
 The app works offline. Everything you do is saved on the phone first and sent when the server can
 be reached. The banner at the top says why it can't be reached: no network, Tailscale off (with a
