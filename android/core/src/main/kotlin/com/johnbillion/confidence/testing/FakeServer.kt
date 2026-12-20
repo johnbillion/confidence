@@ -285,7 +285,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 val prompt = i.str("prompt")!!
                 val s = Session(
                     id = id, projectId = i.str("projectId"), title = prompt.lineSequence().first().take(60), status = SessionStatus.Running,
-                    config = mergeConfig(AgentConfig(agent = "fake", permissions = PermissionMode.Ask), patch), createdAt = now, lastActivityAt = now, lastSequence = 0,
+                    config = mergeConfig(AgentConfig(agent = "claude", permissions = PermissionMode.Ask), patch), createdAt = now, lastActivityAt = now, lastSequence = 0,
                 )
                 sessions[id] = s
                 turn(id, i.str("messageId") ?: id, prompt)

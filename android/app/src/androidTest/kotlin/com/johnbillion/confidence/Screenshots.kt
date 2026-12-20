@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -41,6 +42,12 @@ class Screenshots {
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun pressBack() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitForIdle()
+        Thread.sleep(400)
+    }
+
     private fun startSession(prompt: String) {
         compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 10_000)
         compose.onNodeWithTag("new-session").performClick()
@@ -63,13 +70,13 @@ class Screenshots {
             compose.onNodeWithTag("message-input").performTextInput("approve: git push origin main")
             compose.onNodeWithTag("send").performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("option-allow"), 10_000)
+            pressBack() // hides the keyboard
             shot("1-session-approval")
 
             compose.onNodeWithTag("agent-menu").performClick()
             shot("2-agent-menu")
-            androidx.test.espresso.Espresso.pressBack()
-
-            androidx.test.espresso.Espresso.pressBack()
+            pressBack()
+            compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("session-row"), 5_000)
             shot("3-home")
 

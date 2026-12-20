@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.johnbillion.confidence.protocol.OperationKind
+import com.johnbillion.confidence.protocol.Operations
 import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.sync.NetworkState
 import org.junit.Assert.assertEquals
@@ -45,7 +47,8 @@ class FlowsTest {
             t.network.state.value = NetworkState.Online
             compose.waitUntilAtLeastOneExists(hasText("You said: hello from the train"), 10_000)
             compose.waitUntilDoesNotExist(hasTestTag("message-status"), 5_000)
-            assertEquals(listOf("sessions.create"), t.onServer { ran.map { it.op }.filter { it.startsWith("sessions.") } })
+            val changes = t.onServer { ran.map { it.op }.filter { it.startsWith("sessions.") && Operations.all[it]?.kind != OperationKind.Read } }
+            assertEquals(listOf("sessions.create"), changes)
         }
     }
 
