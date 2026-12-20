@@ -84,28 +84,26 @@ fun SettingsScreen(nav: Nav, snackbar: SnackbarHostState) {
                 items(serverSettings, key = { it.scope + it.key }) { e -> SettingRow(e, deviceSetting = false) { v -> actions.run("settings.set", json("key" to e.key, "scope" to e.scope, "value" to v), "Setting changed") } }
             }
             item { SectionTitle("History") }
-            item { ListItem(headlineContent = { Text("Undo history") }, supportingContent = { Text("Undo earlier changes") }, modifier = Modifier.clickable { nav.go(Screen.UndoHistory) }) }
+            item { ListItem(supportingContent = { Text("Undo earlier changes") }, modifier = Modifier.clickable { nav.go(Screen.UndoHistory) }) { Text("Undo history") } }
             item { SectionTitle("Waiting to send") }
             val waiting = server.outbox.filter { it.status != OutboxStatus.Sent }
             if (waiting.isEmpty()) item { Text("Nothing waiting.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
             items(waiting, key = { it.commandId }) { o ->
                 ListItem(
-                    headlineContent = { Text(opLabel(o.op)) },
                     supportingContent = { Text(statusLabel(o.status) + (o.error?.let { ": ${it.message}" } ?: "")) },
                     trailingContent = if (o.status == OutboxStatus.Failed) ({ TextButton(onClick = { hub.retry(o.commandId, server.key) }) { Text("Retry") } }) else null,
-                )
+                ) { Text(opLabel(o.op)) }
             }
             item { SectionTitle(if (state.servers.size > 1) "Servers" else "More") }
             if (state.servers.size > 1) {
                 items(state.servers, key = { "srv:" + it.key }) { s ->
                     ListItem(
-                        headlineContent = { Text(s.name) },
                         supportingContent = { Text(s.url) },
                         trailingContent = if (s.key == server.key) ({ Text("Current") }) else ({ TextButton(onClick = { hub.setCurrentServer(s.key) }) { Text("Use") } }),
-                    )
+                    ) { Text(s.name) }
                 }
             }
-            item { ListItem(headlineContent = { Text("Add another server") }, modifier = Modifier.clickable { nav.go(Screen.AddServer) }) }
+            item { ListItem(modifier = Modifier.clickable { nav.go(Screen.AddServer) }) { Text("Add another server") } }
         }
     }
 }
@@ -176,20 +174,18 @@ fun UndoHistoryScreen(nav: Nav, snackbar: SnackbarHostState) {
             item { ConnectionBanner(server) }
             items(queued, key = { it.commandId }) { o ->
                 ListItem(
-                    headlineContent = { Text(opLabel(o.op)) },
                     supportingContent = { Text("Not sent yet") },
                     trailingContent = { TextButton(onClick = { hub.undo(o.commandId, server.key) }) { Text("Undo") } },
-                )
+                ) { Text(opLabel(o.op)) }
             }
             if (entries == null && queued.isEmpty()) item { Text(if (server.connected) "Loading…" else "Connect to see earlier changes.", Modifier.padding(16.dp)) }
             items(entries.orEmpty(), key = { it.undoId }) { e ->
                 ListItem(
-                    headlineContent = { Text(e.description) },
                     supportingContent = { Text("${ago(e.createdAt)}${if (e.actor.wire == "agent") " · by an agent" else ""}") },
                     trailingContent = {
                         if (e.undone) Text("Undone") else TextButton(onClick = { actions.run("undo.run", json("undoId" to e.undoId)) }) { Text("Undo") }
                     },
-                )
+                ) { Text(e.description) }
             }
         }
     }

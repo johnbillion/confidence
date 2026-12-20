@@ -488,7 +488,7 @@ class SyncEngine(
         val input = buildJsonObject { putJsonArray("commandIds") { unsure.forEach { add(JsonPrimitive(it.commandId)) } } }
         sendRequest("commands.receipts", input) { r ->
             if (!r.ok || r.output == null) return@sendRequest
-            val out = ProtocolJson.decodeFromJsonElement(CommandsReceiptsOutput.serializer(), r.output!!)
+            val out = ProtocolJson.decodeFromJsonElement(CommandsReceiptsOutput.serializer(), r.output)
             for (rec in out.received) {
                 val item = outbox.get(rec.commandId) ?: continue
                 outbox.put(item.copy(status = if (rec.ok) OutboxStatus.Sent else OutboxStatus.Failed, error = if (rec.ok) null else ErrorInfo("failed", "The server could not run this")))
@@ -537,8 +537,8 @@ class SyncEngine(
             runCatching { ProtocolJson.decodeFromJsonElement(Session.serializer(), s) }.getOrNull()?.let { cache.putSession(serverKey, it) }
         }
         if (r.ok && r.undo != null) {
-            if (item.undoRequested) submit("undo.run", buildJsonObject { put("undoId", r.undo!!.undoId) })
-            else listeners.toList().forEach { it.onUndoOffer(UndoOffer(item.commandId, r.undo!!)) }
+            if (item.undoRequested) submit("undo.run", buildJsonObject { put("undoId", r.undo.undoId) })
+            else listeners.toList().forEach { it.onUndoOffer(UndoOffer(item.commandId, r.undo)) }
         }
         changed()
         pump()

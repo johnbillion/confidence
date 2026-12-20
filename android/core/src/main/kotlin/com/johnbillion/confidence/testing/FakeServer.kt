@@ -187,7 +187,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
             val spec = Operations.all[m.op]
             val entry = if (spec?.undo != null && undoInfo != null) {
                 val e = UndoEntry(undoId = "u-${++counter}", op = m.op, description = undoInfo.second, createdAt = clock.now(), undone = false, actor = Actor.User)
-                undo[e.undoId] = Triple(e, spec.undo!!, undoInfo.first)
+                undo[e.undoId] = Triple(e, spec.undo, undoInfo.first)
                 e
             } else null
             ResultMessage(commandId = m.commandId, op = m.op, ok = true, output = output, undo = entry)
