@@ -10,6 +10,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
@@ -123,6 +126,25 @@ class FlowsTest {
             compose.onNodeWithTag("session-menu").performClick()
             compose.onNodeWithTag("settle").performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("settled-note"), 10_000)
+            assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
+        }
+    }
+
+    @Test
+    fun swipeASessionToSettleIt() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("swipe me")
+            compose.waitUntilAtLeastOneExists(hasText("You said: swipe me"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-swipe"), 5_000)
+
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeLeft() }
+            compose.waitForIdle()
+            assertTrue(t.onServer { ran.none { it.op == "sessions.settle" } })
+
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
+            compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
             assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
         }
     }
