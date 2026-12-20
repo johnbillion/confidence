@@ -1,0 +1,158 @@
+# MVP checklist
+
+The full MVP spec as a checklist. Ticked items are done and tested.
+
+## Repository and PRs
+
+- [x] PR 1: server milestone (https://github.com/johnbillion/confidence/pull/1)
+- [ ] PR 2: Android milestone, stacked on PR 1
+- [ ] Both PRs green, reviews answered, ready to merge (not merged)
+
+## Server architecture
+
+- [x] Node + TypeScript server
+- [x] systemd user unit and an install command (`confidence install`)
+- [x] Listens on localhost only
+- [x] `tailscale serve` command documented
+- [x] No sign-in; each connection checked with Tailscale-User-Login headers plus a LocalAPI whois lookup
+- [x] Only devices owned by the same Tailscale user are accepted
+- [x] Auth checkable in tests with a fake Tailscale
+- [x] One WebSocket per client, JSON messages
+- [x] One JSON Schema defines every message and operation
+- [x] TypeScript types generated from the schema
+- [x] Kotlin types generated from the schema
+- [x] Example messages for every type
+- [x] Server decodes and re-encodes every example unchanged (test)
+- [x] Android decodes and re-encodes every example unchanged (test)
+- [x] Operation registry: name, input, output, kind (read, change, reversible, permanent)
+- [x] WebSocket API generated from the registry
+- [x] CLI (`confidence ...`) generated from the registry
+- [x] MCP server generated from the registry
+- [x] Code generator fails if a reversible operation names no undo operation
+- [x] Code generator fails if a permanent operation has no confirmation text
+- [x] Claude via `@anthropic-ai/claude-agent-sdk` with partial messages on
+- [x] Codex via `codex app-server` JSON-RPC over stdio
+- [x] Other agents via ACP (JSON-RPC over stdio)
+- [x] One event model: messages, reasoning, tool calls and results, file changes, plans/todos, approvals and questions, turn start and end
+- [x] SQLite event log with per-session sequence numbers
+- [x] Batched writes; streamed text coalesced (about 50 ms) and saved at intervals
+- [x] Clients catch up from `afterSequence`; snapshot when the gap is too big
+- [x] Every command carries a client-made id; receipts make a resent command run once
+- [x] Push sender behind an interface, with a fake FCM sender
+- [ ] Android push token registration as a stub behind the same interface
+
+## Projects
+
+- [x] List
+- [x] Create (empty, optional `git init`)
+- [x] Clone a git repo
+- [x] Add an existing folder
+- [x] Rename
+- [x] Remove to trash, undoable
+- [x] No duplicate projects
+- [x] Server folder picker starting in the home folder (server side: `fs.list`)
+- [ ] Folder picker in the Android app for new and cloned projects
+- [x] "No project" sessions run in one shared hidden folder (`~/.confidence/home`)
+- [x] It holds its own AGENTS.md (no CLAUDE.md), skills and memory files
+- [x] It is a git repo with a commit after each turn
+- [x] It shows as "No project" and cannot be removed
+
+## Sessions
+
+- [x] Start: pick a project or No project, type, send (server)
+- [ ] Start screen in the app, last-used project preselected
+- [x] Title generated from the first prompt, editable
+- [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
+- [ ] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
+- [x] Changing agent mid-session continues on the new agent by replaying history
+- [x] Send during a turn: steer if supported, otherwise queue
+- [x] Stop a turn; force stop if the agent does not confirm within about 2 s
+- [x] Approvals and questions answered from the client (server side)
+- [ ] App UI for approvals and questions
+- [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
+- [x] Delete moves to trash (undo); trash empties after 30 days
+- [ ] App shows days left in the trash
+- [x] Permanent delete from trash asks "Are you sure?" (server and CLI)
+- [ ] App asks "Are you sure?" before permanent delete
+- [x] Fork natively: Claude `forkSession` with `upToMessageId`, Codex `thread/fork` with `lastTurnId`, ACP `session/fork` only if advertised
+- [x] Otherwise fork by replay, marked "forked by replay"
+- [x] Fork stays in the same project and shares the working folder
+- [x] Fork during a running turn says why it cannot run
+- [ ] App never hides the fork action and shows why when it cannot run
+- [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
+- [ ] Active list screen in the app
+
+## Terminal
+
+- [x] Plain terminal per session (PTY on the server)
+- [x] Shell keeps running across disconnects; scrollback replayed on reconnect
+- [ ] Terminal screen in the app
+
+## Control by prompt
+
+- [x] Agent sessions get the MCP server by default
+- [x] Agent sessions get the CLI on PATH
+- [x] Reads run freely
+- [x] Reversible operations run without approval and show Undo
+- [x] Permanent operations always ask for confirmation in a client
+- [x] An agent changing any setting always asks first, checked server-side before the operation runs
+- [x] Codex and ACP sessions with approvals off do not get the settings tools
+- [x] Agents can never change guard rails or their own permissions
+- [x] Audit log of agent-run operations
+- [x] Settings: typed, self-describing entries, scoped `server` or `device:<id>`, with type, allowed values, description, scope and who may change them
+- [x] Device settings store desired and actual values
+- [ ] App reports actual OS state (notification permission, channel importance, battery optimisation)
+- [ ] App offers to open the right system screen for what only the user can change
+
+## Undo
+
+- [x] Every reversible action returns an undo entry; history list can undo later (server)
+- [ ] App: short-lived Undo button
+- [ ] App: undo history list
+- [ ] Undoing an action still in the outbox cancels it
+
+## Android app
+
+- [x] Kotlin, Gradle wrapper checked in
+- [ ] Jetpack Compose UI
+- [ ] minSdk and targetSdk 36; application id `com.johnbillion.confidence`
+- [ ] Offline first: every action written to a local Room database with client ids, then sent
+- [ ] Items show queued, sending, sent or failed
+- [ ] A thread started offline is a local draft with its first message queued
+- [ ] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
+- [ ] Show no network
+- [ ] Show internet up but Tailscale down (no VPN transport, or MagicDNS name does not resolve), with a button to open the Tailscale app
+- [ ] Show server unreachable
+- [ ] Show agent stopped
+- [ ] Tailscale down: no retry loop; retry on network or VPN change plus a slow probe every 60 s
+- [ ] Heartbeats
+- [ ] Jittered backoff 1 s to 30 s in the foreground, longer in the background
+- [ ] Reset and retry at once on network change, VPN change or foreground
+- [ ] On foreground, probe the old socket and race a new one if it does not answer quickly
+- [ ] Per-session cursor resume
+- [ ] Local cache readable offline
+- [ ] WorkManager job with a network constraint flushes the outbox in the background
+- [ ] Multi-server ready data model (everything keyed by server)
+- [ ] With one server the UI never mentions servers; a second server can be added in settings
+
+## Testing
+
+- [ ] Shared YAML scenario files in one folder at the repo root, each with an id, steps and expected results
+- [ ] Android JUnit runner plays them against the sync core with a fake clock and fake network
+- [ ] Runner and format documented so a Swift runner can use the same files
+- [ ] Every reversible operation has a do-undo-original-state scenario, online and offline
+- [ ] Every permanent operation has a cancel-at-the-prompt scenario that expects nothing changed
+- [x] Server unit tests per operation
+- [x] Contract tests generated from the registry (every operation has at least one)
+- [x] Test mode with a fake agent that emits a scripted event stream
+- [x] Fault-injection proxy (drop, delay, duplicate, cut mid-stream) used by integration tests
+- [ ] Compose UI tests on the emulator: start a session offline, reconnect, answer an approval, settle
+- [x] CI: server tests and schema/codegen checks
+- [ ] CI: Android unit tests and build
+- [ ] README says which tests (emulator) run locally only, if CI cannot run them
+- [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
+- [ ] README and CONTRIBUTING: build, run and test the Android app
+
+## Report
+
+- [ ] worker_done with what was built, test results, what was left out and why, and PR links
