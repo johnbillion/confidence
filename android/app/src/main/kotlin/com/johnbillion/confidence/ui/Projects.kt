@@ -170,13 +170,12 @@ fun FolderPicker(onDismiss: () -> Unit, onPick: (String) -> Unit) {
             Column {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    listing?.parent?.let { parent -> item { ListItem(headlineContent = { Text("..") }, modifier = Modifier.clickable { path = parent }) } }
+                    listing?.parent?.let { parent -> item { ListItem(modifier = Modifier.clickable { path = parent }) { Text("..") } } }
                     items(listing?.entries.orEmpty().filter { it.isDir }, key = { it.path }) { e ->
                         ListItem(
-                            headlineContent = { Text(e.name) },
                             supportingContent = if (e.isGitRepo == true) ({ Text("git repository") }) else null,
                             modifier = Modifier.clickable { path = e.path },
-                        )
+                        ) { Text(e.name) }
                     }
                 }
             }
@@ -202,7 +201,6 @@ fun TrashScreen(nav: Nav, snackbar: SnackbarHostState) {
                 if (sessions.isEmpty() && projects.isEmpty()) item { Text("The trash is empty.", Modifier.padding(16.dp)) }
                 items(sessions, key = { "s:" + it.id }) { s ->
                     ListItem(
-                        headlineContent = { Text(s.title, maxLines = 1) },
                         supportingContent = { Text(daysLeft(s.purgeAt), Modifier.testTag("days-left")) },
                         trailingContent = {
                             Row {
@@ -211,14 +209,13 @@ fun TrashScreen(nav: Nav, snackbar: SnackbarHostState) {
                                 TextButton(onClick = { hub.perform("sessions.purge", json("sessionId" to s.id), server.key) }, modifier = Modifier.testTag("purge")) { Text("Delete") }
                             }
                         },
-                    )
+                    ) { Text(s.title, maxLines = 1) }
                 }
                 items(projects, key = { "p:" + it.id }) { p ->
                     ListItem(
-                        headlineContent = { Text(p.name) },
                         supportingContent = { Text("Project · ${daysLeft(p.purgeAt)}") },
                         trailingContent = { TextButton(onClick = { actions.run("projects.restore", json("projectId" to p.id), "Restored ${p.name}") }) { Text("Restore") } },
-                    )
+                    ) { Text(p.name) }
                 }
             }
         }

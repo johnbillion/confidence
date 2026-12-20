@@ -150,11 +150,10 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
                 items(projects, key = { "p:" + it.id }) { p ->
                     val count = server.sessions.count { s -> s.trashedAt == null && (s.projectId == p.id || (p.kind == ProjectKind.Home && s.projectId == null)) }
                     ListItem(
-                        headlineContent = { Text(p.name) },
                         supportingContent = { Text(if (p.kind == ProjectKind.Home) "Sessions without a project" else p.path) },
                         trailingContent = { Text("$count") },
                         modifier = Modifier.clickable { nav.go(Screen.Project(p.id)) },
-                    )
+                    ) { Text(p.name) }
                 }
                 item { Box(Modifier.padding(40.dp)) }
             }
@@ -172,11 +171,10 @@ fun SessionRow(s: Session, server: ServerState, nav: Nav, trailing: @Composable 
     val project = server.projects.firstOrNull { it.id == s.projectId }?.name ?: "No project"
     val draft = s.id in server.draftIds
     ListItem(
-        headlineContent = { Text(s.title, maxLines = 1) },
         supportingContent = { Text("$project · ${sessionStatusLabel(s, draft)} · ${ago(s.lastActivityAt)}") },
         trailingContent = trailing,
         modifier = Modifier.clickable { nav.go(Screen.Session(s.id)) }.testTag("session-row"),
-    )
+    ) { Text(s.title, maxLines = 1) }
 }
 
 /** Actions the server refused (for example adding a folder that is already a project), with Retry and Dismiss. */

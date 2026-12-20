@@ -214,6 +214,7 @@ Everything has test coverage. Tests describing client behaviour are written once
 - [x] Compose UI tests on the emulator: start a session offline, reconnect, answer an approval, settle
 - [x] CI: server tests and schema/codegen checks
 - [x] CI: Android unit tests and build
+- [x] CI: Kotlin compiler warnings fail the Android build (`allWarningsAsErrors` in `core` and `app`, which also covers the emulator test sources)
 - [x] CI: workflow files linted with actionlint and zizmor, actions pinned and checked against `.github/workflows/actions.lock`; zizmor findings fail the run (no SARIF upload, since code scanning needs GitHub Advanced Security on a private repo)
 - [x] README says which tests (emulator) run locally only, if CI cannot run them
 
