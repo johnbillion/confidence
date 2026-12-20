@@ -348,6 +348,13 @@ export class Runtime {
     }
   }
 
+  /** Puts a settled session back in the active list. The agent starts with the next message. */
+  reopen(sessionId: string): void {
+    if (this.session(sessionId).status !== 'settled') return;
+    this.emit(sessionId, { type: 'reopened' });
+    this.setStatus(sessionId, 'idle');
+  }
+
   /** Records a config change; it applies when the next turn starts. */
   configure(sessionId: string, config: AgentConfig): SessionRecord {
     const s = this.session(sessionId);

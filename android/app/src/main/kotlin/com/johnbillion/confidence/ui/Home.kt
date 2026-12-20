@@ -283,6 +283,7 @@ fun opLabel(op: String) = when (op) {
     "sessions.configure" -> "Changing agent settings"
     "sessions.rename" -> "Renaming"
     "sessions.settle" -> "Settling"
+    "sessions.reopen" -> "Reopening"
     "sessions.delete" -> "Deleting"
     "sessions.restore" -> "Restoring"
     "sessions.purge" -> "Deleting for good"

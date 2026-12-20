@@ -143,6 +143,22 @@ test('settle stops the agent, closes terminals, keeps history; a message reopens
   assert.notEqual((await phone.run('sessions.get', { sessionId: id })).session.status, 'settled');
 });
 
+test('undoing a settle reopens the session; settling a settled session offers no undo', async () => {
+  const id = await create('hi');
+  await waitForEvent(server.app, id, turnEnded);
+  const r = await phone.command('sessions.settle', { sessionId: id });
+  assert.ok(r.undo);
+  await phone.run('undo.run', { undoId: r.undo.undoId });
+  const s = (await phone.run('sessions.get', { sessionId: id })).session;
+  assert.equal(s.status, 'idle');
+  await waitForEvent(server.app, id, (b) => b.type === 'reopened');
+  const active = await phone.run('sessions.list', { view: 'active' });
+  assert.ok(active.sessions.some((x) => x.id === id));
+
+  await phone.run('sessions.settle', { sessionId: id });
+  assert.equal((await phone.command('sessions.settle', { sessionId: id })).undo, undefined);
+});
+
 test('changing agent mid-session continues on the new agent by replaying history', async () => {
   const id = await create('remember the word banana');
   await waitForEvent(server.app, id, turnEnded);
