@@ -1,0 +1,103 @@
+# Every create operation: it offers no Undo, and what it made is removed with the operation the
+# registry names in `removedBy` instead. Offline, the command stays queued and is sent on reconnect.
+scenarios:
+  # ---------------------------------------------------------------- projects.create
+  - id: create.projects.create.online
+    title: Create a project online; no Undo, and projects.remove takes it away
+    steps:
+      - user: {op: projects.create, input: {parentPath: /home/me/code, name: fresh, gitInit: true}}
+      - expect: {server: {activeProjects: [No project, fresh]}, undoOffered: 0}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable, server: {activeProjects: [No project, fresh]}}
+      - user: {op: projects.remove, input: {projectId: p-1}}
+      - expect: {server: {activeProjects: [No project]}, serverRan: [projects.create, projects.remove]}
+  - id: create.projects.create.offline
+    title: Create a project offline; it is not cancelled by Undo and is sent on reconnect
+    given: {network: offline}
+    steps:
+      - user: {op: projects.create, input: {parentPath: /home/me/code, name: fresh}}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable, outbox: [{op: projects.create, status: queued}]}
+      - network: online
+      - expect: {connection: connected, serverRan: [projects.create], server: {activeProjects: [No project, fresh]}, undoOffered: 0}
+
+  # ---------------------------------------------------------------- projects.clone
+  - id: create.projects.clone.online
+    title: Clone a project online; no Undo, and projects.remove takes it away
+    steps:
+      - user: {op: projects.clone, input: {url: https://example.com/repo.git, parentPath: /home/me/code}}
+      - expect: {server: {activeProjects: [No project, repo]}, undoOffered: 0}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable}
+      - user: {op: projects.remove, input: {projectId: p-1}}
+      - expect: {server: {activeProjects: [No project]}}
+  - id: create.projects.clone.offline
+    title: Clone a project offline; it is sent on reconnect
+    given: {network: offline}
+    steps:
+      - user: {op: projects.clone, input: {url: https://example.com/repo.git, parentPath: /home/me/code}}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable, outbox: [{op: projects.clone, status: queued}]}
+      - network: online
+      - expect: {serverRan: [projects.clone], server: {activeProjects: [No project, repo]}, undoOffered: 0}
+
+  # ---------------------------------------------------------------- projects.add
+  - id: create.projects.add.online
+    title: Add a folder as a project online; no Undo, and projects.remove takes it away
+    steps:
+      - user: {op: projects.add, input: {path: /home/me/code/thing}}
+      - expect: {server: {activeProjects: [No project, thing]}, undoOffered: 0}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable}
+      - user: {op: projects.remove, input: {projectId: p-1}}
+      - expect: {server: {activeProjects: [No project]}}
+  - id: create.projects.add.offline
+    title: Add a folder offline; it is sent on reconnect
+    given: {network: offline}
+    steps:
+      - user: {op: projects.add, input: {path: /home/me/code/thing}}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable, outbox: [{op: projects.add, status: queued}]}
+      - network: online
+      - expect: {serverRan: [projects.add], server: {activeProjects: [No project, thing]}, undoOffered: 0}
+
+  # ---------------------------------------------------------------- sessions.create
+  - id: create.sessions.create.online
+    title: Start a session online; no Undo, and sessions.delete takes it away
+    steps:
+      - user: {op: sessions.create, input: {sessionId: s9, prompt: hello, messageId: m1}}
+      - expect: {server: {activeSessions: [s9]}, undoOffered: 0}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable}
+      - user: {op: sessions.delete, input: {sessionId: s9}}
+      - expect: {server: {activeSessions: []}, serverRan: [sessions.create, sessions.delete]}
+  - id: create.sessions.create.offline
+    title: Start a session offline (a local draft); it is sent on reconnect
+    given: {network: offline}
+    steps:
+      - user: {op: sessions.create, input: {sessionId: s9, prompt: hello, messageId: m1}}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable, outbox: [{op: sessions.create, status: queued}]}
+      - network: online
+      - expect: {serverRan: [sessions.create], server: {activeSessions: [s9]}, undoOffered: 0}
+
+  # ---------------------------------------------------------------- sessions.fork
+  - id: create.sessions.fork.online
+    title: Fork a session online; no Undo, and sessions.delete takes the fork away
+    given: {server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.fork, input: {sessionId: s1, atSequence: 1, newSessionId: s2}}
+      - expect: {server: {activeSessions: [s1, s2]}, undoOffered: 0}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable}
+      - user: {op: sessions.delete, input: {sessionId: s2}}
+      - expect: {server: {activeSessions: [s1]}}
+  - id: create.sessions.fork.offline
+    title: Fork a session offline; it is sent on reconnect
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.fork, input: {sessionId: s1, atSequence: 1, newSessionId: s2}}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable, outbox: [{op: sessions.fork, status: queued}]}
+      - network: online
+      - expect: {serverRan: [sessions.fork], server: {activeSessions: [s1, s2]}, undoOffered: 0}

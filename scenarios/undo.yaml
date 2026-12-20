@@ -1,61 +1,6 @@
 # Every reversible operation: do it, undo it, expect the original state. Online the undo
 # operation runs on the server; offline the queued command is cancelled and never sent.
 scenarios:
-  # ---------------------------------------------------------------- projects.create
-  - id: undo.projects.create.online
-    title: Create a project, then undo it, online
-    steps:
-      - user: {op: projects.create, input: {parentPath: /home/me/code, name: fresh, gitInit: true}}
-      - expect: {server: {activeProjects: [No project, fresh]}, undoOffered: 1}
-      - user: {undo: last}
-      - expect: {undoResult: sent, server: {activeProjects: [No project]}, serverRan: [projects.create, undo.run]}
-  - id: undo.projects.create.offline
-    title: Create a project offline, then undo it before it is sent
-    given: {network: offline}
-    steps:
-      - user: {op: projects.create, input: {parentPath: /home/me/code, name: fresh}}
-      - expect: {outbox: [{op: projects.create, status: queued}]}
-      - user: {undo: last}
-      - expect: {undoResult: cancelled, outbox: []}
-      - network: online
-      - expect: {connection: connected, serverRan: [], server: {activeProjects: [No project]}}
-
-  # ---------------------------------------------------------------- projects.clone
-  - id: undo.projects.clone.online
-    title: Clone a project, then undo it, online
-    steps:
-      - user: {op: projects.clone, input: {url: https://example.com/repo.git, parentPath: /home/me/code}}
-      - expect: {server: {activeProjects: [No project, repo]}}
-      - user: {undo: last}
-      - expect: {undoResult: sent, server: {activeProjects: [No project]}}
-  - id: undo.projects.clone.offline
-    title: Clone a project offline, then undo it before it is sent
-    given: {network: offline}
-    steps:
-      - user: {op: projects.clone, input: {url: https://example.com/repo.git, parentPath: /home/me/code}}
-      - user: {undo: last}
-      - expect: {undoResult: cancelled, outbox: []}
-      - network: online
-      - expect: {serverRan: [], server: {activeProjects: [No project]}}
-
-  # ---------------------------------------------------------------- projects.add
-  - id: undo.projects.add.online
-    title: Add a folder as a project, then undo it, online
-    steps:
-      - user: {op: projects.add, input: {path: /home/me/code/thing}}
-      - expect: {server: {activeProjects: [No project, thing]}}
-      - user: {undo: last}
-      - expect: {undoResult: sent, server: {activeProjects: [No project]}}
-  - id: undo.projects.add.offline
-    title: Add a folder offline, then undo it before it is sent
-    given: {network: offline}
-    steps:
-      - user: {op: projects.add, input: {path: /home/me/code/thing}}
-      - user: {undo: last}
-      - expect: {undoResult: cancelled, outbox: []}
-      - network: online
-      - expect: {serverRan: [], server: {activeProjects: [No project]}}
-
   # ---------------------------------------------------------------- projects.rename
   - id: undo.projects.rename.online
     title: Rename a project, then undo it, online
@@ -113,25 +58,6 @@ scenarios:
       - expect: {undoResult: cancelled, outbox: []}
       - network: online
       - expect: {serverRan: [], server: {projects: {p1: {trashed: true}}}}
-
-  # ---------------------------------------------------------------- sessions.create
-  - id: undo.sessions.create.online
-    title: Start a session, then undo it, online
-    steps:
-      - user: {op: sessions.create, input: {sessionId: s9, prompt: hello, messageId: m1}}
-      - expect: {server: {activeSessions: [s9]}}
-      - user: {undo: last}
-      - expect: {undoResult: sent, server: {activeSessions: []}}
-  - id: undo.sessions.create.offline
-    title: Start a session offline (a local draft), then undo it before it is sent
-    given: {network: offline}
-    steps:
-      - user: {op: sessions.create, input: {sessionId: s9, prompt: hello, messageId: m1}}
-      - expect: {outbox: [{op: sessions.create, status: queued}]}
-      - user: {undo: last}
-      - expect: {undoResult: cancelled, outbox: []}
-      - network: online
-      - expect: {serverRan: [], server: {activeSessions: []}}
 
   # ---------------------------------------------------------------- sessions.configure
   - id: undo.sessions.configure.online
@@ -208,25 +134,6 @@ scenarios:
       - expect: {undoResult: cancelled, outbox: []}
       - network: online
       - expect: {serverRan: [], server: {sessions: {s1: {trashed: true}}}}
-
-  # ---------------------------------------------------------------- sessions.fork
-  - id: undo.sessions.fork.online
-    title: Fork a session, then undo it, online
-    given: {server: {sessions: [{id: s1, title: Hello}]}}
-    steps:
-      - user: {op: sessions.fork, input: {sessionId: s1, atSequence: 1, newSessionId: s2}}
-      - expect: {server: {activeSessions: [s1, s2]}}
-      - user: {undo: last}
-      - expect: {undoResult: sent, server: {activeSessions: [s1]}}
-  - id: undo.sessions.fork.offline
-    title: Fork a session offline, then undo it before it is sent
-    given: {network: offline, server: {sessions: [{id: s1, title: Hello}]}}
-    steps:
-      - user: {op: sessions.fork, input: {sessionId: s1, atSequence: 1, newSessionId: s2}}
-      - user: {undo: last}
-      - expect: {undoResult: cancelled, outbox: []}
-      - network: online
-      - expect: {serverRan: [], server: {activeSessions: [s1]}}
 
   # ---------------------------------------------------------------- settings.set
   - id: undo.settings.set.online

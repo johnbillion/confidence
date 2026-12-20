@@ -85,7 +85,7 @@ function checkSchema(where: string, s: Schema, topLevel: boolean) {
 }
 for (const [name, s] of Object.entries(named)) checkSchema(name, s, true);
 
-const kinds = ['read', 'change', 'reversible', 'permanent'];
+const kinds = ['read', 'change', 'create', 'reversible', 'permanent'];
 for (const [name, op] of Object.entries(ops)) {
   if (!kinds.includes(op.kind)) fail(`${name}: kind must be one of ${kinds.join(', ')}`);
   if (!['allow', 'ask', 'deny'].includes(op.agent)) fail(`${name}: agent must be allow, ask or deny`);
@@ -94,8 +94,16 @@ for (const [name, op] of Object.entries(ops)) {
     if (!op.undo) fail(`${name}: reversible operations must name their undo operation`);
     else if (!ops[op.undo]) fail(`${name}: undo operation ${op.undo} does not exist`);
   }
+  // A create needs no undo, but what it makes must be removable some other way.
+  if (op.kind === 'create') {
+    const remover = op.removedBy ? ops[op.removedBy] : undefined;
+    if (!op.removedBy) fail(`${name}: create operations must name the operation that deletes or archives what they create (removedBy)`);
+    else if (!remover) fail(`${name}: removedBy operation ${op.removedBy} does not exist`);
+    else if (remover.kind !== 'reversible' && remover.kind !== 'permanent') fail(`${name}: removedBy operation ${op.removedBy} must be reversible or permanent`);
+  }
   if (op.kind === 'permanent' && !(typeof op.confirm === 'string' && op.confirm.trim())) fail(`${name}: permanent operations must carry confirmation text`);
   if (op.kind !== 'reversible' && op.undo) fail(`${name}: only reversible operations have undo`);
+  if (op.kind !== 'create' && op.removedBy) fail(`${name}: only create operations have removedBy`);
 }
 
 // Every named type needs an example. Example files map type name -> list of examples.
@@ -153,7 +161,7 @@ function genTs(): string {
       : `export type ${name} = ${tsType(s)};`));
     out.push('');
   }
-  out.push('export type OperationKind = "read" | "change" | "reversible" | "permanent";');
+  out.push('export type OperationKind = "read" | "change" | "create" | "reversible" | "permanent";');
   out.push('export type AgentPolicy = "allow" | "ask" | "deny";');
   out.push('');
   out.push('export interface OperationMap {');
@@ -167,6 +175,7 @@ function genTs(): string {
   out.push('  agent: AgentPolicy;');
   out.push('  setting: boolean;');
   out.push('  undo?: OperationName;');
+  out.push('  removedBy?: OperationName;');
   out.push('  confirm?: string;');
   out.push('  description: string;');
   out.push('  inputType: string;');
@@ -177,6 +186,7 @@ function genTs(): string {
   for (const [name, op] of Object.entries(ops)) {
     const spec: Record<string, unknown> = { name, kind: op.kind, agent: op.agent, setting: !!op.setting };
     if (op.undo) spec.undo = op.undo;
+    if (op.removedBy) spec.removedBy = op.removedBy;
     if (op.confirm) spec.confirm = op.confirm;
     spec.description = op.description;
     spec.inputType = `${pascal(name)}Input`;
@@ -260,7 +270,7 @@ function genKotlin(): string {
     out.push('');
   }
 
-  out.push('enum class OperationKind { Read, Change, Reversible, Permanent }');
+  out.push('enum class OperationKind { Read, Change, Create, Reversible, Permanent }');
   out.push('enum class AgentPolicy { Allow, Ask, Deny }');
   out.push('');
   out.push('data class OperationSpec(');
@@ -269,6 +279,8 @@ function genKotlin(): string {
   out.push('    val agent: AgentPolicy,');
   out.push('    val setting: Boolean,');
   out.push('    val undo: String?,');
+  out.push('    /** For create operations: the operation that deletes or archives what they create. */');
+  out.push('    val removedBy: String?,');
   out.push('    val confirm: String?,');
   out.push('    val description: String,');
   out.push('    val inputSerializer: KSerializer<*>,');
@@ -281,7 +293,7 @@ function genKotlin(): string {
   out.push('    val all: Map<String, OperationSpec> = listOf(');
   for (const [name, op] of Object.entries(ops)) {
     const p = pascal(name);
-    out.push(`        OperationSpec(${JSON.stringify(name)}, OperationKind.${pascal(op.kind)}, AgentPolicy.${pascal(op.agent)}, ${!!op.setting}, ${op.undo ? JSON.stringify(op.undo) : 'null'}, ${op.confirm ? JSON.stringify(op.confirm) : 'null'}, ${JSON.stringify(op.description)}, ${p}Input.serializer(), ${p}Output.serializer()),`);
+    out.push(`        OperationSpec(${JSON.stringify(name)}, OperationKind.${pascal(op.kind)}, AgentPolicy.${pascal(op.agent)}, ${!!op.setting}, ${op.undo ? JSON.stringify(op.undo) : 'null'}, ${op.removedBy ? JSON.stringify(op.removedBy) : 'null'}, ${op.confirm ? JSON.stringify(op.confirm) : 'null'}, ${JSON.stringify(op.description)}, ${p}Input.serializer(), ${p}Output.serializer()),`);
   }
   out.push('    ).associateBy { it.name }');
   out.push('}');

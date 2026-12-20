@@ -31,8 +31,11 @@ Android app ──HTTPS/WebSocket over Tailscale──▶ tailscale serve ──
   the Tailscale LocalAPI (`whois`), and accepts only devices owned by the same Tailscale user as the
   server.
 - Every feature is an operation in the registry in `schema/confidence.schema.yaml`, with a kind:
-  `read`, `change`, `reversible` (names its undo operation) or `permanent` (carries confirmation
-  text). The WebSocket API, the `confidence` CLI and the MCP server are generated from it.
+  `read`, `change`, `create` (makes something new, has no undo, and names the operation that
+  deletes or archives what it made), `reversible` (names its undo operation) or `permanent`
+  (carries confirmation text). Creating a project or a session, or forking one, is a `create`: you
+  remove the result by deleting it, not with Undo. The WebSocket API, the `confidence` CLI and the
+  MCP server are generated from it.
 - Agent events are normalised into one event model (messages, reasoning, tool calls and results,
   file changes, plans, approvals and questions, turn start and end) and kept in a SQLite event log
   with per-session sequence numbers. Clients catch up from their last sequence number.
@@ -133,6 +136,7 @@ anything the app can. The server enforces the guard rails for every operation an
 whichever way it calls it, before the operation runs:
 
 - `read` operations run freely.
+- `create` operations run without asking. What they make can be deleted or archived later.
 - `reversible` operations run without asking and show Undo in the app.
 - `permanent` operations always ask for confirmation in the app.
 - Changing a setting always asks first. Sessions that run Codex or ACP agents with approvals off do

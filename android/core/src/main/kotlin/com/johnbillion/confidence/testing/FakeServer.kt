@@ -253,7 +253,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 if (projects.values.any { it.path == path }) throw OpFail("duplicate", "$path is already a project")
                 val p = Project(id = "p-${++counter}", name = i.str("name") ?: path.substringAfterLast('/'), path = path, kind = ProjectKind.Project, createdAt = now, lastUsedAt = now)
                 projects[p.id] = p
-                projectOut(p) to (obj("projectId" to p.id) to "Added ${p.name}")
+                projectOut(p) to null
             }
             "projects.rename" -> {
                 val p = project(i.str("projectId")!!)
@@ -289,7 +289,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 )
                 sessions[id] = s
                 turn(id, i.str("messageId") ?: id, prompt)
-                sessionOut(sessions[id]!!) to (obj("sessionId" to id) to "Started ${s.title}")
+                sessionOut(sessions[id]!!) to null
             }
             "sessions.send" -> {
                 val s = session(i.str("sessionId")!!)
@@ -338,7 +338,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 val id = i.str("newSessionId")!!
                 val f = s.copy(id = id, title = "${s.title} (fork)", status = SessionStatus.Idle, createdAt = now, lastActivityAt = now, lastSequence = 0, forkedFrom = ForkInfo(s.id, i["atSequence"]!!.jsonPrimitive.content.toLong(), ForkMethod.Native))
                 sessions[id] = f
-                sessionOut(f) to (obj("sessionId" to id) to "Forked ${s.title}")
+                sessionOut(f) to null
             }
             "approvals.answer" -> {
                 val sid = i.str("sessionId")!!

@@ -350,6 +350,7 @@ for (const op of Object.keys(operations) as OperationName[]) {
       assert.equal(result.ok, true, JSON.stringify(result.error));
       assert.deepEqual(validate(operations[op].outputType, result.output), []);
       if (operations[op].kind === 'reversible') assert.ok(result.undo, 'reversible operations return an undo entry');
+      if (operations[op].kind === 'create') assert.equal(result.undo, undefined, 'create operations offer no undo');
       await c.expect?.(result.output as never, context, input as never);
     });
   }

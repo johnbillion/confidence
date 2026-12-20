@@ -24,12 +24,14 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 - [x] Example messages for every type
 - [x] Server decodes and re-encodes every example unchanged (test)
 - [x] Android decodes and re-encodes every example unchanged (test)
-- [x] Operation registry: name, input, output, kind (read, change, reversible, permanent)
+- [x] Operation registry: name, input, output, kind (read, change, create, reversible, permanent)
+- [x] Owner rule change: creating something (project create, clone, add; session create, fork) is a `create` operation with no undo, as long as a delete or archive operation can remove it. Destructive but reversible actions keep Undo, and permanent ones keep "Are you sure?"
 - [x] WebSocket API generated from the registry
 - [x] CLI (`confidence ...`) generated from the registry
 - [x] MCP server generated from the registry
 - [x] Code generator fails if a reversible operation names no undo operation
 - [x] Code generator fails if a permanent operation has no confirmation text
+- [x] Code generator fails if a create operation names no reversible or permanent operation that deletes or archives what it creates (`removedBy`)
 - [x] Claude via `@anthropic-ai/claude-agent-sdk` with partial messages on
 - [x] Codex via `codex app-server` JSON-RPC over stdio
 - [x] Other agents via ACP (JSON-RPC over stdio)
@@ -109,7 +111,7 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 - [x] Every reversible action returns an undo entry; history list can undo later (server)
 - [x] App: short-lived Undo button
 - [x] App: undo history list
-- [x] Undoing an action still in the outbox cancels it
+- [x] Undoing an action still in the outbox cancels it (reversible actions only; creates have no undo)
 
 ## Android app
 
@@ -141,6 +143,7 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 - [x] Android JUnit runner plays them against the sync core with a fake clock and fake network
 - [x] Runner and format documented so a Swift runner can use the same files
 - [x] Every reversible operation has a do-undo-original-state scenario, online and offline (enforced by `ScenarioCoverageTest`)
+- [x] Every create operation has a scenario, online and offline, that expects no Undo and removes the result with its `removedBy` operation (enforced by `ScenarioCoverageTest`)
 - [x] Every permanent operation has a cancel-at-the-prompt scenario that expects nothing changed (enforced by `ScenarioCoverageTest`)
 - [x] Server unit tests per operation
 - [x] Contract tests generated from the registry (every operation has at least one)

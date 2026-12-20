@@ -70,7 +70,7 @@ export class Dispatcher {
   }
 
   /**
-   * Guard rails for operations an agent runs. Reads and reversible changes run; permanent ones
+   * Guard rails for operations an agent runs. Reads, creates and reversible changes run; permanent ones
    * and setting changes ask the user in a client first; some operations are never allowed.
    */
   private async guard(sessionId: string, spec: OperationSpec, input: Record<string, unknown>): Promise<string> {

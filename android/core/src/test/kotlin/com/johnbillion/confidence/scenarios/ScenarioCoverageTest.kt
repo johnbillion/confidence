@@ -17,6 +17,14 @@ class ScenarioCoverageTest {
     }
 
     @Test
+    fun everyCreateOperationHasScenariosOnlineAndOffline() {
+        val missing = Operations.all.values.filter { it.kind == OperationKind.Create }.flatMap { op ->
+            listOf("online", "offline").map { "create.${op.name}.$it" }
+        }.filterNot { it in ids }
+        assertEquals("Missing scenarios", emptyList<String>(), missing)
+    }
+
+    @Test
     fun everyPermanentOperationHasCancelScenariosOnlineAndOffline() {
         val missing = Operations.all.values.filter { it.kind == OperationKind.Permanent }.flatMap { op ->
             listOf("online", "offline").map { "permanent.${op.name}.cancel.$it" }

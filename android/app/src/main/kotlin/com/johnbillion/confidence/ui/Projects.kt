@@ -133,9 +133,9 @@ fun NewProjectScreen(nav: Nav, snackbar: SnackbarHostState) {
                     enabled = ready,
                     onClick = {
                         when (tab) {
-                            0 -> actions.run("projects.create", json("parentPath" to folder, "name" to name.trim(), "gitInit" to gitInit), "Created ${name.trim()}")
-                            1 -> actions.run("projects.clone", json("url" to url.trim(), "parentPath" to folder, "name" to name.trim().ifEmpty { null }), "Cloning")
-                            else -> actions.run("projects.add", json("path" to folder), "Added the folder")
+                            0 -> actions.run("projects.create", json("parentPath" to folder, "name" to name.trim(), "gitInit" to gitInit))
+                            1 -> actions.run("projects.clone", json("url" to url.trim(), "parentPath" to folder, "name" to name.trim().ifEmpty { null }))
+                            else -> actions.run("projects.add", json("path" to folder))
                         }
                         nav.back()
                     },

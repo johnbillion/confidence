@@ -124,7 +124,6 @@ fun NewSessionScreen(projectId: String?, nav: Nav, snackbar: SnackbarHostState) 
                 "messageId" to UUID.randomUUID().toString(),
                 "config" to configJson.takeIf { it.isNotEmpty() },
             ),
-            "Session started",
         )
         nav.replace(Screen.Session(sessionId))
     }
@@ -227,7 +226,7 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
             draft || seq == null -> actions.tell("Can't fork from a message the server hasn't received yet.")
             else -> {
                 val newId = UUID.randomUUID().toString()
-                actions.run("sessions.fork", json("sessionId" to sessionId, "atSequence" to seq, "newSessionId" to newId), "Forked")
+                actions.run("sessions.fork", json("sessionId" to sessionId, "atSequence" to seq, "newSessionId" to newId))
                 nav.replace(Screen.Session(newId))
             }
         }

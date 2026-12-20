@@ -48,7 +48,7 @@ export async function runMcp(): Promise<void> {
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: tools.map((s) => ({
       name: toolName(s.name),
-      description: `${s.description}${s.kind === 'reversible' ? ' Reversible: the user gets an Undo button.' : ''}${s.kind === 'permanent' ? ' Permanent: the user must confirm in a client.' : ''}${s.setting ? ' Changes a setting: the user is asked first.' : ''}`,
+      description: `${s.description}${s.kind === 'reversible' ? ' Reversible: the user gets an Undo button.' : ''}${s.kind === 'create' && s.removedBy ? ` Creates something; ${s.removedBy} removes it.` : ''}${s.kind === 'permanent' ? ' Permanent: the user must confirm in a client.' : ''}${s.setting ? ' Changes a setting: the user is asked first.' : ''}`,
       inputSchema: toolSchema(s.inputType) as { type: 'object' },
       annotations: { readOnlyHint: s.kind === 'read', destructiveHint: s.kind === 'permanent' },
     })),

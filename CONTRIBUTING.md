@@ -70,8 +70,9 @@ at a time.
 
 `:core:test` plays every file in `scenarios/` against the sync core with a fake clock, fake network
 and fake server. The format is in [scenarios/README.md](scenarios/README.md). A coverage test fails
-if a reversible operation has no `undo.<op>.online` and `undo.<op>.offline` scenario, or a
-permanent operation has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
+if a reversible operation has no `undo.<op>.online` and `undo.<op>.offline` scenario, a create
+operation has no `create.<op>.online` and `create.<op>.offline` scenario, or a permanent operation
+has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 
 ### Emulator tests (local only)
 
@@ -118,8 +119,9 @@ adb emu kill
 
 ## Changing the protocol
 
-1. Edit `schema/confidence.schema.yaml`. New operations need a `kind`, and an `undo` (reversible)
-   or `confirm` text (permanent).
+1. Edit `schema/confidence.schema.yaml`. New operations need a `kind`, and an `undo` (reversible),
+   `confirm` text (permanent), or `removedBy` (create: the reversible or permanent operation that
+   deletes or archives what it made). The code generator fails if any of these is missing.
 2. Add examples for every new type to `schema/examples/*.json`.
 3. Run `npm run codegen`, add a handler in `server/src/ops/handlers.ts` (the type checker tells you
    if one is missing) and a contract case in `server/test/contracts.test.ts`.

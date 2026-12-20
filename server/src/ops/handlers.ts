@@ -129,7 +129,7 @@ export const handlers: Handlers = {
     mkdirSync(folder);
     if (gitInit) await run('git', ['init', '-q'], { cwd: folder });
     const project = addProject(app, folder, basename(folder));
-    return { output: { project }, undo: { input: { projectId: project.id }, description: `Created project "${project.name}"` } };
+    return { output: { project } };
   },
 
   'projects.clone': async ({ url, parentPath, name }, { app }) => {
@@ -143,14 +143,14 @@ export const handlers: Handlers = {
       throw new OpError('clone_failed', `git clone failed: ${((e as { stderr?: string }).stderr || (e as Error).message).trim()}`);
     }
     const project = addProject(app, folder, folderName);
-    return { output: { project }, undo: { input: { projectId: project.id }, description: `Cloned project "${project.name}"` } };
+    return { output: { project } };
   },
 
   'projects.add': ({ path, name }, { app }) => {
     const folder = requireDir(resolve(path));
     if (folder === app.homeProjectPath) throw new OpError('duplicate', 'That folder is "No project"');
     const project = addProject(app, folder, name?.trim() || basename(folder));
-    return { output: { project }, undo: { input: { projectId: project.id }, description: `Added project "${project.name}"` } };
+    return { output: { project } };
   },
 
   'projects.rename': ({ projectId, name }, { app }) => {
@@ -214,7 +214,7 @@ export const handlers: Handlers = {
     app.changed('sessions', sessionId);
     app.changed('projects', project.id);
     await app.runtime.send(sessionId, prompt, messageId ?? commandId);
-    return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: { sessionId }, description: `Started "${record.title}"` } };
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
 
   'sessions.send': async ({ sessionId, messageId, text }, { app }) => {
@@ -308,7 +308,7 @@ export const handlers: Handlers = {
     });
     app.events.sync(newSessionId);
     app.changed('sessions', newSessionId);
-    return { output: { session: app.sessionView(requireSession(app, newSessionId)) }, undo: { input: { sessionId: newSessionId }, description: `Forked "${source.title}"` } };
+    return { output: { session: app.sessionView(requireSession(app, newSessionId)) } };
   },
 
   'approvals.answer': ({ sessionId, requestId, optionId, answers }, { app }) => {
