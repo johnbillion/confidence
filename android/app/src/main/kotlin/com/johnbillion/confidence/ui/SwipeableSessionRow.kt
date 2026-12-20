@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
@@ -24,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.johnbillion.confidence.ServerState
@@ -33,51 +36,77 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+private enum class Swipe(val label: String, val icon: ImageVector, val op: String, val done: String) {
+    Settle("Settle", Icons.Default.Check, "sessions.settle", "Settled"),
+    Unsettle("Unsettle", Icons.Default.Refresh, "sessions.reopen", "Unsettled"),
+    Delete("Delete", Icons.Default.Delete, "sessions.delete", "Moved to the trash"),
+}
+
+private fun Swipe.landed(s: Session): Boolean = when (this) {
+    Swipe.Settle -> s.status == SessionStatus.Settled
+    Swipe.Unsettle -> s.status != SessionStatus.Settled
+    Swipe.Delete -> s.trashedAt != null
+}
+
 /**
- * A [SessionRow] that settles the session when swiped from start to end. Swiping from end to start
- * has no action yet and springs back.
+ * A [SessionRow] with swipe actions. Start to end settles an active session or unsettles a settled
+ * one. End to start deletes a settled session, and springs back on an active one.
  */
 @Composable
 fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav, showProject: Boolean = true) {
     val actions = LocalActions.current
     val scope = rememberCoroutineScope()
     val state = rememberSwipeToDismissBoxState()
-    var settling by remember { mutableStateOf(false) }
-    val status by rememberUpdatedState(s.status)
-    // Sessions the server doesn't know about yet can't be settled.
-    val canSettle = s.status != SessionStatus.Settled && s.trashedAt == null &&
-        s.id !in server.draftIds && s.id !in server.sessionDrafts
-    // The row stays swiped away until the server says the session is settled: the Active list
-    // then drops it, and lists that keep settled sessions get it back in place. If it doesn't
-    // settle soon (offline, or refused), it slides back.
-    LaunchedEffect(settling) {
-        if (!settling) return@LaunchedEffect
-        val settled = withTimeoutOrNull(5_000) { snapshotFlow { status }.first { it == SessionStatus.Settled } } != null
-        if (settled) state.snapTo(SwipeToDismissBoxValue.Settled) else state.reset()
-        settling = false
+    var pending by remember { mutableStateOf<Swipe?>(null) }
+    val latest by rememberUpdatedState(s)
+    // Sessions the server doesn't know about yet have no swipe actions.
+    val known = s.trashedAt == null && s.id !in server.draftIds && s.id !in server.sessionDrafts
+    val settled = s.status == SessionStatus.Settled
+    val startToEnd = if (settled) Swipe.Unsettle else Swipe.Settle
+    val endToStart = if (settled) Swipe.Delete else null
+    // The row stays swiped away until the server confirms the change: lists the session no longer
+    // belongs in then drop it, and the others get it back in place. If the change doesn't land soon
+    // (offline, or refused), it slides back.
+    LaunchedEffect(pending) {
+        val p = pending ?: return@LaunchedEffect
+        val landed = withTimeoutOrNull(5_000) { snapshotFlow { p.landed(latest) }.first { it } } != null
+        if (landed) state.snapTo(SwipeToDismissBoxValue.Settled) else state.reset()
+        pending = null
     }
     SwipeToDismissBox(
         state = state,
         modifier = Modifier.testTag("session-swipe"),
-        enableDismissFromStartToEnd = canSettle || settling,
+        enableDismissFromStartToEnd = known || pending != null,
         enableDismissFromEndToStart = true,
         onDismiss = { value ->
-            if (value == SwipeToDismissBoxValue.StartToEnd) {
-                actions.run("sessions.settle", json("sessionId" to s.id), "Settled")
-                settling = true
+            // It can fire again while the row is held open. By then the session may have flipped
+            // (settled to unsettled), which would run the opposite action.
+            if (pending != null) return@SwipeToDismissBox
+            val swipe = if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart
+            if (swipe != null && known) {
+                actions.run(swipe.op, json("sessionId" to s.id), swipe.done)
+                pending = swipe
             } else {
                 scope.launch { state.reset() }
             }
         },
         backgroundContent = {
-            if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
+            val swipe = when (state.dismissDirection) {
+                SwipeToDismissBoxValue.StartToEnd -> pending ?: startToEnd
+                SwipeToDismissBoxValue.EndToStart -> pending ?: endToStart
+                else -> null
+            }
+            if (swipe != null) {
+                val delete = swipe == Swipe.Delete
+                val bg = if (delete) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
+                val fg = if (delete) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
                 Row(
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxSize().background(bg).padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, if (delete) Alignment.End else Alignment.Start),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text("Settle", color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Icon(swipe.icon, null, tint = fg)
+                    Text(swipe.label, color = fg)
                 }
             }
         },
