@@ -125,8 +125,9 @@ class FlowsTest {
             compose.waitUntilAtLeastOneExists(hasText("You said: tidy up"), 10_000)
             compose.onNodeWithTag("session-menu").performClick()
             compose.onNodeWithTag("settle").performClick()
-            compose.waitUntilAtLeastOneExists(hasTestTag("settled-note"), 10_000)
-            assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
+            compose.waitUntil(10_000) { t.onServer { sessions.values.single().status } == SessionStatus.Settled }
+            compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 5_000)
+            compose.onNodeWithTag("session-menu").assertDoesNotExist()
         }
     }
 

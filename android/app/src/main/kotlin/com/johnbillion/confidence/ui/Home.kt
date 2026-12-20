@@ -77,6 +77,7 @@ interface Nav {
     fun go(screen: Screen)
     fun replace(screen: Screen)
     fun back()
+    fun home()
 }
 
 /** Sessions that need attention: running, waiting for you and unsettled, newest activity first. */
