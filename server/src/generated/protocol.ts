@@ -63,8 +63,8 @@ export type FsEntry = {
   isGitRepo?: boolean;
 };
 
-/** `waiting` means the session waits for you (an approval or question). */
-export type SessionStatus = "idle" | "running" | "waiting" | "settled" | "error";
+/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. */
+export type SessionStatus = "idle" | "running" | "waiting" | "background" | "settled" | "error";
 
 export type ForkMethod = "native" | "replay";
 
@@ -1058,11 +1058,12 @@ export const schemaTypes: Record<string, unknown> = {
   },
   "SessionStatus": {
     "type": "string",
-    "description": "`waiting` means the session waits for you (an approval or question).",
+    "description": "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself.",
     "enum": [
       "idle",
       "running",
       "waiting",
+      "background",
       "settled",
       "error"
     ]

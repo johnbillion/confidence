@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
@@ -89,6 +90,7 @@ fun sessionStatusLabel(s: Session, draft: Boolean, unsent: Boolean = false) = wh
         SessionStatus.Idle -> "Unsettled"
         SessionStatus.Running -> "Running"
         SessionStatus.Waiting -> "Waiting"
+        SessionStatus.Background -> "Background"
         SessionStatus.Settled -> "Settled"
         SessionStatus.Error -> "Error"
     }
@@ -101,6 +103,7 @@ fun sessionStatusIcon(s: Session, draft: Boolean, unsent: Boolean = false): Imag
         SessionStatus.Idle -> Icons.Outlined.PauseCircle
         SessionStatus.Running -> Icons.Filled.PlayCircle
         SessionStatus.Waiting -> Icons.Filled.NotificationsActive
+        SessionStatus.Background -> Icons.Filled.HourglassTop
         SessionStatus.Settled -> Icons.Filled.CheckCircle
         SessionStatus.Error -> Icons.Filled.Error
     }
@@ -111,7 +114,7 @@ fun SessionStatusColumn(s: Session, draft: Boolean, unsent: Boolean) {
     val colors = MaterialTheme.colorScheme
     val tint = when {
         unsent || draft -> colors.onSurfaceVariant
-        s.status == SessionStatus.Running -> colors.primary
+        s.status == SessionStatus.Running || s.status == SessionStatus.Background -> colors.primary
         s.status == SessionStatus.Waiting -> colors.tertiary
         s.status == SessionStatus.Error -> colors.error
         else -> colors.onSurfaceVariant

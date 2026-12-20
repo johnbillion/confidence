@@ -335,11 +335,15 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - Send a message; send during a turn (steer or queue); stop a turn; force stop.
 - Answer approvals and questions from any client.
 - Choose model, permission mode and working directory per session.
+- Background status: when a turn ends while the agent still has background work (a shell command or a watcher, for example one waiting on a pull request's checks), the session shows `background` instead of `idle`, and goes to `idle` when that work ends. Claude reports it through the SDK's `background_tasks_changed` message; tasks marked `ambient` don't count. Codex and ACP agents have no equivalent, so their sessions never show it. Decided against a `trashed` status: trash stays the separate `trashedAt` field.
 
 **Status**
 
 - [x] Send during a turn: steer if supported, otherwise queue
 - [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
+- [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts
+- [x] App: label, icon and colour for the `background` status
+- [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
 - [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 - [x] Approvals and questions answered from the client (server side)
 - [x] App UI for approvals and questions

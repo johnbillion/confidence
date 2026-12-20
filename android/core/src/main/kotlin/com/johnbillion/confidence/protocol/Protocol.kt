@@ -86,12 +86,13 @@ data class FsEntry(
     val isGitRepo: Boolean? = null,
 )
 
-/** `waiting` means the session waits for you (an approval or question). */
+/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. */
 @Serializable
 enum class SessionStatus(val wire: String) {
     @SerialName("idle") Idle("idle"),
     @SerialName("running") Running("running"),
     @SerialName("waiting") Waiting("waiting"),
+    @SerialName("background") Background("background"),
     @SerialName("settled") Settled("settled"),
     @SerialName("error") Error("error");
 }

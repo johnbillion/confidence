@@ -21,6 +21,8 @@ export interface AgentHost {
   requestApproval(request: ApprovalRequest): Promise<ApprovalAnswer>;
   /** The current turn ended. */
   turnEnded(outcome: TurnOutcome, error?: string): void;
+  /** Whether the agent has background work that may start a turn by itself. Send on every change. */
+  backgroundWork(active: boolean): void;
   /** The agent process went away by itself. */
   exited(detail: string): void;
   log(message: string): void;

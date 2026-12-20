@@ -18,6 +18,8 @@ export type FakeStep =
   | { fail: string }
   /** Wait until interrupted. With `ignoreInterrupt` it never ends by itself, to test force stop. */
   | { hang: true; ignoreInterrupt?: boolean }
+  /** Report whether background work is running, as Claude does for background shells and watchers. */
+  | { background: boolean }
   /** After this turn ends, wait `afterMs` and run `steps` as a turn the agent starts by itself. */
   | { later: FakeStep[]; afterMs?: number };
 
@@ -119,6 +121,8 @@ export class FakeAgent implements AgentAdapter {
         } else if ('fail' in step) {
           this.host.turnEnded('failed', step.fail);
           return;
+        } else if ('background' in step) {
+          this.host.backgroundWork(step.background);
         } else if ('hang' in step) {
           this.ignoreInterrupt = !!step.ignoreInterrupt;
           await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));

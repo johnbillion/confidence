@@ -32,6 +32,8 @@ class Run {
   adapter: AgentAdapter | null = null;
   adapterAgent: string | null = null;
   turnActive = false;
+  /** The adapter reported background work. Only meaningful while `adapter` is set. */
+  background = false;
   turnId = '';
   stopTimer: unknown = null;
   queue: { text: string; messageId: string }[] = [];
@@ -86,6 +88,20 @@ export class Runtime {
     this.deps.sessionChanged(sessionId);
   }
 
+  /** The status when no turn is running and nothing waits for the user. */
+  private restingStatus(run: Run): Session['status'] {
+    return run.adapter && run.background ? 'background' : 'idle';
+  }
+
+  /** Moves between idle and background when the session is at rest. */
+  private updateRestingStatus(sessionId: string, run: Run) {
+    if (run.turnActive || run.approvals.size) return;
+    const status = this.session(sessionId).status;
+    if (status !== 'idle' && status !== 'background') return;
+    const next = this.restingStatus(run);
+    if (next !== status) this.setStatus(sessionId, next);
+  }
+
   private host(sessionId: string, run: Run): AgentHost {
     const isCurrent = (adapter: AgentAdapter | null) => run.adapter === adapter;
     let self: AgentAdapter | null = null;
@@ -107,11 +123,17 @@ export class Runtime {
         if (self && !isCurrent(self)) return;
         void this.turnEnded(sessionId, outcome, error);
       },
+      backgroundWork: (active) => {
+        if (self && !isCurrent(self)) return;
+        run.background = active;
+        this.updateRestingStatus(sessionId, run);
+      },
       exited: (detail) => {
         if (self && !isCurrent(self)) return;
         run.adapter = null;
         run.adapterAgent = null;
         if (run.turnActive) void this.turnEnded(sessionId, 'failed', detail);
+        else this.updateRestingStatus(sessionId, run);
         this.emit(sessionId, { type: 'agentState', state: 'stopped', detail });
       },
       log: () => {},
@@ -125,6 +147,7 @@ export class Runtime {
 
   private createAdapter(sessionId: string, run: Run, agentId: string): AgentAdapter {
     const factory = this.deps.factory(agentId);
+    run.background = false;
     if (!factory) throw new OpError('invalid_input', `Unknown agent ${agentId}`);
     const host = this.host(sessionId, run) as AgentHost & { bind(a: AgentAdapter): void };
     const adapter = factory.create(host);
@@ -157,7 +180,7 @@ export class Runtime {
     if (!pending.request.options.some((o) => o.id === optionId)) throw new OpError('invalid_input', `No option ${optionId}`);
     run.approvals.delete(requestId);
     this.emit(sessionId, { type: 'approvalResolved', requestId, optionId, ...(answers ? { answers } : {}), by: 'user' });
-    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : 'idle');
+    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.restingStatus(run));
     pending.resolve({ optionId, ...(answers ? { answers } : {}) });
     return true;
   }
@@ -266,7 +289,7 @@ export class Runtime {
     this.emit(sessionId, { type: 'turnEnded', turnId: run.turnId, outcome, ...(error ? { error } : {}) });
     this.deps.events.sync(sessionId);
     const session = this.session(sessionId);
-    if (session.status !== 'settled') this.setStatus(sessionId, 'idle');
+    if (session.status !== 'settled') this.setStatus(sessionId, this.restingStatus(run));
     await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome)).catch(() => {});
     const next = run.queue.shift();
     if (next && outcome !== 'interrupted') {
