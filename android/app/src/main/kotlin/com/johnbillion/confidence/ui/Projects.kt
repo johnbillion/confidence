@@ -227,7 +227,8 @@ fun TrashScreen(nav: Nav, snackbar: SnackbarHostState) {
 
 fun daysLeft(purgeAt: Long?, now: Long = System.currentTimeMillis()): String {
     if (purgeAt == null) return ""
-    val days = Math.ceilDiv(purgeAt - now, 24L * 60 * 60 * 1000).coerceAtLeast(0)
+    val dayMs = 24L * 60 * 60 * 1000
+    val days = ((purgeAt - now).coerceAtLeast(0) + dayMs - 1) / dayMs
     return when (days) {
         0L -> "Deleted today"
         1L -> "1 day left"
