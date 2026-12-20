@@ -1,0 +1,458 @@
+# Confidence plan
+
+The plan and its status in one place. Each area ends with its status: `[x]` is built and tested,
+`[ ]` is open. The status covers what is built so far, the Linux server and the Android app. Plan
+items with no status line, such as the macOS app, are not built yet. Every change updates this file
+in the same commit.
+
+## Scope
+
+A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu server, and native macOS and Android apps drive them over Tailscale.
+
+- **Server:** Linux only (Ubuntu), Node. Runs the agents and does most of the work.
+- **Clients:** native macOS (Swift) and native Android (Kotlin), supporting only the latest versions: macOS 26 and Android 17. They are interfaces to the server and must cope with dropped connections. Both have the same features; nothing is desktop-only.
+- **Agents:** Claude and Codex directly; other agents through ACP.
+- **Network:** Tailscale only. No relay, no public exposure.
+- **Users:** one person. No accounts, sharing or multi-user features.
+
+**Pairing:** the app never asks for a server address on first start. The server makes a `confidence://pair` link and a QR code of it (`confidence pair`, also over MCP, and printed at start until a phone has connected). The app pairs by opening that link, scanning the QR code with the camera, or picking a QR image from photos; adding a second server works the same way. The link holds only the server’s tailnet address, name and id; Tailscale whois still decides who gets in.
+
+**Status: pairing**
+
+- [x] `confidence://pair?v=1&url=...&name=...&id=...` link with the server's tailnet HTTPS address and port, name and id; no secret, Tailscale whois stays the access check
+- [x] Server finds its address in the `tailscale serve` config; `--url` overrides it
+- [x] `confidence pair` prints the link and a terminal QR code and saves `~/.confidence/pairing.png`
+- [x] `server.pair` operation in the registry, so the link and QR code are also available over MCP
+- [x] The server prints the link and QR code at start until a phone has connected
+- [x] App registers `confidence://pair`; opening a link asks "Pair with <name>?" before pairing
+- [x] First-run pairing screen: scan the QR code with the camera (CameraX + ZXing, camera permission asked only on Scan)
+- [x] Pick a QR code image with the Android photo picker (no storage permission)
+- [x] Paste the link as a fallback
+- [x] Typing an address is only a hidden fallback in the menu, not the first-run path
+- [x] "Add another server" in settings uses the same pairing screen
+- [x] Pairing again with the same server id updates it instead of adding it twice
+- [x] Tests: server tests for the link, serve-config lookup, terminal QR text, PNG and start-up print, plus `server.pair` contract cases
+- [x] Tests: Android unit tests for link parsing and bad links, and ZXing decoding of the exact QR text the server prints (a server test keeps that fixture in sync)
+- [x] Tests: Compose `PairingTest` with a fake scanner (first run, scan, paste, deep link confirm, re-pair, cancel)
+
+**Status: Android 17**
+
+- [x] minSdk and targetSdk 37 (Android 17; the owner changed this from 36); application id `com.johnbillion.confidence`
+
+## Decisions
+
+| Area | Decision |
+| --- | --- |
+| Sign-in | No sign-in. The server accepts only devices owned by your Tailscale account, checked with Tailscale whois on each connection. |
+| Transport | One WebSocket carrying JSON, served over HTTPS by `tailscale serve`. |
+| Protocol schema | One JSON Schema, with code generated for TypeScript, Swift and Kotlin. |
+| Android notifications | Firebase Cloud Messaging from a Firebase project the owner controls. Data messages can wake the device. |
+| macOS notifications | Local notifications while the app runs. No APNs and no wake. |
+| Terminal | A plain terminal in the client, separate from chat. No switching between a chat view and a terminal view of the same agent. |
+| Agent connections | Claude Agent SDK and `codex app-server` directly; ACP for other agents. |
+| Servers | Built for several servers throughout. With one server (the default) the UI never mentions servers; they appear once a second one is added in client settings. |
+
+**Status**
+
+- [x] No sign-in; each connection checked with Tailscale-User-Login headers plus a LocalAPI whois lookup
+- [x] Only devices owned by the same Tailscale user are accepted
+- [x] Auth checkable in tests with a fake Tailscale
+- [x] One WebSocket per client, JSON messages
+- [x] `tailscale serve` command documented
+- [x] One JSON Schema defines every message and operation
+- [x] TypeScript types generated from the schema
+- [x] Kotlin types generated from the schema
+- [x] Example messages for every type
+- [x] Claude via `@anthropic-ai/claude-agent-sdk` with partial messages on
+- [x] Codex via `codex app-server` JSON-RPC over stdio
+- [x] Other agents via ACP (JSON-RPC over stdio)
+- [x] Multi-server ready data model (everything keyed by server)
+- [x] With one server the UI never mentions servers; a second server can be added in settings
+
+## Network fault tolerance
+
+The clients work offline first: every action is saved on the device before it is sent, and nothing is lost when the server can’t be reached. macOS and Android behave the same.
+
+**Outbox**
+
+- Every action (new session, message, approval answer, settle, settings change, new project, clone) is written to a local database on the device first, with IDs the client makes itself, then sent.
+- Each item shows its state in the UI: queued, sending, sent, or failed with a reason.
+- Items for one session go out in order. A new session started offline is a local draft with its first message queued; the server creates it with the client’s ID when it arrives.
+- Every command carries its ID, and the server keeps a receipt for each. After a reconnect the client asks which IDs arrived and resends the rest, so nothing runs twice and nothing is dropped.
+- Claude and Codex never see the gap: they only talk to the server, which sits next to them. A message queued on a phone reaches the agent when the phone reconnects, then follows the normal steer-or-queue rule if a turn is running.
+- Queued items show their age. An approval answered offline may have expired by the time it arrives; the server says so and the client shows it.
+
+**Knowing why the server can’t be reached**
+
+The client tells these apart and shows each plainly:
+
+| State | How the client knows | What it does |
+| --- | --- | --- |
+| No network | OS network status (NWPathMonitor, ConnectivityManager) | Waits for the network to come back; no retries meanwhile |
+| Internet up, Tailscale down | Network present, but no Tailscale VPN or the server’s MagicDNS name won’t resolve | Says Tailscale is off and offers to open the Tailscale app; retries on any network or VPN change, plus a slow probe every 60 s |
+| Tailscale up, server down | Tailscale up, but the server doesn’t answer | Jittered backoff from 1 s to 30 s in the foreground, longer in the background |
+| Server up, agent down | The server answers but reports the agent stopped | Shows it on the session and offers to restart it |
+
+**Reconnecting and catching up**
+
+- Heartbeats both ways. After the app returns to the foreground or the computer wakes, the client checks the old socket and opens a new one in parallel if it doesn’t answer quickly.
+- Every network change, VPN change, foreground or wake resets the backoff and tries at once.
+- Each session resumes from the client’s last sequence number; the server sends a snapshot if the gap is too big.
+- The local cache stays readable while offline.
+
+**When the app isn’t in front**
+
+- Android: a background job that runs when the network returns flushes the outbox. An FCM push also starts a sync.
+- macOS: the outbox flushes when the app is running and the network or Tailscale comes back, including after sleep.
+
+**Same behaviour on both clients**
+
+- Two native sync cores, Swift and Kotlin, for performance. Shared tests keep them in step (see Testing).
+
+**Status (Android)**
+
+- [x] Offline first: every action written to a local Room database with client ids, then sent
+- [x] Items show queued, sending, sent or failed
+- [x] A thread started offline is a local draft with its first message queued
+- [x] Every command carries a client-made id; receipts make a resent command run once (server)
+- [x] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
+- [x] Show no network
+- [x] Show internet up but Tailscale down (no VPN transport, or MagicDNS name does not resolve), with a button to open the Tailscale app
+- [x] Show server unreachable
+- [x] Show agent stopped
+- [x] Tailscale down: no retry loop; retry on network or VPN change plus a slow probe every 60 s
+- [x] Heartbeats
+- [x] Jittered backoff 1 s to 30 s in the foreground, longer in the background
+- [x] Reset and retry at once on network change, VPN change or foreground
+- [x] On foreground, probe the old socket and race a new one if it does not answer quickly
+- [x] Per-session cursor resume
+- [x] Clients catch up from `afterSequence`; snapshot when the gap is too big (server)
+- [x] Local cache readable offline
+- [x] WorkManager job with a network constraint flushes the outbox in the background
+
+## Undo and confirmation
+
+Every destructive action can be undone, and anything that destroys data for good asks “Are you sure?” first. This is part of the acceptance criteria for every feature. Actions that create something, such as creating a project or a session, need no undo, as long as what they create can be deleted or archived.
+
+| Kind | Examples | Rule |
+| --- | --- | --- |
+| Reversible | Settle or archive a session, remove a project, close a terminal, change a setting | Runs at once, with an Undo button and an entry in history that can be undone later |
+| Permanent | Delete a session for good, delete a project’s files, empty the trash | Asks “Are you sure?” naming exactly what will be lost; no undo |
+
+- **Trash:** removing a session or project moves it to a trash on the server. Items stay there 30 days, with the days left shown, then are deleted for good. Permanent deletion only happens from the trash or a “Delete permanently” action, and always asks first.
+- **Undo lasts:** the Undo button shows for a few seconds, but every reversible action also stays in a history list where it can be undone later, from either client.
+- **Undo works offline:** undoing an action still in the outbox cancels it before it is sent. Undoing a sent action queues the undo like any other command.
+- **Agents too:** an agent’s reversible actions run without approval and appear in the same history with Undo. Permanent actions from an agent always need your confirmation in a client.
+
+**How this is enforced in development**
+
+- Every operation in the registry declares its kind: read, change, reversible or permanent.
+- A reversible operation must name its undo operation. A permanent one must carry confirmation text. A create operation needs no undo, but what it creates must have a delete or archive operation. The code generator refuses to build if either is missing.
+- Every reversible operation needs a shared test scenario that does the action, undoes it, and expects the original state back, offline and online. Every permanent one needs a scenario that cancels at the prompt and expects nothing changed. The CI parity check covers both clients.
+- The feature checklist (definition of done) includes: kind declared, undo or confirmation built, scenarios passing on both clients.
+
+**Status**
+
+- [x] Operation registry: name, input, output, kind (read, change, create, reversible, permanent)
+- [x] Owner rule change: creating something (project create, clone, add; session create, fork) is a `create` operation with no undo, as long as a delete or archive operation can remove it. Destructive but reversible actions keep Undo, and permanent ones keep "Are you sure?"
+- [x] Code generator fails if a reversible operation names no undo operation
+- [x] Code generator fails if a permanent operation has no confirmation text
+- [x] Code generator fails if a create operation names no reversible or permanent operation that deletes or archives what it creates (`removedBy`)
+- [x] Every reversible action returns an undo entry; history list can undo later (server)
+- [x] App: short-lived Undo button
+- [x] App: undo history list
+- [x] Undoing an action still in the outbox cancels it (reversible actions only; creates have no undo)
+- [x] Delete moves to trash (undo); trash empties after 30 days
+- [x] App shows days left in the trash
+- [x] Permanent delete from trash asks "Are you sure?" (server and CLI)
+- [x] App asks "Are you sure?" before permanent delete
+
+## Testing
+
+Everything has test coverage. Tests describing client behaviour are written once, as data, and both clients must pass every one.
+
+**Shared scenarios**
+
+- Client behaviour is specified as scenario files (YAML) in one shared folder. Each has an ID, a list of steps (user actions, network events, server replies, clock moves) and the expected result (outbox contents, what the UI state shows, which commands the server received).
+- Example: `outbox-offline-new-session` creates a session with no network, restores the network, and expects the server to receive one create and one message, in order, once.
+- Each client has a thin runner that plays scenarios against its sync core with a fake clock and a fake network, so they run in milliseconds. Swift uses XCTest; Kotlin uses JUnit.
+- A new client feature starts with its scenario. Both implementations are then written to pass it.
+
+**Parity check in CI**
+
+- Each client’s runner reports results by scenario ID. A CI job compares the two reports. A scenario that is missing, skipped or failing on either client fails the build.
+- Coverage is reported per client, with a minimum for the sync core.
+
+**Protocol fixtures**
+
+- The JSON Schema comes with example messages for every type. Each client’s generated code must decode and re-encode every example unchanged; the server checks the same examples.
+
+**Against the real server**
+
+- The server runs in test mode with a fake agent that emits a scripted stream of events, so runs are repeatable.
+- The fault-injection proxy sits between client and server and drops, delays, duplicates and cuts connections. Integration scenarios run through it on both clients.
+- A smaller set of end-to-end UI flows (start a session offline, reconnect, answer an approval, settle) uses XCUITest on macOS and Compose UI tests on an Android emulator, with the same scenario IDs.
+
+**Server**
+
+- Node unit tests for each operation in the registry, plus contract tests generated from the registry so every operation has at least one.
+
+**Status**
+
+- [x] Shared YAML scenario files in one folder at the repo root, each with an id, steps and expected results
+- [x] Android JUnit runner plays them against the sync core with a fake clock and fake network
+- [x] Runner and format documented so a Swift runner can use the same files
+- [x] Every reversible operation has a do-undo-original-state scenario, online and offline (enforced by `ScenarioCoverageTest`)
+- [x] Every create operation has a scenario, online and offline, that expects no Undo and removes the result with its `removedBy` operation (enforced by `ScenarioCoverageTest`)
+- [x] Every permanent operation has a cancel-at-the-prompt scenario that expects nothing changed (enforced by `ScenarioCoverageTest`)
+- [x] Server decodes and re-encodes every example unchanged (test)
+- [x] Android decodes and re-encodes every example unchanged (test)
+- [x] Server unit tests per operation
+- [x] Contract tests generated from the registry (every operation has at least one)
+- [x] Test mode with a fake agent that emits a scripted event stream
+- [x] Fault-injection proxy (drop, delay, duplicate, cut mid-stream) used by integration tests
+- [x] Compose UI tests on the emulator: start a session offline, reconnect, answer an approval, settle
+- [x] CI: server tests and schema/codegen checks
+- [x] CI: Android unit tests and build
+- [x] README says which tests (emulator) run locally only, if CI cannot run them
+
+## Architecture
+
+The Ubuntu server runs every agent and keeps the only full record of each session; the clients show it and send commands.
+
+The event log (highlighted) is what lets clients recover: every client resumes from its last sequence number.
+
+- **Server:** Node, run as a systemd user service. `tailscale serve` gives it an HTTPS address on the tailnet and forwards to Node on localhost.
+- **Wire:** one WebSocket per client per server, JSON messages defined in one JSON Schema.
+- **Push:** the server sends FCM data messages through the owner’s Firebase project. Android wakes, syncs, then shows the notification.
+- **Several servers:** each client keeps a list of servers, each with its own connection, cursors and cache. Session and project IDs are only unique within one server, so clients key everything by server.
+
+**Status**
+
+- [x] Node + TypeScript server
+- [x] systemd user unit and an install command (`confidence install`)
+- [x] Listens on localhost only
+- [x] One event model: messages, reasoning, tool calls and results, file changes, plans/todos, approvals and questions, turn start and end
+- [x] SQLite event log with per-session sequence numbers
+- [x] Batched writes; streamed text coalesced (about 50 ms) and saved at intervals
+- [x] Android app: Kotlin, Gradle wrapper checked in
+- [x] Android app: Jetpack Compose UI
+
+## Control by prompt
+
+Every server and client feature, settings included, is an operation in one registry on the server, so an agent can do anything a person can, within guard rails.
+
+- **One registry:** each operation is defined once in the JSON Schema: name, inputs, outputs, risk level. The WebSocket API, a CLI and an MCP server are all generated from it, so no feature exists in the UI only.
+- **CLI and MCP both:** the CLI suits agents that run shell commands and scripts; the MCP server suits agents that prefer tools. Both call the same server operations.
+- **Skill:** one skill file, generated from the registry, tells agents what exists and when to use the CLI.
+- **Settings on the server:** server settings and per-device client settings are both stored on the server. A client applies its own settings when they change, so an agent can change a phone’s notification settings from a prompt.
+- **The app controls itself:** agent sessions get the MCP server by default, so a prompt in the app can create projects, start sessions or change settings.
+
+**Guard rails**
+
+- Each operation has a kind: read, create, change, reversible or permanent (see Undo and confirmation).
+- Read runs freely. Reversible actions never need approval; they run and show Undo. The exception is an agent changing a setting, which always asks first (see Settings). Permanent always asks for your confirmation in a client, through the same approval flow as agent tool calls.
+- An agent can never change guard rails or its own permission level.
+- Every operation run by an agent is recorded in an audit log with the session that ran it, viewable in the clients.
+- Permanent operations support a dry run that shows what would be lost.
+
+**Status**
+
+- [x] WebSocket API generated from the registry
+- [x] CLI (`confidence ...`) generated from the registry
+- [x] MCP server generated from the registry
+- [x] Agent sessions get the MCP server by default
+- [x] Agent sessions get the CLI on PATH
+- [x] Reads run freely
+- [x] Reversible operations run without approval and show Undo
+- [x] Permanent operations always ask for confirmation in a client
+- [x] An agent changing any setting always asks first, checked server-side before the operation runs
+- [x] Codex and ACP sessions with approvals off do not get the settings tools
+- [x] Agents can never change guard rails or their own permissions
+- [x] Audit log of agent-run operations
+
+## Settings
+
+Every setting, server or device, is a typed entry on the server that explains itself, and the device reports what the OS actually allows, so an agent can read and reason about settings it can’t change directly.
+
+**Model**
+
+- **Scopes:** `server` and `device:<id>`. Any client can read and write the server’s settings and its own device’s settings from its UI.
+- **Each setting declares:** type and allowed values, a plain description of its effect, its scope, who may change it (person only, or agent with approval, or agent freely), and whether a change needs a restart.
+- **Desired vs actual:** a device setting stores what you asked for; the device reports what is in force. Example: notifications for approvals are on, but Android has the app’s notification permission off, so nothing shows.
+- **Device state report:** each client sends the OS state that affects it, such as notification permission, each Android notification channel’s importance, battery optimisation, and whether the FCM token is current.
+- **Things the app can’t set:** Android only lets the user change a channel’s importance or grant notification permission. The setting says so, and the client offers to open the right system screen.
+
+**Protecting settings from agent sessions**
+
+One server-side check sits in front of every agent tool call. When a call looks like a settings change, the server pauses it and asks you to confirm in the clients. It is not foolproof, but it catches ordinary mistakes and careless agents.
+
+- **Where it runs:** in the adapter layer, before the agent’s tool runs. Claude: the Agent SDK’s `canUseTool` callback or a PreToolUse hook. Codex and ACP: their approval requests, when the session’s approval mode sends them.
+- **What it catches:** calls to the app’s own settings operations through the CLI or MCP, and shell commands or file edits that touch the server’s config, database or settings paths.
+- **The confirmation:** goes through the normal approval flow, showing the session, the setting, and its before and after values. Device setting changes are confirmed on that device; server setting changes on any client.
+- **Changes from a client screen:** apply directly. Only changes coming from an agent session are checked.
+- **History and undo:** every change records who made it (a device or a session) and can be reverted from a client.
+- **Known gaps:** an agent that deliberately hides what it is doing can get past a pattern check, and Codex and ACP agents with approvals off may never ask before running a tool, so those sessions do not get the settings tools at all.
+
+**Status**
+
+- [x] Settings: typed, self-describing entries, scoped `server` or `device:<id>`, with type, allowed values, description, scope and who may change them
+- [x] Device settings store desired and actual values
+- [x] App reports actual OS state (notification permission, channel importance, battery optimisation)
+- [x] App offers to open the right system screen for what only the user can change
+
+## Features
+
+### v1
+
+**Projects (both clients)**
+
+- List, create, rename and remove projects on the server.
+- Clone a git repository into a new project, with progress shown in the client.
+- Create a new empty project, with optional `git init`.
+  - No way to duplicate a project. A forked session always stays in the same project.
+- Creating or cloning asks where to put it on the server, with a folder picker that starts in your home folder. An existing folder anywhere can be added as a project the same way.
+
+**Status**
+
+- [x] List
+- [x] Create (empty, optional `git init`)
+- [x] Clone a git repo
+- [x] Add an existing folder
+- [x] Rename
+- [x] Remove to trash, undoable
+- [x] No duplicate projects
+- [x] Server folder picker starting in the home folder (server side: `fs.list`)
+- [x] Folder picker in the Android app for new and cloned projects
+
+**Sessions and agents**
+
+- Start, resume and list agent sessions per project.
+- One shared event model: messages, reasoning, tool calls and results, file changes, plans and todos, approvals and questions, turn start and end.
+- Send a message; send during a turn (steer or queue); stop a turn; force stop.
+- Answer approvals and questions from any client.
+- Choose model, permission mode and working directory per session.
+
+**Status**
+
+- [x] Send during a turn: steer if supported, otherwise queue
+- [x] Stop a turn; force stop if the agent does not confirm within about 2 s
+- [x] Approvals and questions answered from the client (server side)
+- [x] App UI for approvals and questions
+
+**Session flow (modelled on T3 Code)**
+
+Sessions are cheap and short-lived: pick a project, type a prompt, send, and mark it settled when done. Starting or closing one never goes through a settings form.
+
+- **Start:** choose a project (the last one used is preselected), type, send. Agent, model, effort and permissions default to the project’s last choice.
+- **Title:** generated from the first prompt; editable.
+- **No project:** a session can start without choosing a project. It runs in one fixed hidden folder in the home folder on the server, shared by every session without a project. That folder holds its own AGENTS.md (read by Claude, Codex and ACP agents), skills and memory files, so those sessions keep what they learn. It is a git repository with a commit after each turn, so changes to memory and instructions can be undone. It shows in the session list as “No project” and can’t be removed.
+- **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s toolbar, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
+- **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it.
+- **Delete:** a separate action from the list (swipe on Android, context menu on macOS). It moves the session to the trash, with Undo; deleting it for good from the trash asks first.
+- **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
+
+**Status**
+
+- [x] Start: pick a project or No project, type, send (server)
+- [x] Start screen in the app, last-used project preselected
+- [x] Title generated from the first prompt, editable
+- [x] "No project" sessions run in one shared hidden folder (`~/.confidence/home`)
+- [x] It holds its own AGENTS.md (no CLAUDE.md), skills and memory files
+- [x] It is a git repo with a commit after each turn
+- [x] It shows as "No project" and cannot be removed
+- [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
+- [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
+- [x] Changing agent mid-session continues on the new agent by replaying history
+- [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
+- [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
+- [x] Active list screen in the app
+
+**Fork a session**
+
+Any message in a chat has “Fork from here”. It makes a new session with the history up to that message; the original is untouched. Fork is always available: when an agent can’t fork natively, the server falls back to replaying the history.
+
+- **Native fork first:** Claude and Codex can both fork from any earlier point. Claude: the Agent SDK’s `forkSession` with `upToMessageId`. Codex: app-server `thread/fork` with `lastTurnId`. ACP fork is still an unstable draft, so it is used only when an agent advertises it in `initialize`. Fork refuses while a turn is running; the button says why instead of disappearing.
+- **Replay fallback:** the server starts a fresh agent session and gives it the history up to the fork point as context. Slower and less exact (no prompt cache, tool details summarised), so the UI notes “forked by replay”.
+- **Any agent:** the replay route also lets you fork a Claude session into Codex or the other way round.
+- **Our record:** the new session’s event log starts with a copy of the parent’s events up to the fork point, and links back to the parent.
+- **Files:** forking the chat doesn’t roll back the code. The server saves a git snapshot of the working tree at the start of each turn. A fork shares the current working folder by default; it can optionally start in a new worktree at that point’s code instead.
+- **Undo:** a fork is a new session, so removing it goes to the trash like any other.
+
+**Status**
+
+- [x] Fork natively: Claude `forkSession` with `upToMessageId`, Codex `thread/fork` with `lastTurnId`, ACP `session/fork` only if advertised
+- [x] Otherwise fork by replay, marked "forked by replay"
+- [x] Fork stays in the same project and shares the working folder
+- [x] Fork during a running turn says why it cannot run
+- [x] App never hides the fork action and shows why when it cannot run
+
+**Server**
+
+- Runs as a systemd user service and keeps agents running with no client connected.
+- SQLite event log with sequence numbers. Batched writes; streamed text saved at intervals, not per token.
+- Catch-up from a client cursor, or a snapshot when the gap is too large.
+- A client-made ID on every command so a resent command runs once.
+- Listens only on the Tailscale interface.
+
+Status: see Architecture, and Network fault tolerance for catch-up and command ids. The server listens on localhost only and is reached through `tailscale serve`, as the Architecture section describes.
+
+**Clients**
+
+- Projects and sessions list, chat view with live streaming text, approvals inbox.
+- Plain terminal. Its shell keeps running on the server across disconnects, and scrollback is replayed on reconnect.
+- Heartbeats, jittered reconnect backoff, and an immediate check on foreground or network change.
+- Resume from last cursor; local cache readable offline; outgoing messages queued until the server is reachable.
+- Clear state when the server is unreachable or a request may not have arrived.
+
+**Status**
+
+- [x] Plain terminal per session (PTY on the server)
+- [x] Shell keeps running across disconnects; scrollback replayed on reconnect
+- [x] Terminal screen in the app
+
+**Notifications**
+
+- Server sends FCM pushes for turn finished, approval needed, question asked and error.
+- Android wakes on a data message and syncs before showing the notification.
+- macOS shows local notifications while running.
+- The Firebase service account key lives in the server’s config folder, readable only by the server’s user, and is set from a client settings screen (person-only, never by an agent).
+- Each Android device sends its FCM token to the server on every connect and whenever Firebase changes it. The server drops tokens Firebase reports as invalid.
+
+**Status**
+
+- [x] Push sender behind an interface, with a fake FCM sender
+- [x] Android push token registration as a stub behind the same interface
+
+### Possibly v1
+
+- Git worktree per session, with diff view and commit.
+- View of the agent’s file changes, per turn and per session.
+- Image and file attachments.
+- Usage, cost and rate-limit display.
+- Session history search.
+
+### Later or never
+
+- Agents run as terminal apps.
+- File browser or editor.
+- Sharing, multiple users, relay, web client.
+
+## Further features
+
+To be added from the owner’s list.
+
+## Delivery
+
+**Status**
+
+- [x] PR 1: server milestone (https://github.com/johnbillion/confidence/pull/1)
+- [x] PR 2: Android milestone, stacked on PR 1 (https://github.com/johnbillion/confidence/pull/2)
+- [x] Both PRs green, reviews answered, ready to merge (not merged)
+- [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
+- [x] README and CONTRIBUTING: build, run and test the Android app
+- [x] worker_done with what was built, test results, what was left out and why, and PR links
+
+## Open questions
+
+- [ ] None at the moment.

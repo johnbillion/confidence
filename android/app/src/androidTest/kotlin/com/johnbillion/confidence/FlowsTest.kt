@@ -1,0 +1,110 @@
+package com.johnbillion.confidence
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.johnbillion.confidence.protocol.OperationKind
+import com.johnbillion.confidence.protocol.Operations
+import com.johnbillion.confidence.protocol.SessionStatus
+import com.johnbillion.confidence.sync.NetworkState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** End-to-end flows on the emulator: real UI, Room and sync engine against the fake server. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class FlowsTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private fun startSession(prompt: String) {
+        compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 10_000)
+        compose.onNodeWithTag("new-session").performClick()
+        compose.onNodeWithTag("message-input").performTextInput(prompt)
+        compose.onNodeWithTag("send").performClick()
+    }
+
+    @Test
+    fun startASessionOfflineThenReconnect() {
+        val t = TestGraph(NetworkState.Offline)
+        t.launch().use {
+            startSession("hello from the train")
+            compose.waitUntilAtLeastOneExists(hasText("hello from the train"), 5_000)
+            compose.onNodeWithTag("message-status").assertExists()
+            compose.onNodeWithText("Queued").assertExists()
+            compose.onNodeWithText("No network", substring = true).assertExists()
+            // Starting a session is a create: it can be deleted later, so there is no Undo.
+            compose.onNodeWithText("Undo").assertDoesNotExist()
+            assertTrue(t.onServer { received.isEmpty() })
+
+            t.network.state.value = NetworkState.Online
+            compose.waitUntilAtLeastOneExists(hasText("You said: hello from the train"), 10_000)
+            compose.waitUntilDoesNotExist(hasTestTag("message-status"), 5_000)
+            val changes = t.onServer { ran.map { it.op }.filter { it.startsWith("sessions.") && Operations.all[it]?.kind != OperationKind.Read } }
+            assertEquals(listOf("sessions.create"), changes)
+        }
+    }
+
+    @Test
+    fun tailscaleDownSaysSoAndOffersTheTailscaleApp() {
+        val t = TestGraph(NetworkState.NoVpn)
+        t.launch().use {
+            compose.waitUntilAtLeastOneExists(hasText("Tailscale is off", substring = true), 5_000)
+            compose.onNodeWithText("Open Tailscale").assertExists()
+        }
+    }
+
+    @Test
+    fun answerAnApproval() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("approve: rm -rf build")
+            compose.waitUntilAtLeastOneExists(hasTestTag("option-allow"), 10_000)
+            compose.onNodeWithText("rm -rf build").assertExists()
+            compose.onNodeWithTag("option-allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Approved"), 10_000)
+            compose.waitUntilAtLeastOneExists(hasText("Answered: Allow"), 5_000)
+            assertTrue(t.onServer { ran.any { it.op == "approvals.answer" && it.input.toString().contains("\"allow\"") } })
+        }
+    }
+
+    @Test
+    fun settleASession() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("tidy up")
+            compose.waitUntilAtLeastOneExists(hasText("You said: tidy up"), 10_000)
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("settle").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("settled-note"), 10_000)
+            assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
+        }
+    }
+
+    @Test
+    fun permanentDeleteAsksFirstAndCancelChangesNothing() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("short lived")
+            compose.waitUntilAtLeastOneExists(hasText("You said: short lived"), 10_000)
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithText("Delete").performClick()
+            compose.onNodeWithTag("open-trash").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("30 days left"), 10_000)
+            compose.onNodeWithTag("purge").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Are you sure?", substring = true), 5_000)
+            compose.onNodeWithTag("confirm-no").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("confirm-no"), 5_000)
+            assertTrue(t.onServer { ran.none { it.op == "sessions.purge" } && sessions.size == 1 })
+        }
+    }
+}

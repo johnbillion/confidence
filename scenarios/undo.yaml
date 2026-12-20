@@ -1,0 +1,167 @@
+# Every reversible operation: do it, undo it, expect the original state. Online the undo
+# operation runs on the server; offline the queued command is cancelled and never sent.
+scenarios:
+  # ---------------------------------------------------------------- projects.rename
+  - id: undo.projects.rename.online
+    title: Rename a project, then undo it, online
+    given: {server: {projects: [{id: p1, name: Old}]}}
+    steps:
+      - user: {op: projects.rename, input: {projectId: p1, name: New}}
+      - expect: {server: {projects: {p1: {name: New}}}, undoOffered: 1}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {projects: {p1: {name: Old}}}, serverRan: [projects.rename, undo.run]}
+  - id: undo.projects.rename.offline
+    title: Rename a project offline, then undo it before it is sent
+    given: {network: offline, server: {projects: [{id: p1, name: Old}]}}
+    steps:
+      - user: {op: projects.rename, input: {projectId: p1, name: New}}
+      - expect: {outbox: [{op: projects.rename, status: queued}]}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {projects: {p1: {name: Old}}}}
+
+  # ---------------------------------------------------------------- projects.remove
+  - id: undo.projects.remove.online
+    title: Remove a project to the trash, then undo it, online
+    given: {server: {projects: [{id: p1, name: Old}]}}
+    steps:
+      - user: {op: projects.remove, input: {projectId: p1}}
+      - expect: {server: {projects: {p1: {trashed: true}}}}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {projects: {p1: {trashed: false}}}}
+  - id: undo.projects.remove.offline
+    title: Remove a project offline, then undo it before it is sent
+    given: {network: offline, server: {projects: [{id: p1, name: Old}]}}
+    steps:
+      - user: {op: projects.remove, input: {projectId: p1}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {projects: {p1: {trashed: false}}}}
+
+  # ---------------------------------------------------------------- projects.restore
+  - id: undo.projects.restore.online
+    title: Restore a project from the trash, then undo it, online
+    given: {server: {projects: [{id: p1, name: Old, trashed: true}]}}
+    steps:
+      - user: {op: projects.restore, input: {projectId: p1}}
+      - expect: {server: {projects: {p1: {trashed: false}}}}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {projects: {p1: {trashed: true}}}}
+  - id: undo.projects.restore.offline
+    title: Restore a project offline, then undo it before it is sent
+    given: {network: offline, server: {projects: [{id: p1, name: Old, trashed: true}]}}
+    steps:
+      - user: {op: projects.restore, input: {projectId: p1}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {projects: {p1: {trashed: true}}}}
+
+  # ---------------------------------------------------------------- sessions.configure
+  - id: undo.sessions.configure.online
+    title: Change the model for the next turn, then undo it, online
+    given: {server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.configure, input: {sessionId: s1, config: {model: fake-large}}}
+      - expect: {server: {sessions: {s1: {nextModel: fake-large}}}}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {sessions: {s1: {nextModel: null, model: null}}}}
+  - id: undo.sessions.configure.offline
+    title: Change the model offline, then undo it before it is sent
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.configure, input: {sessionId: s1, config: {model: fake-large}}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {sessions: {s1: {nextModel: null}}}}
+
+  # ---------------------------------------------------------------- sessions.rename
+  - id: undo.sessions.rename.online
+    title: Rename a session, then undo it, online
+    given: {server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.rename, input: {sessionId: s1, title: Better}}
+      - expect: {server: {sessions: {s1: {title: Better}}}}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {sessions: {s1: {title: Hello}}}}
+  - id: undo.sessions.rename.offline
+    title: Rename a session offline, then undo it before it is sent
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.rename, input: {sessionId: s1, title: Better}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {sessions: {s1: {title: Hello}}}}
+
+  # ---------------------------------------------------------------- sessions.delete
+  - id: undo.sessions.delete.online
+    title: Move a session to the trash, then undo it, online
+    given: {server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.delete, input: {sessionId: s1}}
+      - expect: {server: {sessions: {s1: {trashed: true}}}}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {sessions: {s1: {trashed: false}}}}
+  - id: undo.sessions.delete.offline
+    title: Move a session to the trash offline, then undo it before it is sent
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.delete, input: {sessionId: s1}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {sessions: {s1: {trashed: false}}}}
+
+  # ---------------------------------------------------------------- sessions.restore
+  - id: undo.sessions.restore.online
+    title: Restore a session from the trash, then undo it, online
+    given: {server: {sessions: [{id: s1, title: Hello, trashed: true}]}}
+    steps:
+      - user: {op: sessions.restore, input: {sessionId: s1}}
+      - expect: {server: {sessions: {s1: {trashed: false}}}}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {sessions: {s1: {trashed: true}}}}
+  - id: undo.sessions.restore.offline
+    title: Restore a session offline, then undo it before it is sent
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello, trashed: true}]}}
+    steps:
+      - user: {op: sessions.restore, input: {sessionId: s1}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {sessions: {s1: {trashed: true}}}}
+
+  # ---------------------------------------------------------------- settings.set
+  - id: undo.settings.set.online
+    title: Change a setting, then undo it, online
+    steps:
+      - user: {op: settings.set, input: {key: server.name, scope: server, value: box}}
+      - expect: {server: {settings: {"server:server.name": box}}}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {settings: {"server:server.name": fake}}}
+  - id: undo.settings.set.offline
+    title: Change a setting offline, then undo it before it is sent
+    given: {network: offline}
+    steps:
+      - user: {op: settings.set, input: {key: server.name, scope: server, value: box}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {settings: {"server:server.name": fake}}}
+
+  # ---------------------------------------------------------------- undo while in flight
+  - id: undo.in-flight
+    title: Undo tapped while the command is in flight runs the undo as soon as the result arrives
+    given: {server: {projects: [{id: p1, name: Old}]}}
+    steps:
+      - server: {respond: false}
+      - user: {op: projects.rename, input: {projectId: p1, name: New}}
+      - expect: {outbox: [{op: projects.rename, status: sending}]}
+      - user: {undo: last}
+      - expect: {undoResult: requested}
+      - server: {respond: true}
+      - expect: {serverRan: [projects.rename, undo.run], server: {projects: {p1: {name: Old}}}, undoOffered: 0}

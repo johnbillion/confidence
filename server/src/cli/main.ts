@@ -19,6 +19,7 @@ export function usage(): string {
     '  serve'.padEnd(width + 4) + '  Run the server in the foreground',
     '  install'.padEnd(width + 4) + '  Install and start the systemd user service',
     '  mcp'.padEnd(width + 4) + '  Run the MCP server on stdio (agents use this)',
+    '  pair'.padEnd(width + 4) + '  Show the link and QR code to pair a phone',
     '',
     'Operations:',
     ...specs.map((s) => `  ${s.name.padEnd(width + 2)}  [${s.kind}] ${s.description}`),
@@ -95,6 +96,10 @@ export async function main(argv: string[]): Promise<number> {
     return -1;
   }
   if (command === 'install') return install(rest);
+  if (command === 'pair') {
+    const { pair } = await import('./pair.ts');
+    return pair(rest);
+  }
   if (command === 'mcp') {
     const { runMcp } = await import('./mcp.ts');
     await runMcp();

@@ -1,0 +1,448 @@
+package com.johnbillion.confidence.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.dp
+import com.johnbillion.confidence.ServerState
+import com.johnbillion.confidence.protocol.AgentConfig
+import com.johnbillion.confidence.protocol.AgentConfigPatch
+import com.johnbillion.confidence.protocol.ApprovalOptionKind
+import com.johnbillion.confidence.protocol.NoticeLevel
+import com.johnbillion.confidence.protocol.PermissionMode
+import com.johnbillion.confidence.protocol.PlanStatus
+import com.johnbillion.confidence.protocol.ProjectKind
+import com.johnbillion.confidence.protocol.ProtocolJson
+import com.johnbillion.confidence.protocol.SettingsListOutput
+import com.johnbillion.confidence.sync.ChatItem
+import com.johnbillion.confidence.sync.OutboxStatus
+import com.johnbillion.confidence.sync.buildSessionView
+import com.johnbillion.confidence.sync.stringField
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import java.util.UUID
+
+/** The server's defaults for new sessions, from the cached settings. */
+@Composable
+fun defaultConfig(server: ServerState): AgentConfig {
+    val state by appState()
+    val raw = state.prefs["settings:${server.key}"]
+    return remember(raw) {
+        val settings = raw?.let { runCatching { ProtocolJson.decodeFromString(SettingsListOutput.serializer(), it).settings }.getOrNull() }.orEmpty()
+        fun v(key: String) = (settings.firstOrNull { it.key == key && it.scope == "server" }?.value as? JsonPrimitive)?.contentOrNull?.ifEmpty { null }
+        AgentConfig(
+            agent = v("defaults.agent") ?: "",
+            model = v("defaults.model"),
+            effort = v("defaults.effort"),
+            permissions = PermissionMode.entries.firstOrNull { it.wire == v("defaults.permissions") } ?: PermissionMode.Ask,
+        )
+    }
+}
+
+@Composable
+fun NewSessionScreen(projectId: String?, nav: Nav, snackbar: SnackbarHostState) {
+    val state by appState()
+    val hub = LocalHub.current
+    val actions = LocalActions.current
+    val server = state.current ?: return
+    val projects = server.projects.filter { it.trashedAt == null }
+    val home = projects.firstOrNull { it.kind == ProjectKind.Home }
+    // The last used project is preselected: this device's last pick, else the server's most recent.
+    val lastUsed = state.prefs["lastProject:${server.key}"]?.takeIf { id -> projects.any { it.id == id } }
+        ?: projects.filter { it.kind == ProjectKind.Project }.maxByOrNull { it.lastUsedAt ?: 0 }?.id
+        ?: home?.id
+    var picked by remember { mutableStateOf(projectId ?: lastUsed) }
+    var text by remember { mutableStateOf("") }
+    var patch by remember { mutableStateOf(AgentConfigPatch()) }
+    val agentList = agents(server.key)
+    val config = defaultConfig(server).apply(patch)
+    var projectMenu by remember { mutableStateOf(false) }
+
+    fun send() {
+        if (text.isBlank()) return
+        val sessionId = UUID.randomUUID().toString()
+        val project = projects.firstOrNull { it.id == picked }
+        picked?.let { hub.setPref("lastProject:${server.key}", it) }
+        val configJson = ProtocolJson.encodeToJsonElement(AgentConfigPatch.serializer(), patch) as JsonObject
+        actions.run(
+            "sessions.create",
+            json(
+                "sessionId" to sessionId,
+                "projectId" to project?.takeIf { it.kind == ProjectKind.Project }?.id,
+                "prompt" to text.trim(),
+                "messageId" to UUID.randomUUID().toString(),
+                "config" to configJson.takeIf { it.isNotEmpty() },
+            ),
+        )
+        nav.replace(Screen.Session(sessionId))
+    }
+
+    Scaffold(
+        topBar = { BackBar("New session", nav) { AgentMenu(config, false, agentList) { patch = merge(patch, it) } } },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            ConnectionBanner(server)
+            Box(Modifier.padding(16.dp)) {
+                OutlinedButton(onClick = { projectMenu = true }, modifier = Modifier.testTag("project-picker")) {
+                    Text(projects.firstOrNull { it.id == picked }?.name ?: "No project")
+                }
+                DropdownMenu(projectMenu, { projectMenu = false }) {
+                    projects.sortedWith(compareBy({ it.kind != ProjectKind.Home }, { it.name.lowercase() })).forEach { p ->
+                        DropdownMenuItem(text = { Text(p.name) }, onClick = { picked = p.id; projectMenu = false })
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            MessageBox(text, { text = it }, ::send, "What should the agent do?")
+        }
+    }
+}
+
+private fun merge(a: AgentConfigPatch, b: AgentConfigPatch): AgentConfigPatch {
+    // A new agent resets model and effort, as on the server.
+    val reset = b.agent != null && b.agent != a.agent
+    return AgentConfigPatch(
+        agent = b.agent ?: a.agent,
+        model = b.model ?: if (reset) null else a.model,
+        effort = b.effort ?: if (reset) null else a.effort,
+        permissions = b.permissions ?: a.permissions,
+    )
+}
+
+/** The message box. Nothing about the agent's configuration is in or attached to it. */
+@Composable
+fun MessageBox(text: String, onText: (String) -> Unit, onSend: () -> Unit, hint: String, trailing: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = onText,
+            modifier = Modifier.weight(1f).testTag("message-input"),
+            placeholder = { Text(hint) },
+            maxLines = 6,
+        )
+        trailing()
+        IconButton(onClick = onSend, enabled = text.isNotBlank(), modifier = Modifier.testTag("send")) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+    }
+}
+
+@Composable
+fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
+    val state by appState()
+    val hub = LocalHub.current
+    val actions = LocalActions.current
+    val server = state.current ?: return
+    DisposableEffect(sessionId, server.key) {
+        hub.openSession(sessionId, server.key)
+        onDispose { hub.closeSession(sessionId, server.key) }
+    }
+    val session = server.sessions.firstOrNull { it.id == sessionId }
+    val draft = sessionId in server.draftIds
+    val view = remember(server.events[sessionId], server.outbox) { buildSessionView(server.events[sessionId].orEmpty(), server.outbox, sessionId) }
+    val agentList = agents(server.key)
+    var text by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var stopAt by remember { mutableStateOf<Long?>(null) }
+    var forceStop by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(view.items.size) { if (view.items.isNotEmpty()) listState.animateScrollToItem(view.items.size - 1) }
+    LaunchedEffect(view.turnRunning, stopAt) {
+        forceStop = false
+        if (view.turnRunning && stopAt != null) {
+            delay(2_000)
+            forceStop = true
+        }
+        if (!view.turnRunning) stopAt = null
+    }
+
+    if (session == null) {
+        Scaffold(topBar = { BackBar("Session", nav) }) { p -> Text("This session is gone.", Modifier.padding(p).padding(16.dp)) }
+        return
+    }
+
+    fun send() {
+        if (text.isBlank()) return
+        hub.perform("sessions.send", json("sessionId" to sessionId, "messageId" to UUID.randomUUID().toString(), "text" to text.trim()), server.key)
+        text = ""
+    }
+
+    fun fork(item: ChatItem) {
+        val seq = item.sequence
+        when {
+            view.turnRunning -> actions.tell("Can't fork while the agent is working. Stop the turn or wait for it to finish.")
+            draft || seq == null -> actions.tell("Can't fork from a message the server hasn't received yet.")
+            else -> {
+                val newId = UUID.randomUUID().toString()
+                actions.run("sessions.fork", json("sessionId" to sessionId, "atSequence" to seq, "newSessionId" to newId))
+                nav.replace(Screen.Session(newId))
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            BackBar(view.title ?: session.title, nav) {
+                AgentMenu(session.nextConfig ?: session.config, session.nextConfig != null, agentList) { p ->
+                    actions.run("sessions.configure", json("sessionId" to sessionId, "config" to ProtocolJson.encodeToJsonElement(AgentConfigPatch.serializer(), p)), "Applies from the next turn")
+                }
+                Box {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.testTag("session-menu")) { Icon(Icons.Default.MoreVert, "More") }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                        DropdownMenuItem(text = { Text("Terminal") }, onClick = { menu = false; nav.go(Screen.Terminal(sessionId)) })
+                        DropdownMenuItem(text = { Text("Settle") }, modifier = Modifier.testTag("settle"), onClick = {
+                            menu = false
+                            hub.perform("sessions.settle", json("sessionId" to sessionId), server.key)
+                        })
+                        DropdownMenuItem(text = { Text("Delete") }, onClick = {
+                            menu = false
+                            actions.run("sessions.delete", json("sessionId" to sessionId), "Moved to the trash")
+                            nav.back()
+                        })
+                    }
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            ConnectionBanner(server)
+            session.forkedFrom?.let { f ->
+                Note(if (f.method.wire == "replay") "Forked by replay: the agent was given the history up to the fork." else "Forked from another session.")
+            }
+            when {
+                view.settled || session.status.wire == "settled" -> Note("Settled. Send a message to reopen it.", Modifier.testTag("settled-note"))
+                view.agentStopped -> Note("The agent stopped. Send a message to start it again.")
+                view.waitingForYou -> Note("Waiting for you.")
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+                items(view.items, key = { it.key }) { item -> ChatRow(item, sessionId, server, ::fork) }
+            }
+            MessageBox(text, { text = it }, ::send, if (view.turnRunning) "Steer or queue a message" else "Message") {
+                if (view.turnRunning) {
+                    if (forceStop) {
+                        TextButton(onClick = { hub.perform("sessions.stop", json("sessionId" to sessionId, "force" to true), server.key) }) { Text("Force stop") }
+                    } else {
+                        IconButton(onClick = {
+                            stopAt = System.currentTimeMillis()
+                            hub.perform("sessions.stop", json("sessionId" to sessionId), server.key)
+                        }, modifier = Modifier.testTag("stop")) { Icon(Icons.Default.Stop, "Stop") }
+                    }
+                }
+            }
+        }
+    }
+
+    if (renaming) {
+        RenameDialog(session.title, { renaming = false }) { t ->
+            actions.run("sessions.rename", json("sessionId" to sessionId, "title" to t), "Renamed")
+        }
+    }
+}
+
+@Composable
+fun Note(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+@Composable
+fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var value by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename") },
+        text = { OutlinedTextField(value, { value = it }, singleLine = true, modifier = Modifier.testTag("rename-input")) },
+        confirmButton = { TextButton(onClick = { onSave(value.trim()); onDismiss() }, enabled = value.isNotBlank()) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFork: (ChatItem) -> Unit) {
+    val hub = LocalHub.current
+    val pad = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+    when (item) {
+        is ChatItem.User -> Column(pad.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Text(
+                item.text,
+                Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).testTag("user-message"),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val outboxItem = server.outbox.firstOrNull { o -> o.lane == sessionId && (o.input.stringField("messageId") == item.key.removePrefix("u:")) }
+                if (item.status != OutboxStatus.Sent) {
+                    Text(statusLabel(item.status), style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("message-status"))
+                    if (item.status == OutboxStatus.Failed && outboxItem != null) {
+                        TextButton(onClick = { hub.retry(outboxItem.commandId, server.key) }) { Text("Retry") }
+                    }
+                }
+                when (item.delivery) {
+                    "steered" -> Text("Steered the running turn", style = MaterialTheme.typography.labelSmall)
+                    "queued" -> Text("Queued for the next turn", style = MaterialTheme.typography.labelSmall)
+                }
+                ForkButton { onFork(item) }
+            }
+        }
+        is ChatItem.Assistant -> Column(pad.fillMaxWidth()) {
+            Text(item.text, Modifier.testTag("assistant-message"))
+            if (!item.streaming) ForkButton { onFork(item) }
+        }
+        is ChatItem.Reasoning -> {
+            var open by remember { mutableStateOf(false) }
+            Text(
+                if (open) item.text else "Thinking…",
+                pad.clickable { open = !open },
+                style = MaterialTheme.typography.bodySmall,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        is ChatItem.Tool -> {
+            var open by remember { mutableStateOf(false) }
+            Card(pad.fillMaxWidth().clickable { open = !open }) {
+                Column(Modifier.padding(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!item.done) CircularProgressIndicator(Modifier.padding(2.dp).then(Modifier.widthIn(max = 14.dp)), strokeWidth = 2.dp)
+                        Text(item.title ?: item.name, style = MaterialTheme.typography.labelLarge, color = if (item.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    }
+                    if (open && item.output != null) Text(item.output!!.take(4000), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        is ChatItem.Files -> Card(pad.fillMaxWidth()) {
+            Column(Modifier.padding(8.dp)) {
+                item.changes.forEach { c -> Text("${c.kind.wire} ${c.path}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+        is ChatItem.Plan -> Card(pad.fillMaxWidth()) {
+            Column(Modifier.padding(8.dp)) {
+                Text("Plan", style = MaterialTheme.typography.labelLarge)
+                item.entries.forEach { e ->
+                    val mark = when (e.status) {
+                        PlanStatus.Completed -> "✓"
+                        PlanStatus.InProgress -> "▸"
+                        PlanStatus.Pending -> "○"
+                    }
+                    Text("$mark ${e.text}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        is ChatItem.Approval -> ApprovalCard(item, sessionId, server, pad)
+        is ChatItem.Notice -> Text(
+            item.text,
+            pad.fillMaxWidth(),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (item.level == NoticeLevel.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Shown on every message. When forking can't run yet, tapping it says why instead of hiding it. */
+@Composable
+private fun ForkButton(onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.testTag("fork")) { Text("Fork", style = MaterialTheme.typography.labelSmall) }
+}
+
+@Composable
+private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: ServerState, modifier: Modifier) {
+    val hub = LocalHub.current
+    val answers = remember { mutableStateMapOf<String, String>() }
+    // An answer still in the outbox counts as answered here, so it isn't sent twice.
+    val sentAnswer = server.outbox.firstOrNull { it.op == "approvals.answer" && it.input.stringField("requestId") == item.requestId }
+    val answered = item.resolvedWith ?: sentAnswer?.input?.stringField("optionId")
+    Card(modifier.fillMaxWidth().testTag("approval"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(item.title, style = MaterialTheme.typography.titleSmall)
+            item.detail?.let { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+            for (q in item.questions) {
+                Text(q.prompt, style = MaterialTheme.typography.bodyMedium)
+                val choices = q.choices
+                if (choices.isNullOrEmpty()) {
+                    OutlinedTextField(answers[q.id] ?: "", { answers[q.id] = it }, enabled = answered == null, modifier = Modifier.fillMaxWidth())
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        choices.forEach { c -> FilterChip(selected = answers[q.id] == c, onClick = { answers[q.id] = c }, label = { Text(c) }, enabled = answered == null) }
+                    }
+                }
+            }
+            if (answered != null) {
+                val label = item.options.firstOrNull { it.id == answered }?.label ?: answered
+                Text("Answered: $label" + if (item.resolvedWith == null) " (${statusLabel(sentAnswer!!.status).lowercase()})" else "", style = MaterialTheme.typography.labelLarge)
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item.options.forEach { o ->
+                        val onClick = {
+                            hub.perform(
+                                "approvals.answer",
+                                json("sessionId" to sessionId, "requestId" to item.requestId, "optionId" to o.id, "answers" to answers.takeIf { it.isNotEmpty() }?.let { a -> JsonObject(a.mapValues { JsonPrimitive(it.value) }) }),
+                                server.key,
+                            )
+                            Unit
+                        }
+                        if (o.kind == ApprovalOptionKind.Deny) {
+                            OutlinedButton(onClick = onClick, modifier = Modifier.testTag("option-${o.id}")) { Text(o.label) }
+                        } else {
+                            Button(onClick = onClick, modifier = Modifier.testTag("option-${o.id}")) { Text(o.label) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

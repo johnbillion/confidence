@@ -13,6 +13,40 @@ export interface Tailscale {
   whois(addr: string): Promise<WhoisResult | null>;
   /** The login of the user who owns this server. */
   ownerLogin(): Promise<string>;
+  /** The HTTPS address `tailscale serve` publishes for this local port, or null if it isn't published. */
+  publicUrl(localPort: number): Promise<string | null>;
+}
+
+interface ServeConfig {
+  Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }>;
+}
+
+/** Picks the `tailscale serve` HTTPS address whose root proxies to localhost:port. Prefers port 443. */
+export function publicUrlFromServeConfig(config: ServeConfig, localPort: number): string | null {
+  const found: string[] = [];
+  for (const [hostPort, web] of Object.entries(config.Web ?? {})) {
+    const proxy = web.Handlers?.['/']?.Proxy;
+    if (!proxy || !proxiesTo(proxy, localPort)) continue;
+    const [host, port] = splitHostPort(hostPort);
+    found.push(port === '443' || !port ? `https://${host}` : `https://${host}:${port}`);
+  }
+  found.sort((a, b) => Number(/:\d+$/.test(a)) - Number(/:\d+$/.test(b)));
+  return found[0] ?? null;
+}
+
+function proxiesTo(proxy: string, localPort: number): boolean {
+  if (/^\d+$/.test(proxy)) return Number(proxy) === localPort;
+  try {
+    const u = new URL(proxy.includes('://') ? proxy : `http://${proxy}`);
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname) && Number(u.port || 80) === localPort;
+  } catch {
+    return false;
+  }
+}
+
+function splitHostPort(hostPort: string): [string, string] {
+  const i = hostPort.lastIndexOf(':');
+  return i === -1 ? [hostPort, ''] : [hostPort.slice(0, i), hostPort.slice(i + 1)];
 }
 
 const SOCKET = '/var/run/tailscale/tailscaled.sock';
@@ -65,6 +99,14 @@ export class LocalApiTailscale implements Tailscale {
     });
     return this.owner;
   }
+
+  async publicUrl(localPort: number): Promise<string | null> {
+    try {
+      return publicUrlFromServeConfig(await localApi<ServeConfig>('serve-config', this.socketPath), localPort);
+    } catch {
+      return null;
+    }
+  }
 }
 
 export class FakeTailscale implements Tailscale {
@@ -86,6 +128,13 @@ export class FakeTailscale implements Tailscale {
 
   async ownerLogin(): Promise<string> {
     return this.owner;
+  }
+
+  /** What `tailscale serve` publishes; null means nothing is published. */
+  served: string | null = 'https://box.tail1234.ts.net';
+
+  async publicUrl(): Promise<string | null> {
+    return this.served;
   }
 }
 

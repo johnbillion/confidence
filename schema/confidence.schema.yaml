@@ -8,8 +8,9 @@
 # - Unions are `oneOf` lists of $refs; each member has a `type` property with a `const`.
 # - There are no nulls. A value that may be missing is an optional property.
 # - `x-any: true` marks free-form JSON.
-# - Every operation in x-operations has a kind. A reversible one names its `undo` operation,
-#   a permanent one carries `confirm` text.
+# - Every operation in x-operations has a kind. A create one names the operation that removes
+#   what it makes (`removedBy`), a reversible one names its `undo` operation, a permanent one
+#   carries `confirm` text.
 # - Every $def and every operation input and output has at least one example in schema/examples.
 
 $schema: https://json-schema.org/draft/2020-12/schema
@@ -734,7 +735,11 @@ $defs:
 
 # ------------------------------------------------------------------ operations
 #
-# kind: read | change | reversible | permanent
+# kind: read | change | create | reversible | permanent
+#   create: makes something new. No undo; `removedBy` names the reversible or permanent operation
+#     that deletes or archives what it made, and the code generator fails without one.
+#   reversible: names its `undo` operation. Clients show Undo.
+#   permanent: carries `confirm` text. Clients ask "Are you sure?" first.
 # agent: what an agent (through MCP or the CLI) may do. `allow` runs it; `ask` asks the user in a
 #   client first; `deny` refuses. Permanent operations always ask, whatever this says.
 # setting: true marks operations that change a setting. Agents always ask before these, and
@@ -757,6 +762,30 @@ x-operations:
         user: {type: string}
         home: {type: string}
       required: [serverId, serverName, version, user, home]
+
+  server.pair:
+    kind: read
+    agent: allow
+    description: The link a phone opens or scans to pair with this server, and its QR code. The link is not secret; Tailscale still checks every connection.
+    input:
+      type: object
+      properties:
+        url:
+          type: string
+          description: The server's https address. Default is the address `tailscale serve` publishes for this server.
+    output:
+      type: object
+      properties:
+        link:
+          type: string
+          description: confidence://pair?v=1&url=...&name=...&id=...
+        url: {type: string}
+        serverId: {type: string}
+        serverName: {type: string}
+        qr:
+          type: string
+          description: The QR code of the link drawn with text characters, for a terminal.
+      required: [link, url, serverId, serverName, qr]
 
   agents.list:
     kind: read
@@ -810,8 +839,8 @@ x-operations:
       required: [projects]
 
   projects.create:
-    kind: reversible
-    undo: projects.remove
+    kind: create
+    removedBy: projects.remove
     agent: allow
     description: Make a new empty folder inside parentPath and add it as a project, optionally running git init.
     input:
@@ -828,8 +857,8 @@ x-operations:
       required: [project]
 
   projects.clone:
-    kind: reversible
-    undo: projects.remove
+    kind: create
+    removedBy: projects.remove
     agent: allow
     description: Clone a git repository into parentPath and add it as a project.
     input:
@@ -846,8 +875,8 @@ x-operations:
       required: [project]
 
   projects.add:
-    kind: reversible
-    undo: projects.remove
+    kind: create
+    removedBy: projects.remove
     agent: allow
     description: Add an existing folder as a project. A folder can only be added once.
     input:
@@ -970,8 +999,8 @@ x-operations:
       required: [events, snapshot]
 
   sessions.create:
-    kind: reversible
-    undo: sessions.delete
+    kind: create
+    removedBy: sessions.delete
     agent: allow
     description: Start a session in a project (or with no project) and send the first message. The title is made from the prompt.
     input:
@@ -1125,8 +1154,8 @@ x-operations:
       required: [sessionId]
 
   sessions.fork:
-    kind: reversible
-    undo: sessions.delete
+    kind: create
+    removedBy: sessions.delete
     agent: allow
     description: Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.
     input:

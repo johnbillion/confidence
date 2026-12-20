@@ -2,6 +2,9 @@
   "ServerInfoInput": [{}],
   "ServerInfoOutput": [{"serverId": "srv-1", "serverName": "ralph", "version": "0.1.0", "user": "me@example.com", "home": "/home/me"}],
 
+  "ServerPairInput": [{}, {"url": "https://ralph.tail1234.ts.net:7443"}],
+  "ServerPairOutput": [{"link": "confidence://pair?v=1&url=https%3A%2F%2Fralph.tail1234.ts.net&name=ralph&id=srv-1", "url": "https://ralph.tail1234.ts.net", "serverId": "srv-1", "serverName": "ralph", "qr": "█▀▀▀▀▀█\n█ ███ █\n"}],
+
   "AgentsListInput": [{}],
   "AgentsListOutput": [{"agents": [{"id": "codex", "name": "Codex", "available": true, "models": [{"id": "gpt-6", "name": "gpt-6"}], "efforts": ["low", "medium", "high"], "canSteer": true, "canFork": true}]}],
 

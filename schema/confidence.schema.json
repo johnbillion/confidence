@@ -1520,6 +1520,49 @@
         ]
       }
     },
+    "server.pair": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "The link a phone opens or scans to pair with this server, and its QR code. The link is not secret; Tailscale still checks every connection.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The server's https address. Default is the address `tailscale serve` publishes for this server."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string",
+            "description": "confidence://pair?v=1&url=...&name=...&id=..."
+          },
+          "url": {
+            "type": "string"
+          },
+          "serverId": {
+            "type": "string"
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "qr": {
+            "type": "string",
+            "description": "The QR code of the link drawn with text characters, for a terminal."
+          }
+        },
+        "required": [
+          "link",
+          "url",
+          "serverId",
+          "serverName",
+          "qr"
+        ]
+      }
+    },
     "agents.list": {
       "kind": "read",
       "agent": "allow",
@@ -1612,8 +1655,8 @@
       }
     },
     "projects.create": {
-      "kind": "reversible",
-      "undo": "projects.remove",
+      "kind": "create",
+      "removedBy": "projects.remove",
       "agent": "allow",
       "description": "Make a new empty folder inside parentPath and add it as a project, optionally running git init.",
       "input": {
@@ -1647,8 +1690,8 @@
       }
     },
     "projects.clone": {
-      "kind": "reversible",
-      "undo": "projects.remove",
+      "kind": "create",
+      "removedBy": "projects.remove",
       "agent": "allow",
       "description": "Clone a git repository into parentPath and add it as a project.",
       "input": {
@@ -1682,8 +1725,8 @@
       }
     },
     "projects.add": {
-      "kind": "reversible",
-      "undo": "projects.remove",
+      "kind": "create",
+      "removedBy": "projects.remove",
       "agent": "allow",
       "description": "Add an existing folder as a project. A folder can only be added once.",
       "input": {
@@ -1907,8 +1950,8 @@
       }
     },
     "sessions.create": {
-      "kind": "reversible",
-      "undo": "sessions.delete",
+      "kind": "create",
+      "removedBy": "sessions.delete",
       "agent": "allow",
       "description": "Start a session in a project (or with no project) and send the first message. The title is made from the prompt.",
       "input": {
@@ -2191,8 +2234,8 @@
       }
     },
     "sessions.fork": {
-      "kind": "reversible",
-      "undo": "sessions.delete",
+      "kind": "create",
+      "removedBy": "sessions.delete",
       "agent": "allow",
       "description": "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.",
       "input": {
