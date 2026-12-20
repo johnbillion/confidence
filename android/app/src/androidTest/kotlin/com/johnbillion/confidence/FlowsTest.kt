@@ -46,7 +46,7 @@ class FlowsTest {
             compose.waitUntilAtLeastOneExists(hasText("hello from the train"), 5_000)
             compose.onNodeWithTag("message-status").assertExists()
             compose.onNodeWithText("Queued").assertExists()
-            compose.onNodeWithText("No network", substring = true).assertExists()
+            compose.waitUntilAtLeastOneExists(hasText("No network", substring = true), 5_000)
             // Starting a session is a create: it can be deleted later, so there is no Undo.
             compose.onNodeWithText("Undo").assertDoesNotExist()
             assertTrue(t.onServer { received.isEmpty() })

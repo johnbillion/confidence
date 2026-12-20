@@ -1,5 +1,8 @@
 package com.johnbillion.confidence.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -16,7 +19,13 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +40,7 @@ import com.johnbillion.confidence.protocol.Operations
 import com.johnbillion.confidence.sync.ConnectionStatus
 import com.johnbillion.confidence.sync.OutboxStatus
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -96,25 +106,51 @@ fun ConfirmationDialog(server: ServerState?) {
     )
 }
 
-/** Says plainly why the app can't reach the server. Shows nothing when connected. */
+/** How long the connection can be down before the banner shows, so start-up and quick reconnects don't push the screen down. */
+const val CONNECTION_BANNER_DELAY_MS = 2_000L
+
+/** Whether the current server has been disconnected for longer than [CONNECTION_BANNER_DELAY_MS]. Set once at app level so changing screens doesn't restart the wait. */
+val LocalConnectionBannerDue = compositionLocalOf { true }
+
+@Composable
+fun rememberConnectionBannerDue(server: ServerState?): Boolean {
+    val connected = server == null || server.connection.status == ConnectionStatus.Connected
+    var due by remember { mutableStateOf(false) }
+    LaunchedEffect(connected, server?.key) {
+        due = false
+        if (!connected) {
+            delay(CONNECTION_BANNER_DELAY_MS)
+            due = true
+        }
+    }
+    return due && !connected
+}
+
+/** Says plainly why the app can't reach the server. Shows nothing when connected or only briefly disconnected. */
 @Composable
 fun ConnectionBanner(server: ServerState?) {
     val context = LocalContext.current
-    val c = server?.connection ?: return
-    val (text, tailscale) = when (c.status) {
-        ConnectionStatus.Connected -> return
+    val c = server?.connection
+    val content: Pair<String, Boolean>? = when (c?.status) {
+        null, ConnectionStatus.Connected -> null
         ConnectionStatus.NoNetwork -> "No network. Changes are saved and sent when you're back online." to false
         ConnectionStatus.TailscaleDown -> "You're online but Tailscale is off, so the server can't be reached." to true
         ConnectionStatus.Connecting -> "Connecting…" to false
         ConnectionStatus.ServerUnreachable -> "Can't reach the server. It may be down or not running. Trying again." to false
     }
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 8.dp).testTag("connection-banner"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-        if (tailscale) TextButton(onClick = { DeviceState.openTailscale(context) }) { Text("Open Tailscale") }
+    // Keeps the last text while the banner animates out.
+    val last = remember { arrayOfNulls<Pair<String, Boolean>>(1) }
+    if (content != null) last[0] = content
+    AnimatedVisibility(content != null && LocalConnectionBannerDue.current, enter = expandVertically(), exit = shrinkVertically()) {
+        val (text, tailscale) = last[0] ?: return@AnimatedVisibility
+        Row(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 8.dp).testTag("connection-banner"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            if (tailscale) TextButton(onClick = { DeviceState.openTailscale(context) }) { Text("Open Tailscale") }
+        }
     }
 }
 

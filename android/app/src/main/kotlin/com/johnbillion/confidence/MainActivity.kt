@@ -3,6 +3,8 @@ package com.johnbillion.confidence
 import android.Manifest
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -21,6 +23,7 @@ import com.johnbillion.confidence.ui.ConfidenceTheme
 import com.johnbillion.confidence.ui.ConfirmationDialog
 import com.johnbillion.confidence.ui.HomeScreen
 import com.johnbillion.confidence.ui.LocalActions
+import com.johnbillion.confidence.ui.LocalConnectionBannerDue
 import com.johnbillion.confidence.ui.LocalHub
 import com.johnbillion.confidence.ui.LocalQrScanner
 import com.johnbillion.confidence.ui.NewProjectScreen
@@ -36,6 +39,7 @@ import com.johnbillion.confidence.ui.TerminalScreen
 import com.johnbillion.confidence.ui.TrashScreen
 import com.johnbillion.confidence.ui.UndoHistoryScreen
 import com.johnbillion.confidence.ui.appState
+import com.johnbillion.confidence.ui.rememberConnectionBannerDue
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -66,6 +70,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Keep the system splash up until local data is loaded, so the first frame is the real screen and not a blank one.
+        val content = findViewById<View>(android.R.id.content)
+        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (!hub.state.value.loaded) return false
+                content.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -101,7 +114,14 @@ private fun App(snackbar: SnackbarHostState) {
     }
     BackHandler(enabled = stack.size > 1) { nav.back() }
     ConfirmationDialog(state.current)
-    when (val s = stack.last()) {
+    CompositionLocalProvider(LocalConnectionBannerDue provides rememberConnectionBannerDue(state.current)) {
+        Screens(stack.last(), nav, snackbar)
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun Screens(screen: Screen, nav: Nav, snackbar: SnackbarHostState) {
+    when (val s = screen) {
         Screen.Home -> HomeScreen(nav, snackbar)
         is Screen.NewSession -> NewSessionScreen(s.projectId, s.draftId, nav, snackbar)
         is Screen.Session -> SessionScreen(s.sessionId, nav, snackbar)
