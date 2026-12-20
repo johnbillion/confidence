@@ -758,6 +758,30 @@ x-operations:
         home: {type: string}
       required: [serverId, serverName, version, user, home]
 
+  server.pair:
+    kind: read
+    agent: allow
+    description: The link a phone opens or scans to pair with this server, and its QR code. The link is not secret; Tailscale still checks every connection.
+    input:
+      type: object
+      properties:
+        url:
+          type: string
+          description: The server's https address. Default is the address `tailscale serve` publishes for this server.
+    output:
+      type: object
+      properties:
+        link:
+          type: string
+          description: confidence://pair?v=1&url=...&name=...&id=...
+        url: {type: string}
+        serverId: {type: string}
+        serverName: {type: string}
+        qr:
+          type: string
+          description: The QR code of the link drawn with text characters, for a terminal.
+      required: [link, url, serverId, serverName, qr]
+
   agents.list:
     kind: read
     agent: allow

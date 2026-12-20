@@ -9,6 +9,8 @@ import { publicSession, type SessionRecord } from '../db/store.ts';
 import { compactEvents } from '../protocol/compact.ts';
 import { invalid, newId, notFound, OpError, titleFromPrompt } from '../util.ts';
 import { SERVER_VERSION } from '../config.ts';
+import { pairing } from '../pairing.ts';
+import { qrText } from '../qr.ts';
 import type { App } from '../app.ts';
 
 const run = promisify(execFile);
@@ -90,6 +92,11 @@ export const handlers: Handlers = {
   'server.info': ({}, { app }) => ({
     output: { serverId: app.serverId, serverName: app.settings.get<string>('server.name') || app.config.serverName, version: SERVER_VERSION, user: app.ownerLogin, home: app.config.home },
   }),
+
+  'server.pair': async ({ url }, { app }) => {
+    const p = await pairing(app, url);
+    return { output: { ...p, qr: qrText(p.link) } };
+  },
 
   'agents.list': async ({}, { app }) => ({ output: { agents: await app.agentInfos() } }),
 

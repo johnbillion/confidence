@@ -447,6 +447,21 @@ export type ServerInfoOutput = {
   home: string;
 };
 
+export type ServerPairInput = {
+  /** The server's https address. Default is the address `tailscale serve` publishes for this server. */
+  url?: string;
+};
+
+export type ServerPairOutput = {
+  /** confidence://pair?v=1&url=...&name=...&id=... */
+  link: string;
+  url: string;
+  serverId: string;
+  serverName: string;
+  /** The QR code of the link drawn with text characters, for a terminal. */
+  qr: string;
+};
+
 export type AgentsListInput = Record<string, never>;
 
 export type AgentsListOutput = {
@@ -763,6 +778,7 @@ export type AgentPolicy = "allow" | "ask" | "deny";
 
 export interface OperationMap {
   "server.info": { input: ServerInfoInput; output: ServerInfoOutput };
+  "server.pair": { input: ServerPairInput; output: ServerPairOutput };
   "agents.list": { input: AgentsListInput; output: AgentsListOutput };
   "fs.list": { input: FsListInput; output: FsListOutput };
   "projects.list": { input: ProjectsListInput; output: ProjectsListOutput };
@@ -814,6 +830,7 @@ export interface OperationSpec {
 
 export const operations: Record<OperationName, OperationSpec> = {
   "server.info": {"name":"server.info","kind":"read","agent":"allow","setting":false,"description":"Server name, version and the signed-in Tailscale user.","inputType":"ServerInfoInput","outputType":"ServerInfoOutput"},
+  "server.pair": {"name":"server.pair","kind":"read","agent":"allow","setting":false,"description":"The link a phone opens or scans to pair with this server, and its QR code. The link is not secret; Tailscale still checks every connection.","inputType":"ServerPairInput","outputType":"ServerPairOutput"},
   "agents.list": {"name":"agents.list","kind":"read","agent":"allow","setting":false,"description":"Agents this server can run, with their models and effort levels.","inputType":"AgentsListInput","outputType":"AgentsListOutput"},
   "fs.list": {"name":"fs.list","kind":"read","agent":"allow","setting":false,"description":"List folders on the server, for the folder picker. Starts in the home folder.","inputType":"FsListInput","outputType":"FsListOutput"},
   "projects.list": {"name":"projects.list","kind":"read","agent":"allow","setting":false,"description":"List projects, including \"No project\". Trashed projects are listed only when asked.","inputType":"ProjectsListInput","outputType":"ProjectsListOutput"},
@@ -2359,6 +2376,44 @@ export const schemaTypes: Record<string, unknown> = {
       "version",
       "user",
       "home"
+    ]
+  },
+  "ServerPairInput": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "description": "The server's https address. Default is the address `tailscale serve` publishes for this server."
+      }
+    }
+  },
+  "ServerPairOutput": {
+    "type": "object",
+    "properties": {
+      "link": {
+        "type": "string",
+        "description": "confidence://pair?v=1&url=...&name=...&id=..."
+      },
+      "url": {
+        "type": "string"
+      },
+      "serverId": {
+        "type": "string"
+      },
+      "serverName": {
+        "type": "string"
+      },
+      "qr": {
+        "type": "string",
+        "description": "The QR code of the link drawn with text characters, for a terminal."
+      }
+    },
+    "required": [
+      "link",
+      "url",
+      "serverId",
+      "serverName",
+      "qr"
     ]
   },
   "AgentsListInput": {

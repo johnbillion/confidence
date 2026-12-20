@@ -58,6 +58,20 @@ const ctx = (): Ctx => ({
 
 const contracts: Contracts = {
   'server.info': [{ name: 'describes the server', input: () => ({}), expect: (o) => assert.equal(o.user, 'me@example.com') }],
+  'server.pair': [
+    {
+      name: 'links to the address tailscale serve publishes',
+      input: () => ({}),
+      expect: (o, c) => {
+        assert.equal(o.url, 'https://box.tail1234.ts.net');
+        assert.equal(o.serverId, c.server.app.serverId);
+        assert.ok(o.link.startsWith('confidence://pair?v=1&url=https%3A%2F%2Fbox.tail1234.ts.net&'));
+        assert.ok(o.qr.length > 100);
+      },
+    },
+    { name: 'takes another address', input: () => ({ url: 'https://box.tail1234.ts.net:7443/' }), expect: (o) => assert.equal(o.url, 'https://box.tail1234.ts.net:7443') },
+    { name: 'refuses an address that is not https', input: () => ({ url: 'http://box.tail1234.ts.net' }), error: 'invalid_input' },
+  ],
   'agents.list': [{ name: 'lists the fake agents in test mode', input: () => ({}), expect: (o) => assert.ok(o.agents.some((a) => a.id === 'fake')) }],
   'fs.list': [
     { name: 'starts in the home folder', input: () => ({}), expect: (o, c) => assert.equal(o.path, c.server.dir) },

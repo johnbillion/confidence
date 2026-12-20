@@ -601,6 +601,23 @@ data class ServerInfoOutput(
 )
 
 @Serializable
+data class ServerPairInput(
+    /** The server's https address. Default is the address `tailscale serve` publishes for this server. */
+    val url: String? = null,
+)
+
+@Serializable
+data class ServerPairOutput(
+    /** confidence://pair?v=1&url=...&name=...&id=... */
+    val link: String,
+    val url: String,
+    val serverId: String,
+    val serverName: String,
+    /** The QR code of the link drawn with text characters, for a terminal. */
+    val qr: String,
+)
+
+@Serializable
 class AgentsListInput {
     override fun equals(other: Any?): Boolean = other is AgentsListInput
     override fun hashCode(): Int = "AgentsListInput".hashCode()
@@ -1000,6 +1017,7 @@ data class OperationSpec(
 
 object Operations {
     const val SERVER_INFO: String = "server.info"
+    const val SERVER_PAIR: String = "server.pair"
     const val AGENTS_LIST: String = "agents.list"
     const val FS_LIST: String = "fs.list"
     const val PROJECTS_LIST: String = "projects.list"
@@ -1037,6 +1055,7 @@ object Operations {
 
     val all: Map<String, OperationSpec> = listOf(
         OperationSpec("server.info", OperationKind.Read, AgentPolicy.Allow, false, null, null, "Server name, version and the signed-in Tailscale user.", ServerInfoInput.serializer(), ServerInfoOutput.serializer()),
+        OperationSpec("server.pair", OperationKind.Read, AgentPolicy.Allow, false, null, null, "The link a phone opens or scans to pair with this server, and its QR code. The link is not secret; Tailscale still checks every connection.", ServerPairInput.serializer(), ServerPairOutput.serializer()),
         OperationSpec("agents.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "Agents this server can run, with their models and effort levels.", AgentsListInput.serializer(), AgentsListOutput.serializer()),
         OperationSpec("fs.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "List folders on the server, for the folder picker. Starts in the home folder.", FsListInput.serializer(), FsListOutput.serializer()),
         OperationSpec("projects.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "List projects, including \"No project\". Trashed projects are listed only when asked.", ProjectsListInput.serializer(), ProjectsListOutput.serializer()),
@@ -1151,6 +1170,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "ServerMessage" to ServerMessage.serializer(),
     "ServerInfoInput" to ServerInfoInput.serializer(),
     "ServerInfoOutput" to ServerInfoOutput.serializer(),
+    "ServerPairInput" to ServerPairInput.serializer(),
+    "ServerPairOutput" to ServerPairOutput.serializer(),
     "AgentsListInput" to AgentsListInput.serializer(),
     "AgentsListOutput" to AgentsListOutput.serializer(),
     "FsListInput" to FsListInput.serializer(),
