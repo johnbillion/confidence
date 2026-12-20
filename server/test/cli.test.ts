@@ -46,8 +46,23 @@ test('the CLI runs operations against the server', async () => {
   assert.match((failed as { stderr: string }).stderr, /not_found/);
 });
 
-test('the CLI asks before a permanent operation and cancels without a terminal', async () => {
+// A pipe takes 64 KiB at a time, so exiting before stdout drains cut the output off there.
+test('the CLI writes all of a large output to a pipe', async () => {
   const env = { ...process.env, CONFIDENCE_URL: server.url, CONFIDENCE_TOKEN: server.app.localToken };
+  const sessionId = newId('s-');
+  const phone = await Client.connect(server.url, { 'tailscale-user-login': 'me@example.com', 'x-forwarded-for': '100.64.0.2' });
+  await phone.run('sessions.create', { sessionId, prompt: `script:${JSON.stringify([{ text: 'x'.repeat(100_000), chunks: 2 }])}` });
+  await waitForEvent(server.app, sessionId, turnEnded);
+  phone.close();
+  const { stdout } = await run(bin, ['sessions.events', '--sessionId', sessionId, '--afterSequence', '0'], { env, maxBuffer: 10_000_000 });
+  assert.ok(stdout.length > 200_000, `only ${stdout.length} bytes`);
+  const events = (JSON.parse(stdout) as { events: { body: { type: string } }[] }).events;
+  assert.equal(events.at(-1)?.body.type, 'turnEnded');
+});
+
+test('the CLI asks before a permanent operation and cancels without a terminal', async () => {
+  // Cleared so the test also passes when run by an agent inside a Confidence session.
+  const env = { ...process.env, CONFIDENCE_URL: server.url, CONFIDENCE_TOKEN: server.app.localToken, CONFIDENCE_SESSION_ID: '' };
   const r = await run(bin, ['sessions.purge', '--sessionId', 'x'], { env }).catch((e) => e as { code: number; stderr: string });
   assert.equal((r as { code: number }).code, 1);
   assert.match((r as { stderr: string }).stderr, /Cancelled/);
