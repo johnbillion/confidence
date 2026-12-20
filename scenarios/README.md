@@ -60,7 +60,7 @@ largest value, so retry times are exact; jitter itself is unit tested separately
 | `retryDelayWithin: [min, max]` | The delay chosen at the last failed attempt is between min and max ms. |
 | `connectAttempts: n` | Connection attempts so far. |
 | `serverConnections: n` | Connections open on the fake server. |
-| `outbox: [{op, status}]` | The outbox, in order. Status is `queued`, `sending`, `sent` or `failed`. |
+| `outbox: [{op, status, error?}]` | The outbox, in order. Status is `queued`, `sending`, `sent` or `failed`. `error`, when given, is the item's error message from the server. |
 | `confirmation: <text> \| null` | The confirmation prompt shown, or none. |
 | `undoOffered: n` | Undo buttons offered so far. |
 | `undoResult` | Result of the last undo: `cancelled` (removed from the outbox), `requested` (in flight; undone when its result arrives), `sent` (undo operation queued) or `notUndoable`. |
@@ -95,4 +95,5 @@ Runners need a fake server with this behaviour (the Kotlin one is
   included). The first project made in a scenario is `p-1`.
 - `sessions.create` and `sessions.send` emit `userMessage`, `turnStarted`, a `message` reading
   "You said: <text>" and `turnEnded`. Text starting with `approve:` emits `approvalRequested`
-  instead and waits for `approvals.answer`.
+  instead and waits for `approvals.answer`. Attachments sent with either appear on the
+  `userMessage` event with their decoded size and the path `/attachments/<sessionId>/<id>/<name>`.

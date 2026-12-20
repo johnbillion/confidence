@@ -8,6 +8,8 @@ import com.johnbillion.confidence.protocol.ApprovalOptionKind
 import com.johnbillion.confidence.protocol.ApprovalRequestedEvent
 import com.johnbillion.confidence.protocol.ApprovalResolvedEvent
 import com.johnbillion.confidence.protocol.Actor
+import com.johnbillion.confidence.protocol.Attachment
+import com.johnbillion.confidence.protocol.AttachmentInput
 import com.johnbillion.confidence.protocol.ClientMessage
 import com.johnbillion.confidence.protocol.CommandMessage
 import com.johnbillion.confidence.protocol.ErrorInfo
@@ -55,6 +57,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import java.util.Base64
 
 /**
  * An in-memory server for client tests. It speaks the real protocol, keeps receipts so a
@@ -212,8 +215,13 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
     }
 
     /** A turn: echo the text, or ask for approval when the text starts with "approve:". */
-    private fun turn(sessionId: String, messageId: String, text: String) {
-        emit(sessionId, UserMessageEvent(messageId = messageId, text = text, delivery = "started"))
+    private fun turn(sessionId: String, messageId: String, text: String, input: JsonObject) {
+        val files = (input["attachments"] as? JsonArray)?.map {
+            val a = ProtocolJson.decodeFromJsonElement(AttachmentInput.serializer(), it)
+            val size = Base64.getDecoder().decode(a.data).size.toLong()
+            Attachment(id = a.id, name = a.name, mimeType = a.mimeType, size = size, path = "/attachments/$sessionId/${a.id}/${a.name}")
+        }
+        emit(sessionId, UserMessageEvent(messageId = messageId, text = text, delivery = "started", attachments = files))
         emit(sessionId, TurnStartedEvent(turnId = "turn-$messageId"))
         if (text.startsWith("approve:")) {
             sessions[sessionId] = session(sessionId).copy(status = SessionStatus.Waiting)
@@ -288,13 +296,13 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                     config = mergeConfig(AgentConfig(agent = "claude", permissions = PermissionMode.Ask), patch), createdAt = now, lastActivityAt = now, lastSequence = 0,
                 )
                 sessions[id] = s
-                turn(id, i.str("messageId") ?: id, prompt)
+                turn(id, i.str("messageId") ?: id, prompt, i)
                 sessionOut(sessions[id]!!) to null
             }
             "sessions.send" -> {
                 val s = session(i.str("sessionId")!!)
                 sessions[s.id] = s.copy(status = SessionStatus.Running)
-                turn(s.id, i.str("messageId")!!, i.str("text")!!)
+                turn(s.id, i.str("messageId")!!, i.str("text")!!, i)
                 buildJsonObject { put("delivery", "started") } to null
             }
             "sessions.stop" -> buildJsonObject { put("forced", false) } to null
@@ -372,7 +380,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
             "commands.receipts" -> {
                 val ids = i["commandIds"]!!.jsonArray.map { it.jsonPrimitive.content }
                 buildJsonObject {
-                    put("received", JsonArray(ids.mapNotNull { receipts[it] }.map { ProtocolJson.encodeToJsonElement(Receipt.serializer(), Receipt(it.commandId, it.op, it.ok)) }))
+                    put("received", JsonArray(ids.mapNotNull { receipts[it] }.map { ProtocolJson.encodeToJsonElement(Receipt.serializer(), Receipt(it.commandId, it.op, it.ok, it.error)) }))
                     putJsonArray("missing") { ids.filter { it !in receipts }.forEach { add(JsonPrimitive(it)) } }
                 } to null
             }

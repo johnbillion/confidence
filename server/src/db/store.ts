@@ -228,10 +228,12 @@ export class Store {
 
   receipts(commandIds: string[]): Receipt[] {
     const out: Receipt[] = [];
-    const q = this.db.prepare('SELECT command_id, op, ok FROM receipts WHERE command_id = ?');
+    const q = this.db.prepare('SELECT command_id, op, ok, result FROM receipts WHERE command_id = ?');
     for (const id of commandIds) {
-      const r = q.get(id) as { command_id: string; op: string; ok: number } | undefined;
-      if (r) out.push({ commandId: r.command_id, op: r.op, ok: r.ok === 1 });
+      const r = q.get(id) as { command_id: string; op: string; ok: number; result: string } | undefined;
+      if (!r) continue;
+      const error = r.ok === 1 ? undefined : (JSON.parse(r.result) as ResultMessage).error;
+      out.push({ commandId: r.command_id, op: r.op, ok: r.ok === 1, ...(error ? { error } : {}) });
     }
     return out;
   }

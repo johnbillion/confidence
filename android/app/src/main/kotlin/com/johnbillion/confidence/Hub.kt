@@ -41,9 +41,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import com.johnbillion.confidence.data.AttachmentFiles
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.net.InetAddress
 import java.net.URI
 import java.util.UUID
@@ -89,7 +94,21 @@ data class SessionDraft(
     val text: String = "",
     val config: AgentConfigPatch = AgentConfigPatch(),
     val updatedAt: Long = 0,
-)
+    val attachments: List<DraftAttachment> = emptyList(),
+) {
+    val isEmpty: Boolean get() = text.isBlank() && attachments.isEmpty()
+}
+
+/** A file attached on this device and not sent yet. [id] names its copy in [AttachmentFiles]. */
+@Serializable
+data class DraftAttachment(val id: String, val name: String, val mimeType: String, val size: Long)
+
+/** How an attachment goes in a queued command: no bytes, which the sync engine adds when it sends. */
+fun DraftAttachment.toInput(): JsonObject = buildJsonObject {
+    put("id", id)
+    put("name", name)
+    put("mimeType", mimeType)
+}
 
 data class UndoOfferUi(val serverKey: String, val offer: UndoOffer)
 
@@ -110,6 +129,7 @@ class Hub(
     private val db: AppDatabase,
     private val transport: (ServerRow) -> Transport,
     private val network: NetworkSource,
+    val attachments: AttachmentFiles,
     private val resolveHosts: Boolean = true,
 ) {
     private val dao = db.dao()
@@ -120,6 +140,7 @@ class Hub(
     private val prefs = mutableMapOf<String, String>()
     private val open = mutableMapOf<String, MutableMap<String, Int>>()
     private var publishScheduled = false
+    private var referencedFiles: Set<String>? = null
     private var foreground = true
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     var callbacks: HubCallbacks = object : HubCallbacks {}
@@ -147,7 +168,7 @@ class Hub(
 
     private fun addEngine(row: ServerRow) {
         rows[row.key] = row
-        val engine = SyncEngine(row.key, row.url, transport(row), sync.clock, outbox, cache)
+        val engine = SyncEngine(row.key, row.url, transport(row), sync.clock, outbox, cache, attachments = attachments)
         engine.addListener(object : SyncListener {
             override fun onChanged() = schedulePublish()
             override fun onUndoOffer(offer: UndoOffer) {
@@ -220,7 +241,7 @@ class Hub(
                 Session(
                     id = d.id,
                     projectId = projects.firstOrNull { it.id == d.projectId && it.kind == ProjectKind.Project }?.id,
-                    title = sessionTitle(d.text),
+                    title = sessionTitle(d.text, d.attachments.map { it.name }),
                     status = SessionStatus.Idle,
                     config = AgentConfig(agent = "", permissions = PermissionMode.Ask),
                     createdAt = d.updatedAt,
@@ -247,7 +268,24 @@ class Hub(
         }
         val pending = servers.any { s -> s.outbox.any { it.status == OutboxStatus.Queued || it.status == OutboxStatus.Sending } }
         callbacks.onOutboxPending(pending)
+        collectFiles(servers.flatMap { it.outbox })
         _state.value = AppState(loaded = true, servers = servers, currentKey = prefs["currentServer"], prefs = prefs.toMap())
+    }
+
+    /** Deletes attachment copies once no draft or unsent message refers to them. */
+    private fun collectFiles(items: List<OutboxItem>) {
+        val referenced = buildSet {
+            items.filter { it.status != OutboxStatus.Sent }.forEach { o -> attachmentInputs(o.input).mapNotNullTo(this) { it.stringField("id") } }
+            prefs.forEach { (k, v) ->
+                when {
+                    k.startsWith(SESSION_DRAFT) -> decodeDraft(v)?.attachments?.mapTo(this) { it.id }
+                    k.startsWith(MESSAGE_DRAFT_FILES) -> decodeFiles(v).mapTo(this) { it.id }
+                }
+            }
+        }
+        if (referenced == referencedFiles) return
+        referencedFiles = referenced
+        scope.launch(Dispatchers.IO) { attachments.collect(referenced) }
     }
 
     private fun draftSession(item: OutboxItem): Session? {
@@ -256,7 +294,7 @@ class Hub(
         return Session(
             id = id,
             projectId = item.input.stringField("projectId"),
-            title = sessionTitle(prompt),
+            title = sessionTitle(prompt, attachmentInputs(item.input).mapNotNull { it.stringField("name") }),
             status = SessionStatus.Idle,
             config = AgentConfig(agent = "", permissions = PermissionMode.Ask),
             createdAt = item.createdAt,
@@ -265,12 +303,15 @@ class Hub(
         )
     }
 
-    private fun sessionTitle(prompt: String) = prompt.trim().lineSequence().firstOrNull()?.take(60).orEmpty().ifBlank { "New session" }
+    /** As the server makes it: the first line of the prompt, or the file names when there is no text. */
+    private fun sessionTitle(prompt: String, files: List<String> = emptyList()) =
+        prompt.trim().lineSequence().firstOrNull()?.take(60).orEmpty()
+            .ifBlank { files.joinToString(", ").take(60) }
+            .ifBlank { "New session" }
 
     private fun sessionDrafts(serverKey: String): List<SessionDraft> {
         val prefix = sessionDraftPrefix(serverKey)
-        return prefs.filterKeys { it.startsWith(prefix) }.values
-            .mapNotNull { runCatching { ProtocolJson.decodeFromString(SessionDraft.serializer(), it) }.getOrNull() }
+        return prefs.filterKeys { it.startsWith(prefix) }.values.mapNotNull { decodeDraft(it) }
     }
 
     private fun engine(key: String?): SyncEngine? = engines[key ?: _state.value.current?.key] ?: engines.values.firstOrNull()
@@ -329,14 +370,14 @@ class Hub(
         return true
     }
 
-    /** Saves a new session that hasn't been sent. Blank text removes it. */
+    /** Saves a new session that hasn't been sent. Blank text with no files removes it. */
     fun saveSessionDraft(serverKey: String, draft: SessionDraft) = sync.post {
         val key = sessionDraftPrefix(serverKey) + draft.id
-        if (draft.text.isBlank()) {
+        if (draft.isEmpty) {
             if (removePrefNow(key)) publishNow()
             return@post
         }
-        val old = prefs[key]?.let { runCatching { ProtocolJson.decodeFromString(SessionDraft.serializer(), it) }.getOrNull() }
+        val old = prefs[key]?.let { decodeDraft(it) }
         // Opening a draft without changing it keeps its place in the list.
         if (old != null && old == draft.copy(updatedAt = old.updatedAt)) return@post
         setPrefNow(key, ProtocolJson.encodeToString(SessionDraft.serializer(), draft))
@@ -347,11 +388,14 @@ class Hub(
         if (removePrefNow(sessionDraftPrefix(serverKey) + id)) publishNow()
     }
 
-    /** Saves the unsent text of an existing session's message box. Blank text removes it. */
-    fun saveMessageDraft(serverKey: String, sessionId: String, text: String) = sync.post {
+    /** Saves the unsent text and files of an existing session's message box. Blank text with no files removes it. */
+    fun saveMessageDraft(serverKey: String, sessionId: String, text: String, files: List<DraftAttachment> = emptyList()) = sync.post {
         val key = messageDraftKey(serverKey, sessionId)
-        val changed = if (text.isBlank()) removePrefNow(key) else (prefs[key] != text).also { if (it) setPrefNow(key, text) }
-        if (changed) publishNow()
+        val textChanged = if (text.isBlank()) removePrefNow(key) else (prefs[key] != text).also { if (it) setPrefNow(key, text) }
+        val filesKey = messageDraftFilesKey(serverKey, sessionId)
+        val encoded = ProtocolJson.encodeToString(FILES, files)
+        val filesChanged = if (files.isEmpty()) removePrefNow(filesKey) else (prefs[filesKey] != encoded).also { if (it) setPrefNow(filesKey, encoded) }
+        if (textChanged || filesChanged) publishNow()
     }
 
     /** Returns the command id at once, so the UI can offer Undo before the command is even sent. */
@@ -419,9 +463,22 @@ class Hub(
     fun isConnected(serverKey: String?): Boolean = _state.value.servers.firstOrNull { it.key == serverKey }?.connected == true
 
     companion object {
-        fun sessionDraftPrefix(serverKey: String) = "sessionDraft:$serverKey:"
+        private const val SESSION_DRAFT = "sessionDraft:"
+        private const val MESSAGE_DRAFT_FILES = "messageDraftFiles:"
+        private val FILES = ListSerializer(DraftAttachment.serializer())
+
+        fun sessionDraftPrefix(serverKey: String) = "$SESSION_DRAFT$serverKey:"
 
         fun messageDraftKey(serverKey: String, sessionId: String) = "messageDraft:$serverKey:$sessionId"
+
+        fun messageDraftFilesKey(serverKey: String, sessionId: String) = "$MESSAGE_DRAFT_FILES$serverKey:$sessionId"
+
+        fun decodeFiles(raw: String?): List<DraftAttachment> =
+            raw?.let { runCatching { ProtocolJson.decodeFromString(FILES, it) }.getOrNull() }.orEmpty()
+
+        private fun decodeDraft(raw: String) = runCatching { ProtocolJson.decodeFromString(SessionDraft.serializer(), raw) }.getOrNull()
+
+        private fun attachmentInputs(input: JsonElement): List<JsonElement> = ((input as? JsonObject)?.get("attachments") as? JsonArray).orEmpty()
 
         /** `box.tail1234.ts.net` → `wss://box.tail1234.ts.net/ws`. Full URLs are kept. */
         fun serverUrl(address: String): String {

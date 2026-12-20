@@ -8,6 +8,7 @@ import type { Caller } from '../auth/tailscale.ts';
 import { publicSession, type SessionRecord } from '../db/store.ts';
 import { compactEvents } from '../protocol/compact.ts';
 import { invalid, newId, notFound, OpError, titleFromPrompt } from '../util.ts';
+import { decodeAttachments, saveAttachments, sessionAttachmentsDir } from '../attachments.ts';
 import { SERVER_VERSION } from '../config.ts';
 import { pairing } from '../pairing.ts';
 import { qrText } from '../qr.ts';
@@ -190,9 +191,11 @@ export const handlers: Handlers = {
     return { output: { events: limit && !r.snapshot ? r.events.slice(0, limit) : r.events, snapshot: r.snapshot } };
   },
 
-  'sessions.create': async ({ sessionId, projectId, prompt, messageId, config }, { app, commandId }) => {
+  'sessions.create': async ({ sessionId, projectId, prompt, messageId, config, attachments }, { app, commandId }) => {
     if (app.store.getSession(sessionId)) throw new OpError('duplicate', `Session ${sessionId} already exists`);
-    if (!prompt.trim()) throw invalid('Type a message to start');
+    const files = decodeAttachments(attachments);
+    if (!prompt.trim() && !files.length) throw invalid('Type a message to start');
+    if (files.length) sessionAttachmentsDir(app.attachmentsPath, sessionId);
     const project = projectId ? requireProject(app, projectId) : app.homeProject();
     if (project.trashedAt) throw invalid(`Project "${project.name}" is in the trash`);
     const effective = mergeConfig(app.defaultConfig(config?.agent), config ?? {});
@@ -201,7 +204,7 @@ export const handlers: Handlers = {
     const record: SessionRecord = {
       id: sessionId,
       ...(project.kind === 'project' ? { projectId: project.id } : {}),
-      title: titleFromPrompt(prompt),
+      title: titleFromPrompt(prompt.trim() ? prompt : files.map((f) => f.input.name).join(', ')),
       status: 'idle',
       config: effective,
       createdAt: now,
@@ -213,14 +216,17 @@ export const handlers: Handlers = {
     app.store.updateProject(project.id, { lastUsedAt: now });
     app.changed('sessions', sessionId);
     app.changed('projects', project.id);
-    await app.runtime.send(sessionId, prompt, messageId ?? commandId);
+    const saved = saveAttachments(app.attachmentsPath, sessionId, files);
+    await app.runtime.send(sessionId, prompt, messageId ?? commandId, saved);
     return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
 
-  'sessions.send': async ({ sessionId, messageId, text }, { app }) => {
+  'sessions.send': async ({ sessionId, messageId, text, attachments }, { app }) => {
     requireSession(app, sessionId);
-    if (!text.trim()) throw invalid('The message is empty');
-    const delivery = await app.runtime.send(sessionId, text, messageId);
+    const files = decodeAttachments(attachments);
+    if (!text.trim() && !files.length) throw invalid('The message is empty');
+    const saved = saveAttachments(app.attachmentsPath, sessionId, files);
+    const delivery = await app.runtime.send(sessionId, text, messageId, saved);
     return { output: { delivery } };
   },
 

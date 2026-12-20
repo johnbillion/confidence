@@ -1,4 +1,5 @@
 import type { StoredEvent } from '../generated/protocol.ts';
+import { promptWithAttachments } from '../attachments.ts';
 
 /**
  * Merges streamed text into as few events as possible: deltas for an item that has a final
@@ -41,7 +42,7 @@ export function transcript(events: StoredEvent[]): string {
     const b = e.body;
     switch (b.type) {
       case 'userMessage':
-        lines.push(`User: ${b.text}`);
+        lines.push(`User: ${promptWithAttachments(b.text, b.attachments)}`);
         break;
       case 'message':
         lines.push(`Assistant: ${b.text}`);

@@ -26,6 +26,8 @@ import com.johnbillion.confidence.protocol.TurnEndedEvent
 import com.johnbillion.confidence.protocol.TurnOutcome
 import com.johnbillion.confidence.protocol.TurnStartedEvent
 import com.johnbillion.confidence.protocol.UserMessageEvent
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 /** What the session screen shows, built from cached events plus queued outbox items. */
 sealed interface ChatItem {
@@ -33,7 +35,16 @@ sealed interface ChatItem {
     /** The event sequence this item ends at; used to fork from it. Null for local, unsent items. */
     val sequence: Long?
 
-    data class User(override val key: String, val text: String, val status: OutboxStatus, override val sequence: Long?, val delivery: String? = null) : ChatItem
+    data class User(
+        override val key: String,
+        val text: String,
+        val status: OutboxStatus,
+        override val sequence: Long?,
+        val delivery: String? = null,
+        val attachments: List<AttachedFile> = emptyList(),
+        /** Why the server refused it, for a failed message. */
+        val error: String? = null,
+    ) : ChatItem
     data class Assistant(override val key: String, val text: String, val streaming: Boolean, override val sequence: Long) : ChatItem
     data class Reasoning(override val key: String, val text: String, override val sequence: Long) : ChatItem
     data class Tool(override val key: String, val name: String, val title: String?, val output: String?, val isError: Boolean, val done: Boolean, override val sequence: Long) : ChatItem
@@ -51,6 +62,9 @@ sealed interface ChatItem {
     ) : ChatItem
     data class Notice(override val key: String, val text: String, val level: NoticeLevel, override val sequence: Long) : ChatItem
 }
+
+/** A file shown on a message. [size] is unknown for a message still in the outbox. */
+data class AttachedFile(val name: String, val mimeType: String, val size: Long? = null)
 
 data class SessionView(
     val items: List<ChatItem>,
@@ -80,12 +94,16 @@ fun buildSessionView(events: List<StoredEvent>, outbox: List<OutboxItem>, sessio
     val pendingApprovals = mutableSetOf<String>()
     val seenMessages = mutableSetOf<String>()
 
+    // (event time, item count after it): where a failed message goes back in the chat.
+    val sizeAfter = mutableListOf<Pair<Long, Int>>()
+
     for (e in events) {
         val seq = e.sequence
         when (val b = e.body) {
             is UserMessageEvent -> {
                 seenMessages += b.messageId
-                upsert("u:${b.messageId}", ChatItem.User("u:${b.messageId}", b.text, OutboxStatus.Sent, seq, b.delivery))
+                val files = b.attachments.orEmpty().map { AttachedFile(it.name, it.mimeType, it.size) }
+                upsert("u:${b.messageId}", ChatItem.User("u:${b.messageId}", b.text, OutboxStatus.Sent, seq, b.delivery, files))
                 settled = false
             }
             is TextDeltaEvent -> {
@@ -132,9 +150,13 @@ fun buildSessionView(events: List<StoredEvent>, outbox: List<OutboxItem>, sessio
             is TitleChangedEvent -> title = b.title
             is ConfigChangedEvent -> if (!b.pending) upsert("n:$seq", ChatItem.Notice("n:$seq", "Now using ${b.config.agent}${b.config.model?.let { " · $it" } ?: ""}", NoticeLevel.Info, seq))
         }
+        sizeAfter += e.at to items.size
     }
 
-    // Messages the server has not confirmed yet, with their outbox status.
+    // Messages the server has not confirmed yet, with their outbox status. Queued and sending ones
+    // go at the end; a failed one stays where it was sent, so later replies show below it. Event
+    // times are the server's clock, so a skewed phone clock can move it a little.
+    val failed = mutableListOf<Pair<Int, ChatItem>>()
     for (o in outbox) {
         val messageId = when (o.op) {
             "sessions.send" -> o.input.stringField("messageId")
@@ -143,8 +165,21 @@ fun buildSessionView(events: List<StoredEvent>, outbox: List<OutboxItem>, sessio
         } ?: continue
         if (o.lane != sessionId || messageId in seenMessages) continue
         val text = o.input.stringField(if (o.op == "sessions.create") "prompt" else "text") ?: continue
-        items += ChatItem.User("u:$messageId", text, o.status, null)
+        val files = ((o.input as? JsonObject)?.get("attachments") as? JsonArray).orEmpty().mapNotNull { a ->
+            val name = a.stringField("name") ?: return@mapNotNull null
+            AttachedFile(name, a.stringField("mimeType") ?: "application/octet-stream")
+        }
+        val error = o.error?.message?.takeIf { o.status == OutboxStatus.Failed && it.isNotBlank() }
+        val item = ChatItem.User("u:$messageId", text, o.status, null, attachments = files, error = error)
+        if (o.status == OutboxStatus.Failed) {
+            failed += (sizeAfter.lastOrNull { it.first <= o.createdAt }?.second ?: 0) to item
+        } else {
+            items += item
+        }
     }
+    // Inserted from the end so earlier positions stay valid; equal positions keep outbox order.
+    failed.withIndex().sortedWith(compareByDescending<IndexedValue<Pair<Int, ChatItem>>> { it.value.first }.thenByDescending { it.index })
+        .forEach { (_, p) -> items.add(p.first, p.second) }
 
     return SessionView(items, running, stopped && !running, pendingApprovals.isNotEmpty(), settled, title)
 }

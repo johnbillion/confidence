@@ -1,6 +1,7 @@
 // Runs agents for sessions: turns, steering and queueing, stop and force stop, approvals,
 // config changes, agent switches by replay, settling and forking.
-import type { AgentConfig, EventBody, Session, TurnOutcome } from './generated/protocol.ts';
+import type { AgentConfig, Attachment, EventBody, Session, TurnOutcome } from './generated/protocol.ts';
+import { promptWithAttachments } from './attachments.ts';
 import type { EventLog } from './db/eventlog.ts';
 import type { SessionRecord, Store } from './db/store.ts';
 import { transcript, replayPrompt } from './protocol/compact.ts';
@@ -171,24 +172,29 @@ export class Runtime {
     run.approvals.clear();
   }
 
-  /** Sends a message: starts a turn, steers the running one, or queues it. */
-  async send(sessionId: string, text: string, messageId: string): Promise<'started' | 'steered' | 'queued'> {
+  /**
+   * Sends a message: starts a turn, steers the running one, or queues it. The event keeps the
+   * user's text; the agent also gets the paths of any attached files.
+   */
+  async send(sessionId: string, text: string, messageId: string, attachments: Attachment[] = []): Promise<'started' | 'steered' | 'queued'> {
     const session = this.session(sessionId);
     if (session.trashedAt) throw new OpError('invalid_input', 'This session is in the trash. Restore it first.');
     const run = this.run(sessionId);
+    const files = attachments.length ? { attachments } : {};
+    const prompt = promptWithAttachments(text, attachments);
     if (run.turnActive) {
       if (run.adapter?.canSteer && !session.nextConfig) {
-        this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered' });
-        await run.adapter.steer(text, messageId);
+        this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered', ...files });
+        await run.adapter.steer(prompt, messageId);
         return 'steered';
       }
-      this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'queued' });
-      run.queue.push({ text, messageId });
+      this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'queued', ...files });
+      run.queue.push({ text: prompt, messageId });
       return 'queued';
     }
-    this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'started' });
+    this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'started', ...files });
     run.turnActive = true; // claimed now; the turn starts below
-    run.chain = run.chain.then(() => this.startTurn(sessionId, run, text, messageId)).catch(() => {});
+    run.chain = run.chain.then(() => this.startTurn(sessionId, run, prompt, messageId)).catch(() => {});
     await run.chain;
     return 'started';
   }

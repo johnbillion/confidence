@@ -160,6 +160,12 @@ export class EventLog {
     return row?.native_ref;
   }
 
+  /** True when any stored event's body contains the text. Scans the whole log. */
+  mentions(text: string): boolean {
+    this.flushWrites();
+    return !!this.db.prepare('SELECT 1 FROM events WHERE instr(body, ?) > 0 LIMIT 1').get(text);
+  }
+
   deleteSession(sessionId: string): void {
     this.sync(sessionId);
     this.db.prepare('DELETE FROM events WHERE session_id = ?').run(sessionId);

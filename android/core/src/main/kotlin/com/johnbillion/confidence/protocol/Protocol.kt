@@ -135,6 +135,30 @@ enum class SessionView(val wire: String) {
     @SerialName("trash") Trash("trash");
 }
 
+/** A file sent with a message. At most 10 files and 10 MB in total per message. */
+@Serializable
+data class AttachmentInput(
+    /** Client-made id. Letters, digits, `-` and `_` only. */
+    val id: String,
+    /** The file name shown to the user and the agent. */
+    val name: String,
+    val mimeType: String,
+    /** The file's bytes, base64 encoded. */
+    val data: String,
+)
+
+/** A file the server saved for a message. */
+@Serializable
+data class Attachment(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    /** Size in bytes. */
+    val size: Long,
+    /** Where the file is on the server. The agent is told this path. */
+    val path: String,
+)
+
 @Serializable
 enum class TurnOutcome(val wire: String) {
     @SerialName("completed") Completed("completed"),
@@ -244,6 +268,7 @@ data class UserMessageEvent(
     val text: String,
     /** `started`, `steered` or `queued`. */
     val delivery: String? = null,
+    val attachments: List<Attachment>? = null,
 ) : EventBody
 
 /** Streamed assistant text, coalesced on the server (about 50 ms per event). */
@@ -431,6 +456,8 @@ data class Receipt(
     val commandId: String,
     val op: String,
     val ok: Boolean,
+    /** Why it failed, when ok is false. */
+    val error: ErrorInfo? = null,
 )
 
 @Serializable
@@ -764,6 +791,7 @@ data class SessionsCreateInput(
     val prompt: String,
     val messageId: String? = null,
     val config: AgentConfigPatch? = null,
+    val attachments: List<AttachmentInput>? = null,
 )
 
 @Serializable
@@ -776,6 +804,7 @@ data class SessionsSendInput(
     val sessionId: String,
     val messageId: String,
     val text: String,
+    val attachments: List<AttachmentInput>? = null,
 )
 
 @Serializable
@@ -1070,8 +1099,8 @@ object Operations {
         OperationSpec("sessions.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.", SessionsListInput.serializer(), SessionsListOutput.serializer()),
         OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get one session.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
         OperationSpec("sessions.events", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", SessionsEventsInput.serializer(), SessionsEventsOutput.serializer()),
-        OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
-        OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),
+        OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
+        OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),
         OperationSpec("sessions.stop", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", SessionsStopInput.serializer(), SessionsStopOutput.serializer()),
         OperationSpec("sessions.configure", OperationKind.Reversible, AgentPolicy.Ask, true, "sessions.configure", null, null, "Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.", SessionsConfigureInput.serializer(), SessionsConfigureOutput.serializer()),
         OperationSpec("sessions.rename", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.rename", null, null, "Change a session's title.", SessionsRenameInput.serializer(), SessionsRenameOutput.serializer()),
@@ -1111,6 +1140,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "ForkInfo" to ForkInfo.serializer(),
     "Session" to Session.serializer(),
     "SessionView" to SessionView.serializer(),
+    "AttachmentInput" to AttachmentInput.serializer(),
+    "Attachment" to Attachment.serializer(),
     "TurnOutcome" to TurnOutcome.serializer(),
     "PlanStatus" to PlanStatus.serializer(),
     "PlanEntry" to PlanEntry.serializer(),

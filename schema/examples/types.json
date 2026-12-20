@@ -68,6 +68,12 @@
     }
   ],
   "SessionView": ["active", "all", "trash"],
+  "AttachmentInput": [
+    {"id": "f-1", "name": "screenshot.png", "mimeType": "image/png", "data": "iVBORw0KGgo="}
+  ],
+  "Attachment": [
+    {"id": "f-1", "name": "screenshot.png", "mimeType": "image/png", "size": 8, "path": "/home/me/.confidence/attachments/s-1/f-1/screenshot.png"}
+  ],
   "TurnOutcome": ["completed", "interrupted", "failed"],
   "PlanStatus": ["pending", "inProgress", "completed"],
   "PlanEntry": [
@@ -103,7 +109,8 @@
     {"id": 1, "at": 1766188800000, "sessionId": "s-1", "op": "settings.set", "input": {"key": "defaults.agent", "scope": "server", "value": "codex"}, "outcome": "approved"}
   ],
   "Receipt": [
-    {"commandId": "c-1", "op": "sessions.send", "ok": true}
+    {"commandId": "c-1", "op": "sessions.send", "ok": true},
+    {"commandId": "c-2", "op": "sessions.send", "ok": false, "error": {"code": "invalid_input", "message": "The message is empty"}}
   ],
   "TerminalInfo": [
     {"terminalId": "t-1", "sessionId": "s-1", "running": true}

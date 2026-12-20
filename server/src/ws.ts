@@ -40,7 +40,9 @@ export class Hub {
 
   constructor(app: App) {
     this.app = app;
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
+    // Room for a message with 10 MB of attachments, which base64 makes about 13.4 MB. OkHttp on
+    // Android closes the socket for any message over 16 MiB, so the cap can't go much higher.
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
     this.http = createServer((req, res) => {
       if (req.url === '/healthz') {
         res.writeHead(200, { 'content-type': 'text/plain' });

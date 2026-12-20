@@ -30,6 +30,20 @@ data class OutboxItem(
     val undoRequested: Boolean = false,
 )
 
+/**
+ * Files attached to messages, kept on the device until they are sent. Outbox items hold only each
+ * file's id, name and type; the bytes are read and added when the command goes out, so large
+ * files never sit in the outbox database.
+ */
+fun interface AttachmentSource {
+    fun read(id: String): ByteArray?
+}
+
+class InMemoryAttachments : AttachmentSource {
+    val files = mutableMapOf<String, ByteArray>()
+    override fun read(id: String) = files[id]
+}
+
 interface OutboxStore {
     fun all(serverKey: String): List<OutboxItem>
     fun get(commandId: String): OutboxItem?
