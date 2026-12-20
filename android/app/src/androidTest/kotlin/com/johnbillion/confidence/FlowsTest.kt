@@ -42,6 +42,8 @@ class FlowsTest {
             compose.onNodeWithTag("message-status").assertExists()
             compose.onNodeWithText("Queued").assertExists()
             compose.onNodeWithText("No network", substring = true).assertExists()
+            // Starting a session is a create: it can be deleted later, so there is no Undo.
+            compose.onNodeWithText("Undo").assertDoesNotExist()
             assertTrue(t.onServer { received.isEmpty() })
 
             t.network.state.value = NetworkState.Online

@@ -90,7 +90,9 @@ Runners need a fake server with this behaviour (the Kotlin one is
 - A command id runs once. A resend gets the stored result with `duplicate: true`.
 - It starts with one project `home` named "No project", and settings `server:server.name = fake`.
 - Reversible operations return an undo entry. `undo.run` applies the undo operation named in the
-  registry with the stored undo input, like the real server.
+  registry with the stored undo input, like the real server. Create operations return none.
+- New project ids are `p-<n>`, where n counts every id the fake server has made (undo ids
+  included). The first project made in a scenario is `p-1`.
 - `sessions.create` and `sessions.send` emit `userMessage`, `turnStarted`, a `message` reading
   "You said: <text>" and `turnEnded`. Text starting with `approve:` emits `approvalRequested`
   instead and waits for `approvals.answer`.

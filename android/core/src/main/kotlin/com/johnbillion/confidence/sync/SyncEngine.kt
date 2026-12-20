@@ -430,9 +430,14 @@ class SyncEngine(
         return commandId
     }
 
-    /** Undo: cancels a command still in the outbox, or runs its undo operation once it has run. */
+    /**
+     * Undo: cancels a command still in the outbox, or runs its undo operation once it has run.
+     * Only reversible operations can be undone. What a create operation makes is removed with its
+     * own delete or archive operation instead.
+     */
     fun undo(commandId: String): UndoResult {
         val item = outbox.get(commandId) ?: return UndoResult.NotUndoable
+        if (Operations.all[item.op]?.kind != OperationKind.Reversible) return UndoResult.NotUndoable
         return when (item.status) {
             OutboxStatus.Queued -> {
                 outbox.remove(commandId)

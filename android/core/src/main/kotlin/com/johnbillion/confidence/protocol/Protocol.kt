@@ -601,6 +601,23 @@ data class ServerInfoOutput(
 )
 
 @Serializable
+data class ServerPairInput(
+    /** The server's https address. Default is the address `tailscale serve` publishes for this server. */
+    val url: String? = null,
+)
+
+@Serializable
+data class ServerPairOutput(
+    /** confidence://pair?v=1&url=...&name=...&id=... */
+    val link: String,
+    val url: String,
+    val serverId: String,
+    val serverName: String,
+    /** The QR code of the link drawn with text characters, for a terminal. */
+    val qr: String,
+)
+
+@Serializable
 class AgentsListInput {
     override fun equals(other: Any?): Boolean = other is AgentsListInput
     override fun hashCode(): Int = "AgentsListInput".hashCode()
@@ -983,7 +1000,7 @@ data class AuditListOutput(
     val entries: List<AuditEntry>,
 )
 
-enum class OperationKind { Read, Change, Reversible, Permanent }
+enum class OperationKind { Read, Change, Create, Reversible, Permanent }
 enum class AgentPolicy { Allow, Ask, Deny }
 
 data class OperationSpec(
@@ -992,6 +1009,8 @@ data class OperationSpec(
     val agent: AgentPolicy,
     val setting: Boolean,
     val undo: String?,
+    /** For create operations: the operation that deletes or archives what they create. */
+    val removedBy: String?,
     val confirm: String?,
     val description: String,
     val inputSerializer: KSerializer<*>,
@@ -1000,6 +1019,7 @@ data class OperationSpec(
 
 object Operations {
     const val SERVER_INFO: String = "server.info"
+    const val SERVER_PAIR: String = "server.pair"
     const val AGENTS_LIST: String = "agents.list"
     const val FS_LIST: String = "fs.list"
     const val PROJECTS_LIST: String = "projects.list"
@@ -1036,41 +1056,42 @@ object Operations {
     const val AUDIT_LIST: String = "audit.list"
 
     val all: Map<String, OperationSpec> = listOf(
-        OperationSpec("server.info", OperationKind.Read, AgentPolicy.Allow, false, null, null, "Server name, version and the signed-in Tailscale user.", ServerInfoInput.serializer(), ServerInfoOutput.serializer()),
-        OperationSpec("agents.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "Agents this server can run, with their models and effort levels.", AgentsListInput.serializer(), AgentsListOutput.serializer()),
-        OperationSpec("fs.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "List folders on the server, for the folder picker. Starts in the home folder.", FsListInput.serializer(), FsListOutput.serializer()),
-        OperationSpec("projects.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "List projects, including \"No project\". Trashed projects are listed only when asked.", ProjectsListInput.serializer(), ProjectsListOutput.serializer()),
-        OperationSpec("projects.create", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.remove", null, "Make a new empty folder inside parentPath and add it as a project, optionally running git init.", ProjectsCreateInput.serializer(), ProjectsCreateOutput.serializer()),
-        OperationSpec("projects.clone", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.remove", null, "Clone a git repository into parentPath and add it as a project.", ProjectsCloneInput.serializer(), ProjectsCloneOutput.serializer()),
-        OperationSpec("projects.add", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.remove", null, "Add an existing folder as a project. A folder can only be added once.", ProjectsAddInput.serializer(), ProjectsAddOutput.serializer()),
-        OperationSpec("projects.rename", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.rename", null, "Rename a project. Only the name shown changes, not the folder.", ProjectsRenameInput.serializer(), ProjectsRenameOutput.serializer()),
-        OperationSpec("projects.remove", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.restore", null, "Move a project to the trash. Its folder is not touched. \"No project\" cannot be removed.", ProjectsRemoveInput.serializer(), ProjectsRemoveOutput.serializer()),
-        OperationSpec("projects.restore", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.remove", null, "Bring a project back from the trash.", ProjectsRestoreInput.serializer(), ProjectsRestoreOutput.serializer()),
-        OperationSpec("sessions.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.", SessionsListInput.serializer(), SessionsListOutput.serializer()),
-        OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, "Get one session.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
-        OperationSpec("sessions.events", OperationKind.Read, AgentPolicy.Allow, false, null, null, "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", SessionsEventsInput.serializer(), SessionsEventsOutput.serializer()),
-        OperationSpec("sessions.create", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
-        OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),
-        OperationSpec("sessions.stop", OperationKind.Change, AgentPolicy.Deny, false, null, null, "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", SessionsStopInput.serializer(), SessionsStopOutput.serializer()),
-        OperationSpec("sessions.configure", OperationKind.Reversible, AgentPolicy.Ask, true, "sessions.configure", null, "Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.", SessionsConfigureInput.serializer(), SessionsConfigureOutput.serializer()),
-        OperationSpec("sessions.rename", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.rename", null, "Change a session's title.", SessionsRenameInput.serializer(), SessionsRenameOutput.serializer()),
-        OperationSpec("sessions.settle", OperationKind.Change, AgentPolicy.Deny, false, null, null, "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.", SessionsSettleInput.serializer(), SessionsSettleOutput.serializer()),
-        OperationSpec("sessions.delete", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.restore", null, "Move a session to the trash. The trash empties after 30 days.", SessionsDeleteInput.serializer(), SessionsDeleteOutput.serializer()),
-        OperationSpec("sessions.restore", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.delete", null, "Bring a session back from the trash.", SessionsRestoreInput.serializer(), SessionsRestoreOutput.serializer()),
-        OperationSpec("sessions.purge", OperationKind.Permanent, AgentPolicy.Ask, false, null, "Are you sure? This deletes the session and its history for good.", "Delete a trashed session for good.", SessionsPurgeInput.serializer(), SessionsPurgeOutput.serializer()),
-        OperationSpec("sessions.fork", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.delete", null, "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.", SessionsForkInput.serializer(), SessionsForkOutput.serializer()),
-        OperationSpec("approvals.answer", OperationKind.Change, AgentPolicy.Deny, false, null, null, "Answer an approval request or question.", ApprovalsAnswerInput.serializer(), ApprovalsAnswerOutput.serializer()),
-        OperationSpec("terminal.open", OperationKind.Change, AgentPolicy.Deny, false, null, null, "Open the session's terminal, or return it if it is already running.", TerminalOpenInput.serializer(), TerminalOpenOutput.serializer()),
-        OperationSpec("terminal.close", OperationKind.Change, AgentPolicy.Deny, false, null, null, "Close a terminal and end its shell.", TerminalCloseInput.serializer(), TerminalCloseOutput.serializer()),
-        OperationSpec("terminal.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "List open terminals.", TerminalListInput.serializer(), TerminalListOutput.serializer()),
-        OperationSpec("settings.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "List settings with their type, allowed values, description, scope and who may change them.", SettingsListInput.serializer(), SettingsListOutput.serializer()),
-        OperationSpec("settings.set", OperationKind.Reversible, AgentPolicy.Ask, true, "settings.set", null, "Change a setting. Agents always ask first and can never change guard rails.", SettingsSetInput.serializer(), SettingsSetOutput.serializer()),
-        OperationSpec("devices.report", OperationKind.Change, AgentPolicy.Deny, false, null, null, "A device reports the actual state of its device settings (for example notification permission).", DevicesReportInput.serializer(), DevicesReportOutput.serializer()),
-        OperationSpec("push.register", OperationKind.Change, AgentPolicy.Deny, false, null, null, "Register this device's push token.", PushRegisterInput.serializer(), PushRegisterOutput.serializer()),
-        OperationSpec("undo.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "Undo history, newest first.", UndoListInput.serializer(), UndoListOutput.serializer()),
-        OperationSpec("undo.run", OperationKind.Change, AgentPolicy.Ask, false, null, null, "Undo an earlier action from the undo history.", UndoRunInput.serializer(), UndoRunOutput.serializer()),
-        OperationSpec("commands.receipts", OperationKind.Read, AgentPolicy.Deny, false, null, null, "Which of these command ids the server has received. Clients call this after reconnecting and resend the rest.", CommandsReceiptsInput.serializer(), CommandsReceiptsOutput.serializer()),
-        OperationSpec("audit.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, "Audit log of operations run by agents, newest first.", AuditListInput.serializer(), AuditListOutput.serializer()),
+        OperationSpec("server.info", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Server name, version and the signed-in Tailscale user.", ServerInfoInput.serializer(), ServerInfoOutput.serializer()),
+        OperationSpec("server.pair", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "The link a phone opens or scans to pair with this server, and its QR code. The link is not secret; Tailscale still checks every connection.", ServerPairInput.serializer(), ServerPairOutput.serializer()),
+        OperationSpec("agents.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Agents this server can run, with their models and effort levels.", AgentsListInput.serializer(), AgentsListOutput.serializer()),
+        OperationSpec("fs.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List folders on the server, for the folder picker. Starts in the home folder.", FsListInput.serializer(), FsListOutput.serializer()),
+        OperationSpec("projects.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List projects, including \"No project\". Trashed projects are listed only when asked.", ProjectsListInput.serializer(), ProjectsListOutput.serializer()),
+        OperationSpec("projects.create", OperationKind.Create, AgentPolicy.Allow, false, null, "projects.remove", null, "Make a new empty folder inside parentPath and add it as a project, optionally running git init.", ProjectsCreateInput.serializer(), ProjectsCreateOutput.serializer()),
+        OperationSpec("projects.clone", OperationKind.Create, AgentPolicy.Allow, false, null, "projects.remove", null, "Clone a git repository into parentPath and add it as a project.", ProjectsCloneInput.serializer(), ProjectsCloneOutput.serializer()),
+        OperationSpec("projects.add", OperationKind.Create, AgentPolicy.Allow, false, null, "projects.remove", null, "Add an existing folder as a project. A folder can only be added once.", ProjectsAddInput.serializer(), ProjectsAddOutput.serializer()),
+        OperationSpec("projects.rename", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.rename", null, null, "Rename a project. Only the name shown changes, not the folder.", ProjectsRenameInput.serializer(), ProjectsRenameOutput.serializer()),
+        OperationSpec("projects.remove", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.restore", null, null, "Move a project to the trash. Its folder is not touched. \"No project\" cannot be removed.", ProjectsRemoveInput.serializer(), ProjectsRemoveOutput.serializer()),
+        OperationSpec("projects.restore", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.remove", null, null, "Bring a project back from the trash.", ProjectsRestoreInput.serializer(), ProjectsRestoreOutput.serializer()),
+        OperationSpec("sessions.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.", SessionsListInput.serializer(), SessionsListOutput.serializer()),
+        OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get one session.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
+        OperationSpec("sessions.events", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", SessionsEventsInput.serializer(), SessionsEventsOutput.serializer()),
+        OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
+        OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),
+        OperationSpec("sessions.stop", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", SessionsStopInput.serializer(), SessionsStopOutput.serializer()),
+        OperationSpec("sessions.configure", OperationKind.Reversible, AgentPolicy.Ask, true, "sessions.configure", null, null, "Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.", SessionsConfigureInput.serializer(), SessionsConfigureOutput.serializer()),
+        OperationSpec("sessions.rename", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.rename", null, null, "Change a session's title.", SessionsRenameInput.serializer(), SessionsRenameOutput.serializer()),
+        OperationSpec("sessions.settle", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.", SessionsSettleInput.serializer(), SessionsSettleOutput.serializer()),
+        OperationSpec("sessions.delete", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.restore", null, null, "Move a session to the trash. The trash empties after 30 days.", SessionsDeleteInput.serializer(), SessionsDeleteOutput.serializer()),
+        OperationSpec("sessions.restore", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.delete", null, null, "Bring a session back from the trash.", SessionsRestoreInput.serializer(), SessionsRestoreOutput.serializer()),
+        OperationSpec("sessions.purge", OperationKind.Permanent, AgentPolicy.Ask, false, null, null, "Are you sure? This deletes the session and its history for good.", "Delete a trashed session for good.", SessionsPurgeInput.serializer(), SessionsPurgeOutput.serializer()),
+        OperationSpec("sessions.fork", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.", SessionsForkInput.serializer(), SessionsForkOutput.serializer()),
+        OperationSpec("approvals.answer", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Answer an approval request or question.", ApprovalsAnswerInput.serializer(), ApprovalsAnswerOutput.serializer()),
+        OperationSpec("terminal.open", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Open the session's terminal, or return it if it is already running.", TerminalOpenInput.serializer(), TerminalOpenOutput.serializer()),
+        OperationSpec("terminal.close", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Close a terminal and end its shell.", TerminalCloseInput.serializer(), TerminalCloseOutput.serializer()),
+        OperationSpec("terminal.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List open terminals.", TerminalListInput.serializer(), TerminalListOutput.serializer()),
+        OperationSpec("settings.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List settings with their type, allowed values, description, scope and who may change them.", SettingsListInput.serializer(), SettingsListOutput.serializer()),
+        OperationSpec("settings.set", OperationKind.Reversible, AgentPolicy.Ask, true, "settings.set", null, null, "Change a setting. Agents always ask first and can never change guard rails.", SettingsSetInput.serializer(), SettingsSetOutput.serializer()),
+        OperationSpec("devices.report", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "A device reports the actual state of its device settings (for example notification permission).", DevicesReportInput.serializer(), DevicesReportOutput.serializer()),
+        OperationSpec("push.register", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Register this device's push token.", PushRegisterInput.serializer(), PushRegisterOutput.serializer()),
+        OperationSpec("undo.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Undo history, newest first.", UndoListInput.serializer(), UndoListOutput.serializer()),
+        OperationSpec("undo.run", OperationKind.Change, AgentPolicy.Ask, false, null, null, null, "Undo an earlier action from the undo history.", UndoRunInput.serializer(), UndoRunOutput.serializer()),
+        OperationSpec("commands.receipts", OperationKind.Read, AgentPolicy.Deny, false, null, null, null, "Which of these command ids the server has received. Clients call this after reconnecting and resend the rest.", CommandsReceiptsInput.serializer(), CommandsReceiptsOutput.serializer()),
+        OperationSpec("audit.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Audit log of operations run by agents, newest first.", AuditListInput.serializer(), AuditListOutput.serializer()),
     ).associateBy { it.name }
 }
 
@@ -1151,6 +1172,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "ServerMessage" to ServerMessage.serializer(),
     "ServerInfoInput" to ServerInfoInput.serializer(),
     "ServerInfoOutput" to ServerInfoOutput.serializer(),
+    "ServerPairInput" to ServerPairInput.serializer(),
+    "ServerPairOutput" to ServerPairOutput.serializer(),
     "AgentsListInput" to AgentsListInput.serializer(),
     "AgentsListOutput" to AgentsListOutput.serializer(),
     "FsListInput" to FsListInput.serializer(),

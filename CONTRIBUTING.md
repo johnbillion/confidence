@@ -1,5 +1,8 @@
 # Contributing
 
+[docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
+commit: tick what is built, add new items, and note decisions next to the area they belong to.
+
 ## Server
 
 Requirements: Node 24 and npm. The server runs TypeScript directly with Node's type stripping;
@@ -41,6 +44,8 @@ in `server/src/agents/fake.ts`.
   connections mid-stream. It also runs standalone in front of a real server:
   `node server/src/testing/fault-proxy.ts --listen 7421 --target ws://127.0.0.1:7420/ws --delay 200`.
 - `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
+- `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
+  the QR code as terminal text and as a PNG, and the pairing message printed at start.
 
 ## Android
 
@@ -68,15 +73,21 @@ at a time.
 
 `:core:test` plays every file in `scenarios/` against the sync core with a fake clock, fake network
 and fake server. The format is in [scenarios/README.md](scenarios/README.md). A coverage test fails
-if a reversible operation has no `undo.<op>.online` and `undo.<op>.offline` scenario, or a
-permanent operation has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
+if a reversible operation has no `undo.<op>.online` and `undo.<op>.offline` scenario, a create
+operation has no `create.<op>.online` and `create.<op>.offline` scenario, or a permanent operation
+has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 
 ### Emulator tests (local only)
 
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
-an approval, settling a session, and cancelling a permanent delete. They use an in-memory database
-and the fake server from `:core`, so no real server is needed.
+an approval, settling a session, and cancelling a permanent delete. `PairingTest` covers the
+first-run pairing screen with a fake camera (scan, paste, the hidden address entry) and opening a
+`confidence://pair` link. They use an in-memory database and the fake server from `:core`, so no
+real server is needed.
+
+QR decoding itself is unit tested in `QrDecodeTest`, against the exact text the server prints
+(`android/app/src/test/resources/pairing-qr.txt`; a server test fails if the two drift apart).
 
 Create an API 37 emulator once:
 
@@ -100,7 +111,7 @@ emulator -avd confidence37 -no-window -no-snapshot -no-audio -memory 2048 &
 adb wait-for-device
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w -e class com.johnbillion.confidence.FlowsTest \
+adb shell am instrument -w -e class com.johnbillion.confidence.FlowsTest,com.johnbillion.confidence.PairingTest \
   com.johnbillion.confidence.test/androidx.test.runner.AndroidJUnitRunner
 adb emu kill
 ```
@@ -111,8 +122,9 @@ adb emu kill
 
 ## Changing the protocol
 
-1. Edit `schema/confidence.schema.yaml`. New operations need a `kind`, and an `undo` (reversible)
-   or `confirm` text (permanent).
+1. Edit `schema/confidence.schema.yaml`. New operations need a `kind`, and an `undo` (reversible),
+   `confirm` text (permanent), or `removedBy` (create: the reversible or permanent operation that
+   deletes or archives what it made). The code generator fails if any of these is missing.
 2. Add examples for every new type to `schema/examples/*.json`.
 3. Run `npm run codegen`, add a handler in `server/src/ops/handlers.ts` (the type checker tells you
    if one is missing) and a contract case in `server/test/contracts.test.ts`.

@@ -57,6 +57,11 @@ test('every operation is complete', () => {
   for (const spec of Object.values(operations) as OperationSpec[]) {
     if (spec.kind === 'reversible') assert.ok(spec.undo && operations[spec.undo], `${spec.name} names an undo operation`);
     if (spec.kind === 'permanent') assert.ok(spec.confirm, `${spec.name} has confirmation text`);
+    if (spec.kind === 'create') {
+      const remover = spec.removedBy && operations[spec.removedBy];
+      assert.ok(remover && (remover.kind === 'reversible' || remover.kind === 'permanent'), `${spec.name} names how to remove what it creates`);
+      assert.equal(spec.undo, undefined, `${spec.name} has no undo`);
+    }
     assert.ok(schemaTypes[spec.inputType] && schemaTypes[spec.outputType]);
   }
 });
@@ -101,6 +106,30 @@ test('the code generator fails when a permanent operation has no confirmation te
 test('the code generator fails when an undo operation does not exist', () => {
   const r = runCodegen(schemaWith((d) => (d['x-operations']['sessions.rename'].undo = 'sessions.nope')));
   assert.match(r.stderr, /undo operation sessions\.nope does not exist/);
+});
+
+test('the code generator fails when a create operation names no way to remove what it creates', () => {
+  const r = runCodegen(schemaWith((d) => delete d['x-operations']['sessions.create'].removedBy));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /sessions\.create: create operations must name the operation that deletes or archives what they create/);
+});
+
+test('the code generator fails when a create operation names a remover that does not exist', () => {
+  const r = runCodegen(schemaWith((d) => (d['x-operations']['sessions.create'].removedBy = 'sessions.nope')));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /sessions\.create: removedBy operation sessions\.nope does not exist/);
+});
+
+test('the code generator fails when a create operation is removed by something that is not reversible or permanent', () => {
+  const r = runCodegen(schemaWith((d) => (d['x-operations']['sessions.create'].removedBy = 'sessions.list')));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /removedBy operation sessions\.list must be reversible or permanent/);
+});
+
+test('the code generator fails when a create operation has an undo', () => {
+  const r = runCodegen(schemaWith((d) => (d['x-operations']['sessions.create'].undo = 'sessions.delete')));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /sessions\.create: only reversible operations have undo/);
 });
 
 test('the code generator fails when a type has no example', () => {

@@ -57,6 +57,7 @@ fun json(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(
 
 /** User actions that go through the outbox, with the short-lived Undo button for reversible ones. */
 class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, private val scope: CoroutineScope) {
+    /** Runs an operation. Only reversible ones get an Undo snackbar, with [done] as its text. */
     fun run(op: String, input: JsonObject, done: String? = null): String {
         val id = hub.perform(op, input)
         val spec = Operations.all[op]
