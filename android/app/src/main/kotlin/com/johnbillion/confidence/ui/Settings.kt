@@ -71,7 +71,7 @@ fun SettingsScreen(nav: Nav, snackbar: SnackbarHostState) {
     val device = settings.filter { it.scope == deviceScope }.map(::shown)
     val serverSettings = settings.filter { it.scope == "server" }.map(::shown)
 
-    Scaffold(topBar = { BackBar("Settings", nav) }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    Scaffold(topBar = { BackBar("Settings", nav) }, snackbarHost = { AppSnackbarHost(snackbar) }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item { ConnectionBanner(server) }
             if (settings.isEmpty()) item { Text("Settings show once the app has connected.", Modifier.padding(16.dp)) }
@@ -169,7 +169,7 @@ fun UndoHistoryScreen(nav: Nav, snackbar: SnackbarHostState) {
     LaunchedEffect(Unit) { hub.topics.collect { if (it == "undo") reload++ } }
     // Reversible actions still in the outbox: undoing them cancels them before they are sent.
     val queued = server.outbox.filter { Operations.all[it.op]?.kind == OperationKind.Reversible && it.status == OutboxStatus.Queued }
-    Scaffold(topBar = { BackBar("Undo history", nav) }, snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    Scaffold(topBar = { BackBar("Undo history", nav) }, snackbarHost = { AppSnackbarHost(snackbar) }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item { ConnectionBanner(server) }
             items(queued, key = { it.commandId }) { o ->

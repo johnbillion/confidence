@@ -3,16 +3,30 @@ package com.johnbillion.confidence.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -29,6 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -73,7 +90,7 @@ class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, pri
         val spec = Operations.all[op]
         if (spec?.kind == OperationKind.Reversible) {
             scope.launch {
-                val r = snackbar.showSnackbar(done ?: "Done", actionLabel = "Undo", duration = SnackbarDuration.Long)
+                val r = snackbar.showSnackbar(UndoSnackbarVisuals(done ?: "Done"))
                 if (r == SnackbarResult.ActionPerformed) hub.undo(id)
             }
         }
@@ -83,6 +100,53 @@ class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, pri
     fun tell(message: String) {
         scope.launch { snackbar.showSnackbar(message) }
     }
+}
+
+const val UNDO_SNACKBAR_MS = 5_000
+
+/** Indefinite because [AppSnackbarHost] times it out itself, in step with the countdown ring. */
+class UndoSnackbarVisuals(override val message: String) : SnackbarVisuals {
+    override val actionLabel = "Undo"
+    override val withDismissAction = false
+    override val duration = SnackbarDuration.Indefinite
+}
+
+@Composable
+fun AppSnackbarHost(state: SnackbarHostState) {
+    SnackbarHost(state) { data ->
+        if (data.visuals is UndoSnackbarVisuals) UndoSnackbar(data) else Snackbar(data)
+    }
+}
+
+@Composable
+private fun UndoSnackbar(data: SnackbarData) {
+    val progress = remember(data) { Animatable(1f) }
+    LaunchedEffect(data) {
+        launch { progress.animateTo(0f, tween(UNDO_SNACKBAR_MS, easing = LinearEasing)) }
+        // Timed separately from the ring, which finishes at once when system animations are off.
+        delay(UNDO_SNACKBAR_MS.toLong())
+        data.dismiss()
+    }
+    val actionColor = SnackbarDefaults.actionColor
+    Snackbar(
+        modifier = Modifier.padding(12.dp),
+        action = {
+            Box(
+                Modifier.padding(end = 4.dp).size(56.dp).clip(CircleShape).clickable(role = Role.Button) { data.performAction() },
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    progress = { progress.value },
+                    modifier = Modifier.fillMaxSize(),
+                    color = actionColor,
+                    strokeWidth = 2.dp,
+                    trackColor = Color.Transparent,
+                    gapSize = 0.dp,
+                )
+                Text(data.visuals.actionLabel ?: "Undo", color = actionColor, style = MaterialTheme.typography.labelLarge)
+            }
+        },
+    ) { Text(data.visuals.message) }
 }
 
 @Composable

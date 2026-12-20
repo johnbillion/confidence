@@ -166,7 +166,7 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
                 AgentMenu(config, false, agentList) { patch = merge(patch, it) }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             ConnectionBanner(server)
@@ -315,7 +315,7 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             ConnectionBanner(server)
