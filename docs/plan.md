@@ -393,6 +393,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] App: an unsent message in an existing session is saved and put back in the message box
 - [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
 - [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
+- [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
 
 **Fork a session**
 
