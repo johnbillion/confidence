@@ -380,6 +380,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] Active list screen in the app
 - [x] App: swipe a session left to right in a session list to settle it; right to left has no action yet
 - [x] App: session rows show the status as an icon in a left column; no project name in a project's own list
+- [x] App: a row swiped to settle stays swiped away until the session is settled, instead of sliding back as it leaves the Active list
 - [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
 - [x] App: an unsent message in an existing session is saved and put back in the message box
 

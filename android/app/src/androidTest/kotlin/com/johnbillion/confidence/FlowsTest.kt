@@ -1,6 +1,7 @@
 package com.johnbillion.confidence
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -146,6 +147,23 @@ class FlowsTest {
             compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
             compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
             assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
+        }
+    }
+
+    @Test
+    fun aSessionSwipedToSettleInAProjectListComesBackSettled() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("swipe me here")
+            compose.waitUntilAtLeastOneExists(hasText("You said: swipe me here"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Unsettled"), 10_000)
+            compose.onNodeWithText("No project").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-swipe"), 5_000)
+
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
+            compose.waitUntilAtLeastOneExists(hasText("Settled"), 10_000)
+            compose.onNodeWithText("swipe me here").assertIsDisplayed()
         }
     }
 
