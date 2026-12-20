@@ -222,10 +222,12 @@ export class ClaudeAgent implements AgentAdapter {
         return;
       }
       case 'result': {
-        if (!this.inTurn) return;
+        // Not gated on inTurn: Claude also starts turns by itself (a background task finishing),
+        // and those must end too. The runtime ignores an end when no turn is active.
         this.inTurn = false;
         const outcome = this.interrupted ? 'interrupted' : m.subtype === 'success' ? 'completed' : 'failed';
         this.host.turnEnded(outcome, m.subtype === 'success' || this.interrupted ? undefined : m.subtype);
+        this.interrupted = false;
         return;
       }
     }

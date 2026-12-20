@@ -39,6 +39,10 @@ in `server/src/agents/fake.ts`.
   schema.
 - `test/runtime.test.ts`, `test/guardrails.test.ts`, `test/terminal.test.ts`: session behaviour
   with the fake agent, guard rails for agent-run operations, terminals.
+- `test/claude.test.ts`: the Claude adapter's turn handling, fed SDK messages directly with no
+  Claude process.
+- `test/cli.test.ts`: the CLI and MCP server against a test server, including large output
+  written to a pipe.
 - `test/faults.test.ts`: integration tests through the fault-injection proxy
   (`server/src/testing/fault-proxy.ts`), which can drop, delay or duplicate messages and cut
   connections mid-stream. It also runs standalone in front of a real server:

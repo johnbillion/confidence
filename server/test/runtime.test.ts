@@ -41,6 +41,17 @@ test('a turn streams text, then a final message, with sequence numbers in order'
   assert.deepEqual(seqs, seqs.map((_, i) => i + 1));
 });
 
+test('a turn the agent starts by itself ends, and the next message starts a new turn', async () => {
+  const id = await create(script([{ text: 'first' }, { later: [{ text: 'background task done' }], afterMs: 20 }]), { agent: 'fake-steer' });
+  await waitUntil(() => types(id).filter((t) => t === 'turnEnded').length === 2);
+  const t = types(id);
+  assert.deepEqual(t.filter((x) => x === 'turnStarted' || x === 'turnEnded'), ['turnStarted', 'turnEnded', 'turnStarted', 'turnEnded']);
+  assert.ok(t.lastIndexOf('turnStarted') < bodies(id).findIndex((b) => b.type === 'message' && b.text === 'background task done'));
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'idle');
+  const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: 'next' });
+  assert.equal(r.delivery, 'started');
+});
+
 test('a message sent during a turn is queued when the agent cannot steer, and runs next', async () => {
   const id = await create(script([{ sleep: 150 }, { text: 'first done' }]));
   const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'second' });

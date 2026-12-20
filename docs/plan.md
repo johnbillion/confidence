@@ -261,6 +261,7 @@ Every server and client feature, settings included, is an operation in one regis
 
 - [x] WebSocket API generated from the registry
 - [x] CLI (`confidence ...`) generated from the registry
+- [x] CLI output is written in full when piped (it waits for stdout and stderr to drain before exiting)
 - [x] MCP server generated from the registry
 - [x] Agent sessions get the MCP server by default
 - [x] Agent sessions get the CLI on PATH
@@ -337,6 +338,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 **Status**
 
 - [x] Send during a turn: steer if supported, otherwise queue
+- [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
 - [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 - [x] Approvals and questions answered from the client (server side)
 - [x] App UI for approvals and questions

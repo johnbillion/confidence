@@ -17,7 +17,9 @@ export type FakeStep =
   | { sleep: number }
   | { fail: string }
   /** Wait until interrupted. With `ignoreInterrupt` it never ends by itself, to test force stop. */
-  | { hang: true; ignoreInterrupt?: boolean };
+  | { hang: true; ignoreInterrupt?: boolean }
+  /** After this turn ends, wait `afterMs` and run `steps` as a turn the agent starts by itself. */
+  | { later: FakeStep[]; afterMs?: number };
 
 /** Everything the fake agents were asked, for tests. */
 export const fakeAgentLog: { sessionNativeId: string; prompt: string; config: AgentConfig; steered?: boolean }[] = [];
@@ -131,6 +133,15 @@ export class FakeAgent implements AgentAdapter {
     } catch (e) {
       if (signal.aborted) this.host.turnEnded('interrupted');
       else this.host.turnEnded('failed', (e as Error).message);
+    } finally {
+      for (const step of steps) {
+        if (!('later' in step)) continue;
+        setTimeout(() => {
+          const abort = new AbortController();
+          this.abort = abort;
+          void this.run(step.later, abort.signal);
+        }, step.afterMs ?? 0);
+      }
     }
   }
 
