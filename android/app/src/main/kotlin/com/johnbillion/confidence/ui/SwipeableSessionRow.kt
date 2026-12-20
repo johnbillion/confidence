@@ -1,5 +1,7 @@
 package com.johnbillion.confidence.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -26,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -35,12 +39,15 @@ import com.johnbillion.confidence.protocol.SessionStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
 
 private enum class Swipe(val label: String, val icon: ImageVector, val op: String, val done: String) {
     Settle("Settle", Icons.Default.Check, "sessions.settle", "Settled"),
     Unsettle("Unsettle", Icons.Default.Refresh, "sessions.reopen", "Unsettled"),
     Delete("Delete", Icons.Default.Delete, "sessions.delete", "Moved to the trash"),
 }
+
+private const val COLLAPSE_MS = 250
 
 private fun Swipe.landed(s: Session): Boolean = when (this) {
     Swipe.Settle -> s.status == SessionStatus.Settled
@@ -51,13 +58,17 @@ private fun Swipe.landed(s: Session): Boolean = when (this) {
 /**
  * A [SessionRow] with swipe actions. Start to end settles an active session or unsettles a settled
  * one. End to start deletes a settled session, and springs back on an active one.
+ *
+ * [keptOnStatusChange] is for lists that show a session whether it's settled or not. In the others,
+ * a settle or unsettle swipe removes the row from the list.
  */
 @Composable
-fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav, showProject: Boolean = true) {
+fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav, showProject: Boolean = true, keptOnStatusChange: Boolean = false) {
     val actions = LocalActions.current
     val scope = rememberCoroutineScope()
     val state = rememberSwipeToDismissBoxState()
     var pending by remember { mutableStateOf<Swipe?>(null) }
+    val height = remember { Animatable(1f) }
     val latest by rememberUpdatedState(s)
     // Sessions the server doesn't know about yet have no swipe actions.
     val known = s.trashedAt == null && s.id !in server.draftIds && s.id !in server.sessionDrafts
@@ -70,12 +81,23 @@ fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav, showProject: 
     LaunchedEffect(pending) {
         val p = pending ?: return@LaunchedEffect
         val landed = withTimeoutOrNull(5_000) { snapshotFlow { p.landed(latest) }.first { it } } != null
-        if (landed) state.snapTo(SwipeToDismissBoxValue.Settled) else state.reset()
+        if (landed) {
+            state.snapTo(SwipeToDismissBoxValue.Settled)
+        } else {
+            height.animateTo(1f, tween(COLLAPSE_MS))
+            state.reset()
+        }
         pending = null
     }
     SwipeToDismissBox(
         state = state,
-        modifier = Modifier.testTag("session-swipe"),
+        modifier = Modifier
+            .testTag("session-swipe")
+            .clipToBounds()
+            .layout { measurable, constraints ->
+                val p = measurable.measure(constraints)
+                layout(p.width, (p.height * height.value).roundToInt()) { p.place(0, 0) }
+            },
         enableDismissFromStartToEnd = known || pending != null,
         enableDismissFromEndToStart = true,
         onDismiss = { value ->
@@ -84,8 +106,17 @@ fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav, showProject: 
             if (pending != null) return@SwipeToDismissBox
             val swipe = if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart
             if (swipe != null && known) {
-                actions.run(swipe.op, json("sessionId" to s.id), swipe.done)
                 pending = swipe
+                val leaves = swipe == Swipe.Delete || !keptOnStatusChange
+                // The list drops the row as soon as the change lands, so the row collapses before
+                // the change is sent. The finally block still sends it if the row leaves mid-collapse.
+                scope.launch {
+                    try {
+                        if (leaves) height.animateTo(0f, tween(COLLAPSE_MS))
+                    } finally {
+                        actions.run(swipe.op, json("sessionId" to s.id), swipe.done)
+                    }
+                }
             } else {
                 scope.launch { state.reset() }
             }

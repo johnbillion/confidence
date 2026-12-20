@@ -87,7 +87,7 @@ fun ProjectScreen(projectId: String, nav: Nav, snackbar: SnackbarHostState) {
             ConnectionBanner(server)
             Text(if (isHome) "Sessions without a project share one folder: ${project.path}" else project.path, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
             LazyColumn {
-                items(sessions, key = { it.id }) { s -> SwipeableSessionRow(s, server, nav, showProject = false) }
+                items(sessions, key = { it.id }) { s -> SwipeableSessionRow(s, server, nav, showProject = false, keptOnStatusChange = true) }
             }
         }
     }
