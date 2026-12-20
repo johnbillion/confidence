@@ -10,6 +10,7 @@ holds the server and the Android app; a macOS app comes later.
 - `android/`: the Android app (Kotlin, Jetpack Compose).
 - `scenarios/`: client behaviour scenarios shared by the Android tests and future clients.
 
+The plan, its decisions and what is built so far are in [docs/plan.md](docs/plan.md).
 See [CONTRIBUTING.md](CONTRIBUTING.md) for building and testing. CI runs the server tests, the
 Android unit tests and shared scenarios, and the Android build. The Compose UI tests need an
 emulator, so they run locally only.

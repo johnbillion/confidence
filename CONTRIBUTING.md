@@ -1,5 +1,8 @@
 # Contributing
 
+[docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
+commit: tick what is built, add new items, and note decisions next to the area they belong to.
+
 ## Server
 
 Requirements: Node 24 and npm. The server runs TypeScript directly with Node's type stripping;
