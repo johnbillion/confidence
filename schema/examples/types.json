@@ -1,0 +1,111 @@
+{
+  "ErrorInfo": [
+    {"code": "not_found", "message": "No session with id s-1"}
+  ],
+  "PermissionMode": ["ask", "acceptEdits", "full"],
+  "AgentConfig": [
+    {"agent": "claude", "model": "claude-opus-5-5", "effort": "high", "permissions": "ask"},
+    {"agent": "codex", "permissions": "full"}
+  ],
+  "AgentConfigPatch": [
+    {"model": "gpt-6"},
+    {"agent": "codex", "model": "gpt-6", "effort": "medium", "permissions": "acceptEdits"},
+    {}
+  ],
+  "AgentModel": [
+    {"id": "claude-opus-5-5", "name": "Opus 5.5"}
+  ],
+  "AgentInfo": [
+    {
+      "id": "claude",
+      "name": "Claude",
+      "available": true,
+      "models": [{"id": "claude-opus-5-5", "name": "Opus 5.5"}, {"id": "claude-sonnet-5-5", "name": "Sonnet 5.5"}],
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "canSteer": true,
+      "canFork": true
+    }
+  ],
+  "ProjectKind": ["project", "home"],
+  "Project": [
+    {"id": "p-1", "name": "confidence", "path": "/home/me/code/confidence", "kind": "project", "createdAt": 1766188800000, "lastUsedAt": 1766192400000},
+    {"id": "home", "name": "No project", "path": "/home/me/.confidence/home", "kind": "home", "createdAt": 1766188800000},
+    {"id": "p-2", "name": "old", "path": "/home/me/code/old", "kind": "project", "createdAt": 1766188800000, "trashedAt": 1766192400000, "purgeAt": 1768784400000}
+  ],
+  "FsEntry": [
+    {"name": "code", "path": "/home/me/code", "isDir": true},
+    {"name": "confidence", "path": "/home/me/code/confidence", "isDir": true, "isGitRepo": true},
+    {"name": "notes.txt", "path": "/home/me/notes.txt", "isDir": false}
+  ],
+  "SessionStatus": ["idle", "running", "waiting", "settled", "error"],
+  "ForkMethod": ["native", "replay"],
+  "ForkInfo": [
+    {"sessionId": "s-1", "sequence": 12, "method": "replay"}
+  ],
+  "Session": [
+    {
+      "id": "s-1",
+      "projectId": "p-1",
+      "title": "Fix the flaky upload test",
+      "status": "running",
+      "config": {"agent": "claude", "model": "claude-opus-5-5", "effort": "high", "permissions": "ask"},
+      "createdAt": 1766188800000,
+      "lastActivityAt": 1766188900000,
+      "lastSequence": 42
+    },
+    {
+      "id": "s-2",
+      "title": "Plan the week",
+      "status": "settled",
+      "config": {"agent": "codex", "permissions": "acceptEdits"},
+      "nextConfig": {"agent": "claude", "permissions": "acceptEdits"},
+      "createdAt": 1766188800000,
+      "lastActivityAt": 1766188900000,
+      "lastSequence": 7,
+      "forkedFrom": {"sessionId": "s-1", "sequence": 12, "method": "native"},
+      "trashedAt": 1766190000000,
+      "purgeAt": 1768782000000
+    }
+  ],
+  "SessionView": ["active", "all", "trash"],
+  "TurnOutcome": ["completed", "interrupted", "failed"],
+  "PlanStatus": ["pending", "inProgress", "completed"],
+  "PlanEntry": [
+    {"text": "Reproduce the failure", "status": "completed"}
+  ],
+  "FileChangeKind": ["add", "update", "delete"],
+  "FileChange": [
+    {"path": "src/upload.ts", "kind": "update", "diff": "@@ -1 +1 @@\n-old\n+new\n"},
+    {"path": "src/new.ts", "kind": "add"}
+  ],
+  "ApprovalKind": ["command", "fileChange", "tool", "question", "operation", "setting"],
+  "ApprovalOptionKind": ["allow", "allowAlways", "deny"],
+  "ApprovalOption": [
+    {"id": "allow", "label": "Allow", "kind": "allow"}
+  ],
+  "Question": [
+    {"id": "q1", "prompt": "Which database?", "choices": ["SQLite", "Postgres"]},
+    {"id": "q2", "prompt": "Anything else?"}
+  ],
+  "NoticeLevel": ["info", "warning", "error"],
+  "AgentRunState": ["starting", "ready", "stopped", "crashed"],
+  "Actor": ["user", "agent", "system"],
+  "UndoEntry": [
+    {"undoId": "u-1", "op": "sessions.delete", "description": "Moved \"Plan the week\" to the trash", "createdAt": 1766188800000, "undone": false, "actor": "user"}
+  ],
+  "SettingType": ["boolean", "string", "integer", "enum"],
+  "SettingChanger": ["user", "userOrAgent"],
+  "SettingEntry": [
+    {"key": "defaults.agent", "scope": "server", "type": "enum", "allowed": ["claude", "codex"], "description": "Agent for new sessions", "changeableBy": "userOrAgent", "value": "claude"},
+    {"key": "notifications.enabled", "scope": "device:n1", "type": "boolean", "description": "Show notifications on this device", "changeableBy": "user", "value": true, "actual": false, "systemScreen": "appNotificationSettings"}
+  ],
+  "AuditEntry": [
+    {"id": 1, "at": 1766188800000, "sessionId": "s-1", "op": "settings.set", "input": {"key": "defaults.agent", "scope": "server", "value": "codex"}, "outcome": "approved"}
+  ],
+  "Receipt": [
+    {"commandId": "c-1", "op": "sessions.send", "ok": true}
+  ],
+  "TerminalInfo": [
+    {"terminalId": "t-1", "sessionId": "s-1", "running": true}
+  ]
+}

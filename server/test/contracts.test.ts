@@ -1,0 +1,342 @@
+// Contract tests generated from the operation registry: every operation must have at least one
+// case here, and each case runs over a real WebSocket and checks the output against the schema.
+// The cases double as the unit tests for each operation's behaviour.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { operations, type OperationMap, type OperationName } from '../src/generated/protocol.ts';
+import { validate } from '../src/protocol/validate.ts';
+import type { Client } from '../src/client.ts';
+import { newId } from '../src/util.ts';
+import { PHONE_ID, script, startServer, turnEnded, waitForEvent, type TestServer } from './helpers.ts';
+
+let server: TestServer;
+let phone: Client;
+
+before(async () => {
+  server = await startServer();
+  phone = await server.device();
+});
+after(() => server.close());
+
+interface Ctx {
+  server: TestServer;
+  phone: Client;
+  run<N extends OperationName>(op: N, input: OperationMap[N]['input']): Promise<OperationMap[N]['output']>;
+  /** A session that has finished one turn. */
+  session(prompt?: string): Promise<string>;
+  folder(name: string): string;
+}
+
+interface Case<N extends OperationName> {
+  name: string;
+  input: (ctx: Ctx) => Promise<OperationMap[N]['input']> | OperationMap[N]['input'];
+  expect?: (output: OperationMap[N]['output'], ctx: Ctx, input: OperationMap[N]['input']) => Promise<void> | void;
+  error?: string;
+}
+
+type Contracts = { [N in OperationName]: Case<N>[] };
+
+const ctx = (): Ctx => ({
+  server,
+  phone,
+  run: (op, input) => phone.run(op, input),
+  async session(prompt = 'hello') {
+    const sessionId = newId('s-');
+    await phone.run('sessions.create', { sessionId, prompt });
+    await waitForEvent(server.app, sessionId, turnEnded);
+    return sessionId;
+  },
+  folder(name) {
+    const p = join(server.dir, 'code', name);
+    mkdirSync(p, { recursive: true });
+    return p;
+  },
+});
+
+const contracts: Contracts = {
+  'server.info': [{ name: 'describes the server', input: () => ({}), expect: (o) => assert.equal(o.user, 'me@example.com') }],
+  'agents.list': [{ name: 'lists the fake agents in test mode', input: () => ({}), expect: (o) => assert.ok(o.agents.some((a) => a.id === 'fake')) }],
+  'fs.list': [
+    { name: 'starts in the home folder', input: () => ({}), expect: (o, c) => assert.equal(o.path, c.server.dir) },
+    { name: 'lists folders first and marks git repos', input: (c) => { const p = c.folder('repo'); execFileSync('git', ['init', '-q'], { cwd: p }); return { path: join(c.server.dir, 'code') }; }, expect: (o) => assert.ok(o.entries.find((e) => e.name === 'repo')?.isGitRepo) },
+    { name: 'refuses a missing folder', input: () => ({ path: '/does/not/exist' }), error: 'invalid_input' },
+  ],
+  'projects.list': [{ name: 'always includes No project', input: () => ({}), expect: (o) => assert.ok(o.projects.some((p) => p.kind === 'home' && p.name === 'No project')) }],
+  'projects.create': [
+    { name: 'creates an empty folder with git init', input: (c) => ({ parentPath: c.folder(''), name: 'fresh', gitInit: true }), expect: (o) => assert.ok(existsSync(join(o.project.path, '.git'))) },
+    { name: 'refuses an existing folder', input: (c) => ({ parentPath: c.folder(''), name: 'fresh' }), error: 'duplicate' },
+  ],
+  'projects.clone': [
+    {
+      name: 'clones a repository',
+      input: (c) => {
+        const src = c.folder('origin-repo');
+        execFileSync('git', ['init', '-q'], { cwd: src });
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'first'], { cwd: src });
+        return { url: src, parentPath: c.folder('clones') };
+      },
+      expect: (o) => {
+        assert.equal(o.project.name, 'origin-repo');
+        assert.ok(existsSync(join(o.project.path, '.git')));
+      },
+    },
+    { name: 'reports a failed clone', input: (c) => ({ url: join(c.server.dir, 'missing-repo'), parentPath: c.folder('clones') }), error: 'clone_failed' },
+  ],
+  'projects.add': [
+    { name: 'adds an existing folder', input: (c) => ({ path: c.folder('existing') }), expect: (o) => assert.equal(o.project.name, 'existing') },
+    { name: 'never adds the same folder twice', input: (c) => ({ path: c.folder('existing') }), error: 'duplicate' },
+  ],
+  'projects.rename': [
+    { name: 'renames', input: async (c) => ({ projectId: (await c.run('projects.add', { path: c.folder('to-rename') })).project.id, name: 'Renamed' }), expect: (o) => assert.equal(o.project.name, 'Renamed') },
+    { name: 'cannot rename No project', input: () => ({ projectId: 'home', name: 'x' }), error: 'invalid_input' },
+  ],
+  'projects.remove': [
+    { name: 'moves to the trash', input: async (c) => ({ projectId: (await c.run('projects.add', { path: c.folder('to-remove') })).project.id }), expect: (o) => assert.ok(o.project.trashedAt && o.project.purgeAt) },
+    { name: 'cannot remove No project', input: () => ({ projectId: 'home' }), error: 'invalid_input' },
+  ],
+  'projects.restore': [
+    {
+      name: 'brings a project back',
+      input: async (c) => {
+        const p = (await c.run('projects.add', { path: c.folder('to-restore') })).project;
+        await c.run('projects.remove', { projectId: p.id });
+        return { projectId: p.id };
+      },
+      expect: (o) => assert.equal(o.project.trashedAt, undefined),
+    },
+  ],
+  'sessions.list': [
+    {
+      name: 'active lists unsettled sessions, newest activity first',
+      input: async (c) => {
+        await c.session('first');
+        await c.session('second');
+        return { view: 'active' };
+      },
+      expect: (o) => {
+        assert.ok(o.sessions.length >= 2);
+        for (let i = 1; i < o.sessions.length; i++) assert.ok(o.sessions[i - 1].lastActivityAt >= o.sessions[i].lastActivityAt);
+        assert.ok(o.sessions.every((s) => s.status !== 'settled'));
+      },
+    },
+    { name: 'filters sessions with no project', input: () => ({ view: 'all', noProject: true }), expect: (o) => assert.ok(o.sessions.every((s) => !s.projectId)) },
+  ],
+  'sessions.get': [
+    { name: 'gets a session', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => assert.equal(o.session.title, 'hello') },
+    { name: 'reports a missing session', input: () => ({ sessionId: 'nope' }), error: 'not_found' },
+  ],
+  'sessions.events': [
+    {
+      name: 'returns events after a cursor',
+      input: async (c) => ({ sessionId: await c.session(), afterSequence: 1 }),
+      expect: (o) => {
+        assert.equal(o.snapshot, false);
+        assert.ok(o.events.every((e) => e.sequence > 1));
+        assert.ok(o.events.some((e) => e.body.type === 'message'));
+      },
+    },
+  ],
+  'sessions.create': [
+    {
+      name: 'starts a session in No project with a title from the prompt',
+      input: () => ({ sessionId: newId('s-'), prompt: 'Plan the garden\nwith details' }),
+      expect: async (o, c) => {
+        assert.equal(o.session.title, 'Plan the garden');
+        assert.equal(o.session.projectId, undefined);
+        await waitForEvent(c.server.app, o.session.id, turnEnded);
+        assert.equal(c.server.app.homeProject().lastUsedAt !== undefined, true);
+      },
+    },
+    {
+      name: 'starts a session in a project with a chosen config',
+      input: async (c) => ({ sessionId: newId('s-'), projectId: (await c.run('projects.add', { path: c.folder('proj-session') })).project.id, prompt: 'Go', config: { model: 'fake-large', effort: 'high' } }),
+      expect: (o) => assert.deepEqual(o.session.config, { agent: 'fake', permissions: 'ask', model: 'fake-large', effort: 'high' }),
+    },
+    { name: 'refuses an unknown agent', input: () => ({ sessionId: newId('s-'), prompt: 'x', config: { agent: 'nope' } }), error: 'invalid_input' },
+  ],
+  'sessions.send': [
+    {
+      name: 'starts a turn',
+      input: async (c) => ({ sessionId: await c.session(), messageId: newId('c-'), text: 'again' }),
+      expect: async (o, c, input) => {
+        assert.equal(o.delivery, 'started');
+        await waitForEvent(c.server.app, input.sessionId, (b) => b.type === 'message' && b.text.includes('again'));
+      },
+    },
+  ],
+  'sessions.stop': [
+    { name: 'does nothing when idle', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => assert.equal(o.forced, false) },
+    {
+      name: 'force stops when asked',
+      input: async (c) => {
+        const sessionId = newId('s-');
+        await c.run('sessions.create', { sessionId, prompt: script([{ hang: true, ignoreInterrupt: true }]) });
+        return { sessionId, force: true };
+      },
+      expect: (o) => assert.equal(o.forced, true),
+    },
+  ],
+  'sessions.configure': [
+    {
+      name: 'applies from the next turn',
+      input: async (c) => ({ sessionId: await c.session(), config: { model: 'fake-small' } }),
+      expect: (o) => {
+        assert.equal(o.session.config.model, undefined);
+        assert.equal(o.session.nextConfig?.model, 'fake-small');
+      },
+    },
+  ],
+  'sessions.rename': [{ name: 'renames', input: async (c) => ({ sessionId: await c.session(), title: 'New title' }), expect: (o) => assert.equal(o.session.title, 'New title') }],
+  'sessions.settle': [{ name: 'settles and keeps history', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => { assert.equal(o.session.status, 'settled'); assert.ok(o.session.lastSequence > 0); } }],
+  'sessions.delete': [{ name: 'moves to the trash with a purge date 30 days on', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => assert.equal(o.session.purgeAt! - o.session.trashedAt!, 30 * 86400000) }],
+  'sessions.restore': [
+    {
+      name: 'brings a session back',
+      input: async (c) => {
+        const sessionId = await c.session();
+        await c.run('sessions.delete', { sessionId });
+        return { sessionId };
+      },
+      expect: (o) => assert.equal(o.session.trashedAt, undefined),
+    },
+  ],
+  'sessions.purge': [
+    {
+      name: 'deletes a trashed session for good',
+      input: async (c) => {
+        const sessionId = await c.session();
+        await c.run('sessions.delete', { sessionId });
+        return { sessionId };
+      },
+      expect: async (o, c) => assert.equal(c.server.app.store.getSession(o.sessionId), undefined),
+    },
+    { name: 'refuses a session that is not in the trash', input: async (c) => ({ sessionId: await c.session() }), error: 'invalid_input' },
+  ],
+  'sessions.fork': [
+    {
+      name: 'forks natively when the agent can',
+      input: async (c) => {
+        const sessionId = await c.session('fork me');
+        return { sessionId, atSequence: c.server.app.events.currentSequence(sessionId), newSessionId: newId('s-') };
+      },
+      expect: (o) => {
+        assert.equal(o.session.forkedFrom?.method, 'native');
+        assert.match(o.session.title, /\(fork\)$/);
+      },
+    },
+    {
+      name: 'replays when there is no agent message at the fork point yet',
+      input: async (c) => ({ sessionId: await c.session('fork early'), atSequence: 1, newSessionId: newId('s-') }),
+      expect: (o) => assert.equal(o.session.forkedFrom?.method, 'replay'),
+    },
+    {
+      name: 'says why it cannot fork during a turn',
+      input: async (c) => {
+        const sessionId = newId('s-');
+        await c.run('sessions.create', { sessionId, prompt: script([{ hang: true }]) });
+        return { sessionId, atSequence: 1, newSessionId: newId('s-') };
+      },
+      error: 'busy',
+    },
+  ],
+  'approvals.answer': [
+    {
+      name: 'answers an approval',
+      input: async (c) => {
+        const sessionId = newId('s-');
+        await c.run('sessions.create', { sessionId, prompt: script([{ approval: 'rm -rf build' }]) });
+        const e = await waitForEvent(c.server.app, sessionId, (b) => b.type === 'approvalRequested');
+        return { sessionId, requestId: (e.body as { requestId: string }).requestId, optionId: 'allow' };
+      },
+      expect: async (o, c, input) => {
+        assert.equal(o.resolved, true);
+        await waitForEvent(c.server.app, input.sessionId, (b) => b.type === 'message' && b.text.startsWith('Approved'));
+      },
+    },
+    { name: 'reports an unknown request', input: async (c) => ({ sessionId: await c.session(), requestId: 'nope', optionId: 'allow' }), error: 'not_found' },
+  ],
+  'terminal.open': [{ name: 'opens one terminal per session', input: async (c) => ({ sessionId: await c.session() }), expect: async (o, c, input) => assert.equal((await c.run('terminal.open', input)).terminal.terminalId, o.terminal.terminalId) }],
+  'terminal.close': [
+    { name: 'closes a terminal', input: async (c) => ({ terminalId: (await c.run('terminal.open', { sessionId: await c.session() })).terminal.terminalId }), expect: (o) => assert.equal(o.closed, true) },
+  ],
+  'terminal.list': [{ name: 'lists terminals', input: async (c) => { const sessionId = await c.session(); await c.run('terminal.open', { sessionId }); return { sessionId }; }, expect: (o) => assert.equal(o.terminals.length, 1) }],
+  'settings.list': [
+    { name: 'lists typed, self-describing settings', input: () => ({ scope: 'server' }), expect: (o) => assert.ok(o.settings.find((s) => s.key === 'defaults.permissions')?.changeableBy === 'user') },
+  ],
+  'settings.set': [
+    { name: 'changes a server setting', input: () => ({ key: 'push.enabled', scope: 'server', value: false }), expect: (o) => assert.equal(o.setting.value, false) },
+    { name: 'checks the value type', input: () => ({ key: 'push.enabled', scope: 'server', value: 'yes' }), error: 'invalid_input' },
+    { name: 'checks allowed values', input: () => ({ key: 'defaults.permissions', scope: 'server', value: 'everything' }), error: 'invalid_input' },
+  ],
+  'devices.report': [
+    {
+      name: 'stores the actual state next to the desired state',
+      input: () => ({ actual: { 'notifications.enabled': false } }),
+      expect: (o) => {
+        const s = o.settings.find((x) => x.key === 'notifications.enabled')!;
+        assert.equal(s.scope, `device:${PHONE_ID}`);
+        assert.equal(s.value, true);
+        assert.equal(s.actual, false);
+        assert.equal(s.systemScreen, 'appNotificationSettings');
+      },
+    },
+  ],
+  'push.register': [{ name: 'registers a token', input: () => ({ token: 'tok-1', platform: 'android' }), expect: (o, c) => { assert.equal(o.registered, true); assert.equal(c.server.app.store.pushTokens()[0].token, 'tok-1'); } }],
+  'undo.list': [{ name: 'lists undo history', input: async (c) => { await c.run('settings.set', { key: 'server.name', scope: 'server', value: 'box' }); return {}; }, expect: (o) => assert.ok(o.entries.length > 0) }],
+  'undo.run': [
+    {
+      name: 'undoes an earlier action',
+      input: async (c) => {
+        const r = await c.phone.command('settings.set', { key: 'server.name', scope: 'server', value: 'other' });
+        return { undoId: r.undo!.undoId };
+      },
+      expect: async (o, c) => {
+        assert.equal(o.entry.undone, true);
+        assert.equal(c.server.app.settings.get('server.name'), 'box');
+      },
+    },
+    { name: 'refuses to undo twice', input: async (c) => { const r = await c.phone.command('settings.set', { key: 'server.name', scope: 'server', value: 'x' }); await c.run('undo.run', { undoId: r.undo!.undoId }); return { undoId: r.undo!.undoId }; }, error: 'already_undone' },
+  ],
+  'commands.receipts': [
+    {
+      name: 'says which commands arrived',
+      input: async (c) => {
+        await c.phone.command('sessions.rename', { sessionId: await c.session(), title: 'x' }, 'cmd-known');
+        return { commandIds: ['cmd-known', 'cmd-unknown'] };
+      },
+      expect: (o) => {
+        assert.deepEqual(o.received.map((r) => r.commandId), ['cmd-known']);
+        assert.deepEqual(o.missing, ['cmd-unknown']);
+      },
+    },
+  ],
+  'audit.list': [{ name: 'lists agent-run operations', input: () => ({}), expect: (o) => assert.ok(Array.isArray(o.entries)) }],
+};
+
+test('every operation has a contract test', () => {
+  const missing = Object.keys(operations).filter((op) => !(contracts as Record<string, unknown[]>)[op]?.length);
+  assert.deepEqual(missing, []);
+});
+
+for (const op of Object.keys(operations) as OperationName[]) {
+  for (const c of (contracts[op] ?? []) as Case<OperationName>[]) {
+    test(`${op}: ${c.name}`, async () => {
+      const context = ctx();
+      const input = await c.input(context);
+      assert.deepEqual(validate(operations[op].inputType, input), [], 'the test input matches the schema');
+      const result = await phone.command(op, input);
+      if (c.error) {
+        assert.equal(result.ok, false, `expected ${c.error}, got ${JSON.stringify(result.output)}`);
+        assert.equal(result.error?.code, c.error, result.error?.message);
+        return;
+      }
+      assert.equal(result.ok, true, JSON.stringify(result.error));
+      assert.deepEqual(validate(operations[op].outputType, result.output), []);
+      if (operations[op].kind === 'reversible') assert.ok(result.undo, 'reversible operations return an undo entry');
+      await c.expect?.(result.output as never, context, input as never);
+    });
+  }
+}

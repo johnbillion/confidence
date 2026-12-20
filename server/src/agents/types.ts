@@ -1,0 +1,75 @@
+import type { AgentConfig, AgentInfo, ApprovalKind, ApprovalOption, EventBody, Question, TurnOutcome } from '../generated/protocol.ts';
+
+export interface ApprovalRequest {
+  kind: ApprovalKind;
+  title: string;
+  detail?: string;
+  options: ApprovalOption[];
+  questions?: Question[];
+}
+
+export interface ApprovalAnswer {
+  optionId: string;
+  answers?: Record<string, string>;
+}
+
+/** What the server gives an agent adapter to report back with. */
+export interface AgentHost {
+  /** Report a normalised event. `nativeRef` is the agent's own id for the message or turn, used to fork. */
+  emit(body: EventBody, nativeRef?: string): void;
+  /** Ask the user. Resolves with their answer; rejects if the turn is stopped. */
+  requestApproval(request: ApprovalRequest): Promise<ApprovalAnswer>;
+  /** The current turn ended. */
+  turnEnded(outcome: TurnOutcome, error?: string): void;
+  /** The agent process went away by itself. */
+  exited(detail: string): void;
+  log(message: string): void;
+}
+
+export interface McpLaunch {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
+export interface AgentStartOptions {
+  cwd: string;
+  config: AgentConfig;
+  /** The agent's own session id to resume, if any. */
+  resume?: string;
+  /** Extra environment: PATH with the confidence CLI, CONFIDENCE_TOKEN, CONFIDENCE_URL. */
+  env: Record<string, string>;
+  mcp: McpLaunch;
+  /** Instructions to add, for agents that do not read AGENTS.md themselves. */
+  instructions?: string;
+}
+
+export interface AgentAdapter {
+  readonly canSteer: boolean;
+  start(options: AgentStartOptions): Promise<void>;
+  /** Start a turn with this message. The adapter calls host.turnEnded when it ends. */
+  startTurn(text: string, messageId: string): Promise<void>;
+  /** Add a message to the running turn. Only called when canSteer is true. */
+  steer(text: string, messageId: string): Promise<void>;
+  interrupt(): Promise<void>;
+  /** Apply a config change in place. Returns false if the adapter must restart to apply it. */
+  applyConfig(config: AgentConfig): Promise<boolean>;
+  nativeSessionId(): string | undefined;
+  /**
+   * Start this adapter as a fork of another native session, up to and including `upTo`
+   * (a native ref recorded with an event). Returns false when the agent cannot fork natively.
+   */
+  forkFrom(options: AgentStartOptions, sourceId: string, upTo: string | undefined, atEnd: boolean): Promise<boolean>;
+  close(): Promise<void>;
+}
+
+export interface AgentFactory {
+  info(): Promise<AgentInfo>;
+  create(host: AgentHost): AgentAdapter;
+}
+
+export const allowDenyOptions = (allowAlways = true): ApprovalOption[] => [
+  { id: 'allow', label: 'Allow', kind: 'allow' },
+  ...(allowAlways ? [{ id: 'always', label: 'Always allow', kind: 'allowAlways' as const }] : []),
+  { id: 'deny', label: 'Deny', kind: 'deny' },
+];

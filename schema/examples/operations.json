@@ -1,0 +1,109 @@
+{
+  "ServerInfoInput": [{}],
+  "ServerInfoOutput": [{"serverId": "srv-1", "serverName": "ralph", "version": "0.1.0", "user": "me@example.com", "home": "/home/me"}],
+
+  "AgentsListInput": [{}],
+  "AgentsListOutput": [{"agents": [{"id": "codex", "name": "Codex", "available": true, "models": [{"id": "gpt-6", "name": "gpt-6"}], "efforts": ["low", "medium", "high"], "canSteer": true, "canFork": true}]}],
+
+  "FsListInput": [{}, {"path": "/home/me/code", "showHidden": true}],
+  "FsListOutput": [{"path": "/home/me", "parent": "/home", "home": "/home/me", "entries": [{"name": "code", "path": "/home/me/code", "isDir": true}]}],
+
+  "ProjectsListInput": [{}, {"includeTrashed": true}],
+  "ProjectsListOutput": [{"projects": [{"id": "home", "name": "No project", "path": "/home/me/.confidence/home", "kind": "home", "createdAt": 1}]}],
+
+  "ProjectsCreateInput": [{"parentPath": "/home/me/code", "name": "new-thing", "gitInit": true}],
+  "ProjectsCreateOutput": [{"project": {"id": "p-3", "name": "new-thing", "path": "/home/me/code/new-thing", "kind": "project", "createdAt": 1}}],
+
+  "ProjectsCloneInput": [{"url": "https://github.com/example/repo.git", "parentPath": "/home/me/code"}, {"url": "git@github.com:example/repo.git", "parentPath": "/home/me/code", "name": "other-name"}],
+  "ProjectsCloneOutput": [{"project": {"id": "p-4", "name": "repo", "path": "/home/me/code/repo", "kind": "project", "createdAt": 1}}],
+
+  "ProjectsAddInput": [{"path": "/home/me/code/existing"}, {"path": "/home/me/code/existing", "name": "Existing"}],
+  "ProjectsAddOutput": [{"project": {"id": "p-5", "name": "existing", "path": "/home/me/code/existing", "kind": "project", "createdAt": 1}}],
+
+  "ProjectsRenameInput": [{"projectId": "p-5", "name": "Renamed"}],
+  "ProjectsRenameOutput": [{"project": {"id": "p-5", "name": "Renamed", "path": "/home/me/code/existing", "kind": "project", "createdAt": 1}}],
+
+  "ProjectsRemoveInput": [{"projectId": "p-5"}],
+  "ProjectsRemoveOutput": [{"project": {"id": "p-5", "name": "Renamed", "path": "/home/me/code/existing", "kind": "project", "createdAt": 1, "trashedAt": 2, "purgeAt": 3}}],
+
+  "ProjectsRestoreInput": [{"projectId": "p-5"}],
+  "ProjectsRestoreOutput": [{"project": {"id": "p-5", "name": "Renamed", "path": "/home/me/code/existing", "kind": "project", "createdAt": 1}}],
+
+  "SessionsListInput": [{"view": "active"}, {"view": "all", "projectId": "p-1"}, {"view": "all", "noProject": true}],
+  "SessionsListOutput": [{"sessions": [{"id": "s-1", "projectId": "p-1", "title": "Hello", "status": "waiting", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}]}],
+
+  "SessionsGetInput": [{"sessionId": "s-1"}],
+  "SessionsGetOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}}],
+
+  "SessionsEventsInput": [{"sessionId": "s-1", "afterSequence": 0}, {"sessionId": "s-1", "afterSequence": 10, "limit": 100}],
+  "SessionsEventsOutput": [{"events": [{"sessionId": "s-1", "sequence": 11, "at": 5, "body": {"type": "turnEnded", "turnId": "turn-1", "outcome": "completed"}}], "snapshot": false}],
+
+  "SessionsCreateInput": [
+    {"sessionId": "s-9", "prompt": "Tidy my notes"},
+    {"sessionId": "s-10", "projectId": "p-1", "prompt": "Fix the build", "messageId": "c-7", "config": {"agent": "codex", "effort": "high"}}
+  ],
+  "SessionsCreateOutput": [{"session": {"id": "s-9", "title": "Tidy my notes", "status": "running", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 1, "lastSequence": 2}}],
+
+  "SessionsSendInput": [{"sessionId": "s-1", "messageId": "c-8", "text": "Also update the docs"}],
+  "SessionsSendOutput": [{"delivery": "queued"}],
+
+  "SessionsStopInput": [{"sessionId": "s-1"}, {"sessionId": "s-1", "force": true}],
+  "SessionsStopOutput": [{"forced": false}],
+
+  "SessionsConfigureInput": [{"sessionId": "s-1", "config": {"agent": "codex"}}],
+  "SessionsConfigureOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "nextConfig": {"agent": "codex", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}}],
+
+  "SessionsRenameInput": [{"sessionId": "s-1", "title": "Better title"}],
+  "SessionsRenameOutput": [{"session": {"id": "s-1", "title": "Better title", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}}],
+
+  "SessionsSettleInput": [{"sessionId": "s-1"}],
+  "SessionsSettleOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4}}],
+
+  "SessionsDeleteInput": [{"sessionId": "s-1"}],
+  "SessionsDeleteOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4, "trashedAt": 5, "purgeAt": 6}}],
+
+  "SessionsRestoreInput": [{"sessionId": "s-1"}],
+  "SessionsRestoreOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4}}],
+
+  "SessionsPurgeInput": [{"sessionId": "s-1"}],
+  "SessionsPurgeOutput": [{"sessionId": "s-1"}],
+
+  "SessionsForkInput": [{"sessionId": "s-1", "atSequence": 12, "newSessionId": "s-11"}],
+  "SessionsForkOutput": [{"session": {"id": "s-11", "projectId": "p-1", "title": "Hello (fork)", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 7, "lastActivityAt": 7, "lastSequence": 1, "forkedFrom": {"sessionId": "s-1", "sequence": 12, "method": "native"}}}],
+
+  "ApprovalsAnswerInput": [{"sessionId": "s-1", "requestId": "a-1", "optionId": "allow"}, {"sessionId": "s-1", "requestId": "a-2", "optionId": "answer", "answers": {"q1": "SQLite"}}],
+  "ApprovalsAnswerOutput": [{"resolved": true}],
+
+  "TerminalOpenInput": [{"sessionId": "s-1"}, {"sessionId": "s-1", "cols": 100, "rows": 30}],
+  "TerminalOpenOutput": [{"terminal": {"terminalId": "t-1", "sessionId": "s-1", "running": true}}],
+
+  "TerminalCloseInput": [{"terminalId": "t-1"}],
+  "TerminalCloseOutput": [{"closed": true}],
+
+  "TerminalListInput": [{}, {"sessionId": "s-1"}],
+  "TerminalListOutput": [{"terminals": [{"terminalId": "t-1", "sessionId": "s-1", "running": true}]}],
+
+  "SettingsListInput": [{}, {"scope": "server"}],
+  "SettingsListOutput": [{"settings": [{"key": "defaults.permissions", "scope": "server", "type": "enum", "allowed": ["ask", "acceptEdits", "full"], "description": "Permissions for new sessions", "changeableBy": "user", "value": "ask"}]}],
+
+  "SettingsSetInput": [{"key": "defaults.agent", "scope": "server", "value": "codex"}, {"key": "notifications.enabled", "scope": "device:n1", "value": true}],
+  "SettingsSetOutput": [{"setting": {"key": "defaults.agent", "scope": "server", "type": "enum", "allowed": ["claude", "codex"], "description": "Agent for new sessions", "changeableBy": "userOrAgent", "value": "codex"}}],
+
+  "DevicesReportInput": [{"actual": {"notifications.enabled": false, "notifications.importance": "high", "battery.unrestricted": true}}],
+  "DevicesReportOutput": [{"settings": [{"key": "notifications.enabled", "scope": "device:n1", "type": "boolean", "description": "Show notifications on this device", "changeableBy": "user", "value": true, "actual": false, "systemScreen": "appNotificationSettings"}]}],
+
+  "PushRegisterInput": [{"token": "fake-token-1", "platform": "android"}],
+  "PushRegisterOutput": [{"registered": true}],
+
+  "UndoListInput": [{}, {"limit": 20}],
+  "UndoListOutput": [{"entries": [{"undoId": "u-1", "op": "projects.remove", "description": "Removed project \"old\"", "createdAt": 1, "undone": true, "actor": "agent"}]}],
+
+  "UndoRunInput": [{"undoId": "u-1"}],
+  "UndoRunOutput": [{"entry": {"undoId": "u-1", "op": "projects.remove", "description": "Removed project \"old\"", "createdAt": 1, "undone": true, "actor": "user"}}],
+
+  "CommandsReceiptsInput": [{"commandIds": ["c-1", "c-2"]}],
+  "CommandsReceiptsOutput": [{"received": [{"commandId": "c-1", "op": "sessions.send", "ok": true}], "missing": ["c-2"]}],
+
+  "AuditListInput": [{}, {"sessionId": "s-1", "limit": 50}],
+  "AuditListOutput": [{"entries": [{"id": 3, "at": 1, "sessionId": "s-1", "op": "projects.rename", "input": {"projectId": "p-1", "name": "x"}, "outcome": "ran"}]}]
+}

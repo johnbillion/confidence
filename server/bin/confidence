@@ -1,0 +1,3 @@
+#!/bin/sh
+# Wrapper so agents and terminals can run `confidence` from PATH.
+exec node "$(dirname "$(readlink -f "$0")")/confidence.js" "$@"

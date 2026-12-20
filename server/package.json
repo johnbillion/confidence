@@ -1,0 +1,31 @@
+{
+  "name": "@confidence/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "confidence": "./bin/confidence.js"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "codegen": "node scripts/codegen.ts",
+    "codegen:check": "node scripts/codegen.ts --check",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test --test-concurrency=4 'test/**/*.test.ts'"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.353",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "node-pty": "^1.1.0",
+    "ws": "^8.23.4",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.1.2"
+  }
+}

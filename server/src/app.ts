@@ -1,0 +1,258 @@
+// Wires the server together: storage, settings, agents, the session runtime and operations.
+import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import process from 'node:process';
+import { type Config, paths, cliPath, serverRoot } from './config.ts';
+import { openDb, type Db } from './db/db.ts';
+import { EventLog, type EventLogOptions } from './db/eventlog.ts';
+import { Store, publicSession, type SessionRecord } from './db/store.ts';
+import type { AgentConfig, AgentInfo, Project, Session } from './generated/protocol.ts';
+import { Settings, settingDefinitions } from './settings.ts';
+import { Terminals } from './terminals.ts';
+import { Runtime } from './runtime.ts';
+import { Dispatcher } from './ops/dispatch.ts';
+import type { AgentFactory, AgentStartOptions } from './agents/types.ts';
+import { claudeFactory } from './agents/claude.ts';
+import { codexFactory } from './agents/codex.ts';
+import { acpFactory } from './agents/acp.ts';
+import { fakeFactory } from './agents/fake.ts';
+import type { PushSender } from './push.ts';
+import { FakeFcmSender } from './push.ts';
+import type { Tailscale } from './auth/tailscale.ts';
+import { ensureHome, commitAll } from './home.ts';
+import { type Clock, newId, OpError, systemClock } from './util.ts';
+
+export interface AppOptions {
+  config: Config;
+  tailscale: Tailscale;
+  push?: PushSender;
+  clock?: Clock;
+  eventLog?: Partial<EventLogOptions>;
+  /** Replace the agent list (tests). */
+  agents?: Map<string, AgentFactory>;
+  dbPath?: string;
+}
+
+const HOME_PROJECT_ID = 'home';
+
+export class App {
+  readonly config: Config;
+  readonly db: Db;
+  readonly store: Store;
+  readonly events: EventLog;
+  readonly settings: Settings;
+  readonly terminals: Terminals;
+  readonly runtime: Runtime;
+  readonly dispatcher: Dispatcher;
+  readonly push: PushSender;
+  readonly tailscale: Tailscale;
+  readonly clock: Clock;
+  readonly agents: Map<string, AgentFactory>;
+  readonly localToken: string;
+  /** Token -> session id, for the CLI and MCP server running inside agent sessions. */
+  readonly agentTokens = new Map<string, string>();
+  private readonly sessionTokens = new Map<string, string>();
+  serverId = '';
+  ownerLogin = '';
+  port = 0;
+  private readonly changeListeners = new Set<(topic: string, id?: string) => void>();
+  /** Set by the WebSocket hub: how many client devices are connected. */
+  connectedDevices: () => number = () => 0;
+  private purgeTimer: NodeJS.Timeout | null = null;
+
+  constructor(o: AppOptions) {
+    this.config = o.config;
+    this.clock = o.clock ?? systemClock;
+    this.tailscale = o.tailscale;
+    this.push = o.push ?? new FakeFcmSender();
+    this.db = openDb(o.dbPath ?? paths(o.config).db);
+    this.store = new Store(this.db, o.config.trashDays);
+    this.events = new EventLog(this.db, this.clock, o.eventLog);
+    this.agents = o.agents ?? this.defaultAgents();
+    this.settings = new Settings(this.store, settingDefinitions(() => [...this.agents.keys()]));
+    this.terminals = new Terminals();
+    this.localToken = this.loadLocalToken();
+    this.runtime = new Runtime({
+      store: this.store,
+      events: this.events,
+      clock: this.clock,
+      factory: (id) => this.agents.get(id),
+      launch: (s, c) => this.launch(s, c),
+      sessionChanged: (id) => this.changed('sessions', id),
+      closeTerminals: (id) => {
+        if (this.terminals.closeForSession(id)) this.changed('terminals');
+      },
+      onApproval: (s, title) => void this.notify(s, title, 'approval'),
+      onTurnEnded: (s, outcome) => this.afterTurn(s, outcome),
+    });
+    this.dispatcher = new Dispatcher(this);
+  }
+
+  private defaultAgents(): Map<string, AgentFactory> {
+    const m = new Map<string, AgentFactory>([
+      ['claude', claudeFactory],
+      ['codex', codexFactory],
+    ]);
+    const acp = [...this.config.acpAgents];
+    const file = paths(this.config).acpAgents;
+    if (existsSync(file)) acp.push(...(JSON.parse(readFileSync(file, 'utf8')) as typeof acp));
+    for (const a of acp) m.set(`acp:${a.id}`, acpFactory(a));
+    if (this.config.testMode) {
+      m.set('fake', fakeFactory({ id: 'fake', name: 'Fake agent', canSteer: false, canFork: true }));
+      m.set('fake-steer', fakeFactory({ id: 'fake-steer', name: 'Fake agent that steers', canSteer: true, canFork: false }));
+    }
+    return m;
+  }
+
+  private loadLocalToken(): string {
+    const file = paths(this.config).localToken;
+    if (existsSync(file)) return readFileSync(file, 'utf8').trim();
+    mkdirSync(dirname(file), { recursive: true });
+    const token = randomBytes(24).toString('hex');
+    writeFileSync(file, token + '\n', { mode: 0o600 });
+    chmodSync(file, 0o600);
+    return token;
+  }
+
+  async init(): Promise<void> {
+    this.ownerLogin = await this.tailscale.ownerLogin();
+    const id = this.store.getSetting('server', 'server.id');
+    this.serverId = typeof id === 'string' ? id : newId('srv-');
+    if (!id) this.store.putSetting('server', 'server.id', this.serverId);
+    await ensureHome(this.homeProjectPath);
+    if (!this.store.getProject(HOME_PROJECT_ID)) {
+      this.store.insertProject({ id: HOME_PROJECT_ID, name: 'No project', path: this.homeProjectPath, kind: 'home', createdAt: this.clock.now() });
+    }
+    // Sessions that were running when the server stopped are idle now.
+    for (const s of this.store.listSessions({ view: 'active' })) {
+      if (s.status === 'running' || s.status === 'waiting') this.store.updateSession(s.id, { status: 'idle' });
+    }
+    this.purgeTrash();
+    this.purgeTimer = setInterval(() => this.purgeTrash(), 60 * 60 * 1000);
+    this.purgeTimer.unref();
+  }
+
+  get homeProjectPath(): string {
+    return paths(this.config).homeProject;
+  }
+
+  homeProject(): Project {
+    return this.store.getProject(HOME_PROJECT_ID)!;
+  }
+
+  onChange(listener: (topic: string, id?: string) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  changed(topic: string, id?: string): void {
+    for (const l of this.changeListeners) l(topic, id);
+  }
+
+  sessionView(s: SessionRecord): Session {
+    return { ...publicSession(s), lastSequence: this.events.currentSequence(s.id) };
+  }
+
+  cwdFor(s: SessionRecord): string {
+    if (!s.projectId) return this.homeProjectPath;
+    return this.store.getProject(s.projectId)?.path ?? this.homeProjectPath;
+  }
+
+  async agentInfos(): Promise<AgentInfo[]> {
+    return Promise.all([...this.agents.values()].map((f) => f.info()));
+  }
+
+  async requireAgent(id: string): Promise<void> {
+    const f = this.agents.get(id);
+    if (!f) throw new OpError('invalid_input', `Unknown agent ${id}`);
+    if (!(await f.info()).available) throw new OpError('unavailable', `${id} is not available on this server`);
+  }
+
+  defaultConfig(agent?: string): AgentConfig {
+    const a = agent ?? this.settings.get<string>('defaults.agent');
+    const c: AgentConfig = { agent: this.agents.has(a) ? a : [...this.agents.keys()][0], permissions: this.settings.get('defaults.permissions') };
+    if (!agent || agent === this.settings.get<string>('defaults.agent')) {
+      const model = this.settings.get<string>('defaults.model');
+      const effort = this.settings.get<string>('defaults.effort');
+      if (model) c.model = model;
+      if (effort) c.effort = effort;
+    }
+    return c;
+  }
+
+  /** Codex and ACP sessions that run without approvals do not get the settings tools. */
+  settingsToolsAllowed(s: SessionRecord): boolean {
+    return s.config.agent === 'claude' || s.config.permissions !== 'full';
+  }
+
+  private tokenFor(sessionId: string): string {
+    let t = this.sessionTokens.get(sessionId);
+    if (!t) {
+      t = randomBytes(24).toString('hex');
+      this.sessionTokens.set(sessionId, t);
+      this.agentTokens.set(t, sessionId);
+    }
+    return t;
+  }
+
+  private launch(s: SessionRecord, config: AgentConfig): AgentStartOptions {
+    const env: Record<string, string> = {
+      PATH: `${join(serverRoot, 'bin')}:${process.env.PATH ?? ''}`,
+      CONFIDENCE_URL: `ws://127.0.0.1:${this.port}/ws`,
+      CONFIDENCE_TOKEN: this.tokenFor(s.id),
+      CONFIDENCE_SESSION_ID: s.id,
+      CONFIDENCE_SETTINGS_TOOLS: this.settingsToolsAllowed({ ...s, config }) ? '1' : '0',
+    };
+    const cwd = this.cwdFor(s);
+    const isHome = cwd === this.homeProjectPath;
+    let instructions: string | undefined;
+    // Claude reads CLAUDE.md, not AGENTS.md, and the home folder has only AGENTS.md.
+    if (isHome && config.agent === 'claude' && existsSync(join(cwd, 'AGENTS.md'))) instructions = readFileSync(join(cwd, 'AGENTS.md'), 'utf8');
+    return { cwd, config, env, mcp: { command: process.execPath, args: [cliPath, 'mcp'], env }, ...(instructions ? { instructions } : {}) };
+  }
+
+  terminalEnv(): Record<string, string> {
+    return {
+      PATH: `${join(serverRoot, 'bin')}:${process.env.PATH ?? ''}`,
+      CONFIDENCE_URL: `ws://127.0.0.1:${this.port}/ws`,
+      CONFIDENCE_TOKEN: this.localToken,
+    };
+  }
+
+  private async afterTurn(s: SessionRecord, outcome: string) {
+    if (!s.projectId) await commitAll(this.homeProjectPath, `After a turn in "${s.title}"`).catch(() => false);
+    await this.notify(s, outcome === 'completed' ? 'Finished' : `Turn ${outcome}`, 'turnEnded');
+  }
+
+  private async notify(s: Session, body: string, kind: 'approval' | 'turnEnded') {
+    if (!this.settings.get<boolean>('push.enabled') || this.connectedDevices() > 0) return;
+    for (const t of this.store.pushTokens()) {
+      await this.push.send(t.token, { title: s.title, body, sessionId: s.id, kind }).catch(() => {});
+    }
+  }
+
+  async purgeSession(sessionId: string): Promise<void> {
+    await this.runtime.forget(sessionId);
+    this.events.deleteSession(sessionId);
+    this.store.deleteSession(sessionId);
+    this.changed('sessions', sessionId);
+  }
+
+  purgeTrash(): void {
+    const now = this.clock.now();
+    for (const id of this.store.expiredTrash(now)) void this.purgeSession(id);
+    for (const id of this.store.expiredProjects(now)) {
+      this.store.deleteProject(id);
+      this.changed('projects', id);
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.purgeTimer) clearInterval(this.purgeTimer);
+    await this.runtime.shutdown();
+    this.terminals.closeAll();
+    this.events.close();
+    this.db.close();
+  }
+}

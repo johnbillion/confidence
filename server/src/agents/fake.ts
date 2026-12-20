@@ -1,0 +1,188 @@
+// A scripted agent for tests and for trying the clients without spending tokens.
+//
+// Send a prompt that starts with `script:` followed by a JSON list of steps to control exactly what
+// it emits. Any other prompt gets a short streamed echo.
+import type { AgentConfig, AgentInfo, FileChange, PlanEntry } from '../generated/protocol.ts';
+import { newId, sleep } from '../util.ts';
+import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+
+export type FakeStep =
+  | { text: string; chunks?: number }
+  | { reasoning: string }
+  | { tool: string; input?: unknown; output?: string; isError?: boolean }
+  | { fileChange: FileChange[] }
+  | { plan: PlanEntry[] }
+  | { approval: string }
+  | { question: string; choices?: string[] }
+  | { sleep: number }
+  | { fail: string }
+  /** Wait until interrupted. With `ignoreInterrupt` it never ends by itself, to test force stop. */
+  | { hang: true; ignoreInterrupt?: boolean };
+
+/** Everything the fake agents were asked, for tests. */
+export const fakeAgentLog: { sessionNativeId: string; prompt: string; config: AgentConfig; steered?: boolean }[] = [];
+
+export interface FakeOptions {
+  id: string;
+  name: string;
+  canSteer: boolean;
+  canFork: boolean;
+  /** Milliseconds between streamed chunks. */
+  chunkDelayMs?: number;
+}
+
+export function parseScript(prompt: string): FakeStep[] {
+  const m = /^script:\s*([\s\S]*)$/.exec(prompt.trim());
+  if (m) return JSON.parse(m[1]) as FakeStep[];
+  return [{ text: `You said: ${prompt.length > 200 ? prompt.slice(-200) : prompt}`, chunks: 3 }];
+}
+
+export class FakeAgent implements AgentAdapter {
+  readonly canSteer: boolean;
+  private readonly host: AgentHost;
+  private readonly options: FakeOptions;
+  private id: string | undefined;
+  private config!: AgentConfig;
+  private abort: AbortController | null = null;
+  private ignoreInterrupt = false;
+  private readonly steered: string[] = [];
+
+  constructor(host: AgentHost, options: FakeOptions) {
+    this.host = host;
+    this.options = options;
+    this.canSteer = options.canSteer;
+  }
+
+  async start(o: AgentStartOptions): Promise<void> {
+    this.config = o.config;
+    this.id = o.resume ?? newId('fake-');
+    this.host.emit({ type: 'agentState', state: 'ready' });
+  }
+
+  async startTurn(text: string): Promise<void> {
+    fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config });
+    const abort = new AbortController();
+    this.abort = abort;
+    this.ignoreInterrupt = false;
+    void this.run(parseScript(text), abort.signal);
+  }
+
+  async steer(text: string): Promise<void> {
+    fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config, steered: true });
+    this.steered.push(text);
+  }
+
+  private async run(steps: FakeStep[], signal: AbortSignal) {
+    const delay = this.options.chunkDelayMs ?? 5;
+    let n = 0;
+    const ref = () => `msg-${++n}`;
+    try {
+      for (const step of steps) {
+        if (signal.aborted) break;
+        if ('text' in step) {
+          const itemId = newId('m-');
+          const chunks = Math.max(1, step.chunks ?? 1);
+          const size = Math.ceil(step.text.length / chunks);
+          for (let i = 0; i < step.text.length; i += size) {
+            this.host.emit({ type: 'textDelta', itemId, delta: step.text.slice(i, i + size) });
+            await sleep(delay);
+          }
+          this.host.emit({ type: 'message', itemId, text: step.text }, ref());
+        } else if ('reasoning' in step) {
+          this.host.emit({ type: 'reasoning', itemId: newId('r-'), text: step.reasoning });
+        } else if ('tool' in step) {
+          const itemId = newId('tool-');
+          this.host.emit({ type: 'toolCall', itemId, name: step.tool, ...(step.input !== undefined ? { input: step.input } : {}) });
+          await sleep(delay);
+          this.host.emit({ type: 'toolResult', itemId, ...(step.output !== undefined ? { output: step.output } : {}), ...(step.isError ? { isError: true } : {}) });
+        } else if ('fileChange' in step) {
+          this.host.emit({ type: 'fileChange', itemId: newId('fc-'), changes: step.fileChange });
+        } else if ('plan' in step) {
+          this.host.emit({ type: 'plan', entries: step.plan });
+        } else if ('approval' in step) {
+          const answer = await this.host.requestApproval({ kind: 'command', title: step.approval, detail: step.approval, options: allowDenyOptions() });
+          const itemId = newId('m-');
+          const text = answer.optionId === 'deny' ? 'Denied, so I did not run it.' : `Approved: ${step.approval}`;
+          this.host.emit({ type: 'message', itemId, text }, ref());
+        } else if ('question' in step) {
+          const answer = await this.host.requestApproval({
+            kind: 'question',
+            title: step.question,
+            options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
+            questions: [{ id: 'q1', prompt: step.question, ...(step.choices ? { choices: step.choices } : {}) }],
+          });
+          this.host.emit({ type: 'message', itemId: newId('m-'), text: `Answer: ${answer.answers?.q1 ?? '(skipped)'}` }, ref());
+        } else if ('sleep' in step) {
+          await abortableSleep(step.sleep, signal);
+        } else if ('fail' in step) {
+          this.host.turnEnded('failed', step.fail);
+          return;
+        } else if ('hang' in step) {
+          this.ignoreInterrupt = !!step.ignoreInterrupt;
+          await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+          if (this.ignoreInterrupt) return;
+        }
+      }
+      while (this.steered.length) {
+        const text = this.steered.shift()!;
+        this.host.emit({ type: 'message', itemId: newId('m-'), text: `Steered: ${text}` }, ref());
+      }
+      this.host.turnEnded(signal.aborted ? 'interrupted' : 'completed');
+    } catch (e) {
+      if (signal.aborted) this.host.turnEnded('interrupted');
+      else this.host.turnEnded('failed', (e as Error).message);
+    }
+  }
+
+  async interrupt(): Promise<void> {
+    if (this.ignoreInterrupt) return;
+    this.abort?.abort();
+  }
+
+  async applyConfig(config: AgentConfig): Promise<boolean> {
+    this.config = config;
+    return true;
+  }
+
+  nativeSessionId(): string | undefined {
+    return this.id;
+  }
+
+  async forkFrom(o: AgentStartOptions, sourceId: string): Promise<boolean> {
+    if (!this.options.canFork) return false;
+    this.config = o.config;
+    this.id = `${sourceId}-fork-${newId().slice(0, 8)}`;
+    this.host.emit({ type: 'agentState', state: 'ready' });
+    return true;
+  }
+
+  async close(): Promise<void> {
+    this.ignoreInterrupt = false;
+    this.abort?.abort();
+  }
+}
+
+function abortableSleep(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => {
+      clearTimeout(t);
+      resolve();
+    }, { once: true });
+  });
+}
+
+export function fakeFactory(options: FakeOptions): AgentFactory {
+  return {
+    info: async (): Promise<AgentInfo> => ({
+      id: options.id,
+      name: options.name,
+      available: true,
+      models: [{ id: 'fake-small', name: 'Fake small' }, { id: 'fake-large', name: 'Fake large' }],
+      efforts: ['low', 'high'],
+      canSteer: options.canSteer,
+      canFork: options.canFork,
+    }),
+    create: (host) => new FakeAgent(host, options),
+  };
+}

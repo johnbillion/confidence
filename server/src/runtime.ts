@@ -1,0 +1,385 @@
+// Runs agents for sessions: turns, steering and queueing, stop and force stop, approvals,
+// config changes, agent switches by replay, settling and forking.
+import type { AgentConfig, EventBody, Session, TurnOutcome } from './generated/protocol.ts';
+import type { EventLog } from './db/eventlog.ts';
+import type { SessionRecord, Store } from './db/store.ts';
+import { transcript, replayPrompt } from './protocol/compact.ts';
+import type { AgentAdapter, AgentFactory, AgentHost, AgentStartOptions, ApprovalAnswer, ApprovalRequest } from './agents/types.ts';
+import { type Clock, newId, OpError, systemClock } from './util.ts';
+
+export const FORCE_STOP_MS = 2000;
+
+export interface RuntimeDeps {
+  store: Store;
+  events: EventLog;
+  clock?: Clock;
+  factory(agentId: string): AgentFactory | undefined;
+  /** How to start an agent for this session: folder, environment and MCP server. */
+  launch(session: SessionRecord, config: AgentConfig): AgentStartOptions;
+  sessionChanged(sessionId: string): void;
+  closeTerminals(sessionId: string): void;
+  onApproval(session: Session, title: string): void;
+  onTurnEnded(session: SessionRecord, outcome: TurnOutcome): Promise<void> | void;
+}
+
+interface PendingApproval {
+  request: ApprovalRequest;
+  resolve: (a: ApprovalAnswer) => void;
+  reject: (e: Error) => void;
+}
+
+class Run {
+  adapter: AgentAdapter | null = null;
+  adapterAgent: string | null = null;
+  turnActive = false;
+  turnId = '';
+  stopTimer: unknown = null;
+  queue: { text: string; messageId: string }[] = [];
+  approvals = new Map<string, PendingApproval>();
+  /** Serialises turn starts so two sends cannot both start a turn. */
+  chain: Promise<void> = Promise.resolve();
+}
+
+export class Runtime {
+  private readonly deps: RuntimeDeps;
+  private readonly clock: Clock;
+  private readonly runs = new Map<string, Run>();
+
+  constructor(deps: RuntimeDeps) {
+    this.deps = deps;
+    this.clock = deps.clock ?? systemClock;
+  }
+
+  private run(sessionId: string): Run {
+    let r = this.runs.get(sessionId);
+    if (!r) {
+      r = new Run();
+      this.runs.set(sessionId, r);
+    }
+    return r;
+  }
+
+  private session(sessionId: string): SessionRecord {
+    const s = this.deps.store.getSession(sessionId);
+    if (!s) throw new OpError('not_found', `No session with id ${sessionId}`);
+    return s;
+  }
+
+  isTurnActive(sessionId: string): boolean {
+    return this.runs.get(sessionId)?.turnActive ?? false;
+  }
+
+  hasAgent(sessionId: string): boolean {
+    return !!this.runs.get(sessionId)?.adapter;
+  }
+
+  pendingApprovals(sessionId: string): number {
+    return this.runs.get(sessionId)?.approvals.size ?? 0;
+  }
+
+  emit(sessionId: string, body: EventBody, nativeRef?: string): void {
+    this.deps.events.append(sessionId, body, nativeRef);
+  }
+
+  private setStatus(sessionId: string, status: Session['status']) {
+    this.deps.store.updateSession(sessionId, { status, lastActivityAt: this.clock.now() });
+    this.deps.sessionChanged(sessionId);
+  }
+
+  private host(sessionId: string, run: Run): AgentHost {
+    const isCurrent = (adapter: AgentAdapter | null) => run.adapter === adapter;
+    let self: AgentAdapter | null = null;
+    const host: AgentHost = {
+      emit: (body, ref) => {
+        if (self && !isCurrent(self)) return;
+        if (!run.turnActive && body.type !== 'agentState' && body.type !== 'notice') {
+          // The agent started work by itself (for example a steered message became its own turn).
+          run.turnActive = true;
+          run.turnId = newId('turn-');
+          this.emit(sessionId, { type: 'turnStarted', turnId: run.turnId });
+          this.setStatus(sessionId, 'running');
+        }
+        const native = self?.nativeSessionId();
+        this.emit(sessionId, body, ref && native ? `${native}|${ref}` : undefined);
+      },
+      requestApproval: (request) => this.requestApproval(sessionId, request),
+      turnEnded: (outcome, error) => {
+        if (self && !isCurrent(self)) return;
+        void this.turnEnded(sessionId, outcome, error);
+      },
+      exited: (detail) => {
+        if (self && !isCurrent(self)) return;
+        run.adapter = null;
+        run.adapterAgent = null;
+        if (run.turnActive) void this.turnEnded(sessionId, 'failed', detail);
+        this.emit(sessionId, { type: 'agentState', state: 'stopped', detail });
+      },
+      log: () => {},
+    };
+    return Object.assign(host, {
+      bind: (a: AgentAdapter) => {
+        self = a;
+      },
+    });
+  }
+
+  private createAdapter(sessionId: string, run: Run, agentId: string): AgentAdapter {
+    const factory = this.deps.factory(agentId);
+    if (!factory) throw new OpError('invalid_input', `Unknown agent ${agentId}`);
+    const host = this.host(sessionId, run) as AgentHost & { bind(a: AgentAdapter): void };
+    const adapter = factory.create(host);
+    host.bind(adapter);
+    return adapter;
+  }
+
+  async requestApproval(sessionId: string, request: ApprovalRequest): Promise<ApprovalAnswer> {
+    const run = this.run(sessionId);
+    const requestId = newId('a-');
+    const promise = new Promise<ApprovalAnswer>((resolve, reject) => run.approvals.set(requestId, { request, resolve, reject }));
+    this.emit(sessionId, {
+      type: 'approvalRequested',
+      requestId,
+      kind: request.kind,
+      title: request.title,
+      ...(request.detail ? { detail: request.detail } : {}),
+      options: request.options,
+      ...(request.questions ? { questions: request.questions } : {}),
+    });
+    this.setStatus(sessionId, 'waiting');
+    this.deps.onApproval(this.session(sessionId), request.title);
+    return promise;
+  }
+
+  answer(sessionId: string, requestId: string, optionId: string, answers?: Record<string, string>): boolean {
+    const run = this.runs.get(sessionId);
+    const pending = run?.approvals.get(requestId);
+    if (!run || !pending) throw new OpError('not_found', 'That request was already answered or has expired');
+    if (!pending.request.options.some((o) => o.id === optionId)) throw new OpError('invalid_input', `No option ${optionId}`);
+    run.approvals.delete(requestId);
+    this.emit(sessionId, { type: 'approvalResolved', requestId, optionId, ...(answers ? { answers } : {}), by: 'user' });
+    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : 'idle');
+    pending.resolve({ optionId, ...(answers ? { answers } : {}) });
+    return true;
+  }
+
+  private cancelApprovals(sessionId: string, run: Run) {
+    for (const [requestId, p] of run.approvals) {
+      const deny = p.request.options.find((o) => o.kind === 'deny')?.id ?? 'deny';
+      this.emit(sessionId, { type: 'approvalResolved', requestId, optionId: deny, by: 'system' });
+      p.reject(new Error('Stopped'));
+    }
+    run.approvals.clear();
+  }
+
+  /** Sends a message: starts a turn, steers the running one, or queues it. */
+  async send(sessionId: string, text: string, messageId: string): Promise<'started' | 'steered' | 'queued'> {
+    const session = this.session(sessionId);
+    if (session.trashedAt) throw new OpError('invalid_input', 'This session is in the trash. Restore it first.');
+    const run = this.run(sessionId);
+    if (run.turnActive) {
+      if (run.adapter?.canSteer && !session.nextConfig) {
+        this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered' });
+        await run.adapter.steer(text, messageId);
+        return 'steered';
+      }
+      this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'queued' });
+      run.queue.push({ text, messageId });
+      return 'queued';
+    }
+    this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'started' });
+    run.turnActive = true; // claimed now; the turn starts below
+    run.chain = run.chain.then(() => this.startTurn(sessionId, run, text, messageId)).catch(() => {});
+    await run.chain;
+    return 'started';
+  }
+
+  private async startTurn(sessionId: string, run: Run, text: string, messageId: string): Promise<void> {
+    let session = this.session(sessionId);
+    if (session.status === 'settled') this.emit(sessionId, { type: 'notice', level: 'info', text: 'Session reopened' });
+    try {
+      session = await this.applyNextConfig(session, run);
+      if (!run.adapter) {
+        const adapter = this.createAdapter(sessionId, run, session.config.agent);
+        run.adapter = adapter;
+        run.adapterAgent = session.config.agent;
+        this.emit(sessionId, { type: 'agentState', state: 'starting' });
+        const resume = session.native?.agent === session.config.agent ? session.native.id : undefined;
+        await adapter.start({ ...this.deps.launch(session, session.config), ...(resume ? { resume } : {}) });
+        this.saveNative(sessionId, run);
+      }
+      let prompt = text;
+      if (session.needsReplay) {
+        const history = this.deps.events.read(sessionId, 0).filter((e) => !(e.body.type === 'userMessage' && e.body.messageId === messageId));
+        prompt = replayPrompt(transcript(history), text);
+        this.deps.store.updateSession(sessionId, { needsReplay: false });
+      }
+      run.turnId = newId('turn-');
+      this.emit(sessionId, { type: 'turnStarted', turnId: run.turnId });
+      this.setStatus(sessionId, 'running');
+      await run.adapter!.startTurn(prompt, messageId);
+    } catch (e) {
+      const message = (e as Error).message;
+      await run.adapter?.close().catch(() => {});
+      run.adapter = null;
+      run.adapterAgent = null;
+      this.emit(sessionId, { type: 'notice', level: 'error', text: `Could not start the agent: ${message}` });
+      await this.turnEnded(sessionId, 'failed', message);
+    }
+  }
+
+  private saveNative(sessionId: string, run: Run) {
+    const id = run.adapter?.nativeSessionId();
+    if (id && run.adapterAgent) this.deps.store.updateSession(sessionId, { native: { agent: run.adapterAgent, id } });
+  }
+
+  private async applyNextConfig(session: SessionRecord, run: Run): Promise<SessionRecord> {
+    const next = session.nextConfig;
+    if (!next) return session;
+    const agentChanged = next.agent !== session.config.agent;
+    if (agentChanged) {
+      await run.adapter?.close();
+      run.adapter = null;
+      run.adapterAgent = null;
+      const hasHistory = this.deps.events.currentSequence(session.id) > 1;
+      this.deps.store.updateSession(session.id, { native: null, needsReplay: hasHistory });
+    } else if (run.adapter && !(await run.adapter.applyConfig(next))) {
+      await run.adapter.close();
+      run.adapter = null;
+      run.adapterAgent = null;
+    }
+    this.deps.store.updateSession(session.id, { config: next, nextConfig: null });
+    this.emit(session.id, { type: 'configChanged', config: next, pending: false });
+    if (agentChanged) this.emit(session.id, { type: 'notice', level: 'info', text: `Continuing on ${next.agent}; the conversation so far is replayed to it.` });
+    return this.session(session.id);
+  }
+
+  private async turnEnded(sessionId: string, outcome: TurnOutcome, error?: string) {
+    const run = this.run(sessionId);
+    if (!run.turnActive) return;
+    run.turnActive = false;
+    if (run.stopTimer) {
+      this.clock.clearTimeout(run.stopTimer);
+      run.stopTimer = null;
+    }
+    this.cancelApprovals(sessionId, run);
+    this.saveNative(sessionId, run);
+    this.emit(sessionId, { type: 'turnEnded', turnId: run.turnId, outcome, ...(error ? { error } : {}) });
+    this.deps.events.sync(sessionId);
+    const session = this.session(sessionId);
+    if (session.status !== 'settled') this.setStatus(sessionId, 'idle');
+    await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome)).catch(() => {});
+    const next = run.queue.shift();
+    if (next && outcome !== 'interrupted') {
+      run.turnActive = true;
+      run.chain = run.chain.then(() => this.startTurn(sessionId, run, next.text, next.messageId)).catch(() => {});
+    }
+  }
+
+  /** Stops the running turn; force stops the agent if it has not stopped within FORCE_STOP_MS. */
+  async stop(sessionId: string, force = false): Promise<boolean> {
+    this.session(sessionId);
+    const run = this.runs.get(sessionId);
+    if (!run?.turnActive) return false;
+    if (run.queue.length) {
+      this.emit(sessionId, { type: 'notice', level: 'info', text: `${run.queue.length} queued message${run.queue.length === 1 ? ' was' : 's were'} not sent` });
+      run.queue = [];
+    }
+    this.cancelApprovals(sessionId, run);
+    if (force || !run.adapter) {
+      await this.forceStop(sessionId, run);
+      return true;
+    }
+    if (!run.stopTimer) run.stopTimer = this.clock.setTimeout(() => void this.forceStop(sessionId, run), FORCE_STOP_MS);
+    await run.adapter.interrupt().catch(() => this.forceStop(sessionId, run));
+    return false;
+  }
+
+  private async forceStop(sessionId: string, run: Run) {
+    run.stopTimer = null;
+    if (!run.turnActive) return;
+    const adapter = run.adapter;
+    run.adapter = null;
+    run.adapterAgent = null;
+    await adapter?.close().catch(() => {});
+    this.emit(sessionId, { type: 'notice', level: 'warning', text: 'Force stopped: the agent did not stop in time' });
+    this.emit(sessionId, { type: 'agentState', state: 'stopped' });
+    await this.turnEnded(sessionId, 'interrupted');
+  }
+
+  /** Stops the agent process and closes the session's terminals. History stays. */
+  async settle(sessionId: string): Promise<void> {
+    const session = this.session(sessionId);
+    const run = this.runs.get(sessionId);
+    if (run) {
+      run.queue = [];
+      if (run.turnActive) await this.forceStop(sessionId, run);
+      await run.adapter?.close().catch(() => {});
+      run.adapter = null;
+      run.adapterAgent = null;
+      this.runs.delete(sessionId);
+    }
+    this.deps.closeTerminals(sessionId);
+    if (session.status !== 'settled') {
+      this.emit(sessionId, { type: 'settled' });
+      this.setStatus(sessionId, 'settled');
+    }
+  }
+
+  /** Records a config change; it applies when the next turn starts. */
+  configure(sessionId: string, config: AgentConfig): SessionRecord {
+    const s = this.session(sessionId);
+    const same = JSON.stringify(config) === JSON.stringify(s.config);
+    this.deps.store.updateSession(sessionId, { nextConfig: same ? null : config });
+    this.emit(sessionId, { type: 'configChanged', config, pending: !same });
+    this.deps.sessionChanged(sessionId);
+    return this.session(sessionId);
+  }
+
+  /**
+   * Starts the agent for a new forked session. Tries the agent's native fork; returns false if the
+   * caller should fall back to replaying history.
+   */
+  async forkNative(source: SessionRecord, target: SessionRecord, atSequence: number): Promise<boolean> {
+    if (!source.native || source.native.agent !== source.config.agent) return false;
+    const ref = this.deps.events.nativeRefAtOrBefore(source.id, atSequence);
+    const prefix = `${source.native.id}|`;
+    // No native message at or before the fork point (or one from an earlier agent): replay instead.
+    if (!ref?.startsWith(prefix)) return false;
+    const upTo = ref.slice(prefix.length);
+    const latest = this.deps.events.nativeRefAtOrBefore(source.id, Number.MAX_SAFE_INTEGER);
+    const atEnd = latest === ref;
+    const run = this.run(target.id);
+    const adapter = this.createAdapter(target.id, run, source.config.agent);
+    run.adapter = adapter;
+    run.adapterAgent = source.config.agent;
+    try {
+      const ok = await adapter.forkFrom(this.deps.launch(target, target.config), source.native.id, upTo, atEnd);
+      if (!ok) throw new Error('not supported');
+      this.saveNative(target.id, run);
+      return true;
+    } catch {
+      run.adapter = null;
+      run.adapterAgent = null;
+      await adapter.close().catch(() => {});
+      return false;
+    }
+  }
+
+  async forget(sessionId: string): Promise<void> {
+    await this.settle(sessionId).catch(() => {});
+    this.runs.delete(sessionId);
+  }
+
+  async shutdown(): Promise<void> {
+    for (const [id, run] of this.runs) {
+      run.queue = [];
+      await run.adapter?.close().catch(() => {});
+      run.adapter = null;
+      if (run.turnActive) {
+        run.turnActive = false;
+        this.emit(id, { type: 'turnEnded', turnId: run.turnId, outcome: 'interrupted', error: 'The server stopped' });
+      }
+    }
+    this.runs.clear();
+  }
+}
