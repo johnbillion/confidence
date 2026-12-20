@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -53,7 +54,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import com.johnbillion.confidence.Hub
 import com.johnbillion.confidence.ServerState
+import com.johnbillion.confidence.SessionDraft
 import com.johnbillion.confidence.protocol.AgentConfig
 import com.johnbillion.confidence.protocol.AgentConfigPatch
 import com.johnbillion.confidence.protocol.ApprovalOptionKind
@@ -73,6 +76,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.util.UUID
 
+/** Typed text is saved this long after the last keystroke, and again when the screen closes. */
+private const val DRAFT_SAVE_DELAY_MS = 400L
+
 /** The server's defaults for new sessions, from the cached settings. */
 @Composable
 fun defaultConfig(server: ServerState): AgentConfig {
@@ -91,27 +97,40 @@ fun defaultConfig(server: ServerState): AgentConfig {
 }
 
 @Composable
-fun NewSessionScreen(projectId: String?, nav: Nav, snackbar: SnackbarHostState) {
+fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: SnackbarHostState) {
     val state by appState()
     val hub = LocalHub.current
     val actions = LocalActions.current
     val server = state.current ?: return
     val projects = server.projects.filter { it.trashedAt == null }
     val home = projects.firstOrNull { it.kind == ProjectKind.Home }
+    // The draft id becomes the session id when sent.
+    val sessionId = remember { draftId ?: UUID.randomUUID().toString() }
+    val saved = remember { server.sessionDrafts[sessionId] }
     // The last used project is preselected: this device's last pick, else the server's most recent.
     val lastUsed = state.prefs["lastProject:${server.key}"]?.takeIf { id -> projects.any { it.id == id } }
         ?: projects.filter { it.kind == ProjectKind.Project }.maxByOrNull { it.lastUsedAt ?: 0 }?.id
         ?: home?.id
-    var picked by remember { mutableStateOf(projectId ?: lastUsed) }
-    var text by remember { mutableStateOf("") }
-    var patch by remember { mutableStateOf(AgentConfigPatch()) }
+    val pickedState = remember { mutableStateOf((projectId ?: saved?.projectId)?.takeIf { id -> projects.any { it.id == id } } ?: lastUsed) }
+    val textState = remember { mutableStateOf(saved?.text ?: "") }
+    val patchState = remember { mutableStateOf(saved?.config ?: AgentConfigPatch()) }
+    var picked by pickedState
+    var text by textState
+    var patch by patchState
     val agentList = agents(server.key)
     val config = defaultConfig(server).apply(patch)
     var projectMenu by remember { mutableStateOf(false) }
 
+    // Read through the state objects so the save on leaving sees the latest values.
+    fun draft() = SessionDraft(sessionId, pickedState.value, textState.value, patchState.value, System.currentTimeMillis())
+    LaunchedEffect(text, picked, patch) {
+        delay(DRAFT_SAVE_DELAY_MS)
+        hub.saveSessionDraft(server.key, draft())
+    }
+    DisposableEffect(server.key) { onDispose { hub.saveSessionDraft(server.key, draft()) } }
+
     fun send() {
         if (text.isBlank()) return
-        val sessionId = UUID.randomUUID().toString()
         val project = projects.firstOrNull { it.id == picked }
         picked?.let { hub.setPref("lastProject:${server.key}", it) }
         val configJson = ProtocolJson.encodeToJsonElement(AgentConfigPatch.serializer(), patch) as JsonObject
@@ -125,11 +144,24 @@ fun NewSessionScreen(projectId: String?, nav: Nav, snackbar: SnackbarHostState) 
                 "config" to configJson.takeIf { it.isNotEmpty() },
             ),
         )
+        text = ""
+        hub.discardSessionDraft(server.key, sessionId)
         nav.replace(Screen.Session(sessionId))
     }
 
     Scaffold(
-        topBar = { BackBar("New session", nav) { AgentMenu(config, false, agentList) { patch = merge(patch, it) } } },
+        topBar = {
+            BackBar("New session", nav) {
+                if (saved != null) {
+                    IconButton(onClick = {
+                        text = ""
+                        hub.discardSessionDraft(server.key, sessionId)
+                        nav.back()
+                    }, modifier = Modifier.testTag("discard-draft")) { Icon(Icons.Default.Delete, "Discard draft") }
+                }
+                AgentMenu(config, false, agentList) { patch = merge(patch, it) }
+            }
+        },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
@@ -191,7 +223,13 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     val draft = sessionId in server.draftIds
     val view = remember(server.events[sessionId], server.outbox) { buildSessionView(server.events[sessionId].orEmpty(), server.outbox, sessionId) }
     val agentList = agents(server.key)
-    var text by remember { mutableStateOf("") }
+    val textState = remember { mutableStateOf(state.prefs[Hub.messageDraftKey(server.key, sessionId)] ?: "") }
+    var text by textState
+    LaunchedEffect(text) {
+        delay(DRAFT_SAVE_DELAY_MS)
+        hub.saveMessageDraft(server.key, sessionId, text)
+    }
+    DisposableEffect(sessionId, server.key) { onDispose { hub.saveMessageDraft(server.key, sessionId, textState.value) } }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var stopAt by remember { mutableStateOf<Long?>(null) }
