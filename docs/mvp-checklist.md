@@ -137,6 +137,24 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 - [x] Multi-server ready data model (everything keyed by server)
 - [x] With one server the UI never mentions servers; a second server can be added in settings
 
+## Pairing (owner follow-up: no Tailscale address on first start)
+
+- [x] `confidence://pair?v=1&url=...&name=...&id=...` link with the server's tailnet HTTPS address and port, name and id; no secret, Tailscale whois stays the access check
+- [x] Server finds its address in the `tailscale serve` config; `--url` overrides it
+- [x] `confidence pair` prints the link and a terminal QR code and saves `~/.confidence/pairing.png`
+- [x] `server.pair` operation in the registry, so the link and QR code are also available over MCP
+- [x] The server prints the link and QR code at start until a phone has connected
+- [x] App registers `confidence://pair`; opening a link asks "Pair with <name>?" before pairing
+- [x] First-run pairing screen: scan the QR code with the camera (CameraX + ZXing, camera permission asked only on Scan)
+- [x] Pick a QR code image with the Android photo picker (no storage permission)
+- [x] Paste the link as a fallback
+- [x] Typing an address is only a hidden fallback in the menu, not the first-run path
+- [x] "Add another server" in settings uses the same pairing screen
+- [x] Pairing again with the same server id updates it instead of adding it twice
+- [x] Tests: server tests for the link, serve-config lookup, terminal QR text, PNG and start-up print, plus `server.pair` contract cases
+- [x] Tests: Android unit tests for link parsing and bad links, and ZXing decoding of the exact QR text the server prints (a server test keeps that fixture in sync)
+- [x] Tests: Compose `PairingTest` with a fake scanner (first run, scan, paste, deep link confirm, re-pair, cancel)
+
 ## Testing
 
 - [x] Shared YAML scenario files in one folder at the repo root, each with an id, steps and expected results
