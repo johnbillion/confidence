@@ -9,6 +9,7 @@ import com.johnbillion.confidence.net.NetworkSource
 import com.johnbillion.confidence.net.SyncThread
 import com.johnbillion.confidence.protocol.AgentConfig
 import com.johnbillion.confidence.protocol.ClientMessage
+import com.johnbillion.confidence.protocol.PairingLink
 import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.Project
 import com.johnbillion.confidence.protocol.ResultMessage
@@ -237,6 +238,29 @@ class Hub(
             dao.putServer(row)
             addEngine(row)
             if (rows.size == 1) setPrefNow("currentServer", row.key)
+            publishNow()
+        }
+    }
+
+    /**
+     * Adds the server from a pairing link, keyed by its server id. Pairing again with the same
+     * server updates its address and name instead of adding it twice. The paired server becomes
+     * the current one.
+     */
+    fun pair(link: PairingLink) {
+        sync.post {
+            val url = serverUrl(link.url)
+            val existing = rows[link.serverId]
+            val row = ServerRow(link.serverId, url, link.name, existing?.token, existing?.position ?: rows.size)
+            if (existing == null || existing.url != url) {
+                engines.remove(row.key)?.stop()
+                dao.putServer(row)
+                addEngine(row)
+            } else if (existing.name != row.name) {
+                rows[row.key] = row
+                dao.putServer(row)
+            }
+            setPrefNow("currentServer", row.key)
             publishNow()
         }
     }

@@ -1,6 +1,7 @@
 package com.johnbillion.confidence
 
 import android.Manifest
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -11,18 +12,22 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import com.johnbillion.confidence.ui.Actions
-import com.johnbillion.confidence.ui.AddServerScreen
 import com.johnbillion.confidence.ui.ConfidenceTheme
 import com.johnbillion.confidence.ui.ConfirmationDialog
 import com.johnbillion.confidence.ui.HomeScreen
 import com.johnbillion.confidence.ui.LocalActions
 import com.johnbillion.confidence.ui.LocalHub
+import com.johnbillion.confidence.ui.LocalQrScanner
 import com.johnbillion.confidence.ui.NewProjectScreen
 import com.johnbillion.confidence.ui.NewSessionScreen
 import com.johnbillion.confidence.ui.Nav
+import com.johnbillion.confidence.ui.PairLinkDialog
+import com.johnbillion.confidence.ui.PairScreen
 import com.johnbillion.confidence.ui.ProjectScreen
 import com.johnbillion.confidence.ui.Screen
 import com.johnbillion.confidence.ui.SessionScreen
@@ -38,22 +43,37 @@ class MainActivity : ComponentActivity() {
         app.graph.hub.state.value.servers.forEach { DeviceState.report(this, app.graph.hub, it.key) }
     }
 
+    /** A confidence://pair link this activity was opened with, waiting for the user to confirm. */
+    private var pairLink by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val hub = (application as ConfidenceApp).graph.hub
-        if (savedInstanceState == null) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val graph = (application as ConfidenceApp).graph
+        val hub = graph.hub
+        if (savedInstanceState == null) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            pairLink = linkFrom(intent)
+        }
         setContent {
             ConfidenceTheme {
                 val snackbar = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 val actions = remember { Actions(hub, snackbar, scope) }
-                CompositionLocalProvider(LocalHub provides hub, LocalActions provides actions) {
+                CompositionLocalProvider(LocalHub provides hub, LocalActions provides actions, LocalQrScanner provides graph.scanner) {
                     App(snackbar)
+                    pairLink?.let { PairLinkDialog(it) { pairLink = null } }
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        linkFrom(intent)?.let { pairLink = it }
+    }
+
+    private fun linkFrom(intent: Intent?): String? = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
 }
 
 @androidx.compose.runtime.Composable
@@ -76,7 +96,7 @@ private fun App(snackbar: SnackbarHostState) {
     }
     if (!state.loaded) return
     if (state.servers.isEmpty()) {
-        AddServerScreen(first = true, nav = nav)
+        PairScreen(first = true, nav = nav)
         return
     }
     BackHandler(enabled = stack.size > 1) { nav.back() }
@@ -91,6 +111,6 @@ private fun App(snackbar: SnackbarHostState) {
         Screen.Settings -> SettingsScreen(nav, snackbar)
         Screen.UndoHistory -> UndoHistoryScreen(nav, snackbar)
         is Screen.Terminal -> TerminalScreen(s.sessionId, nav)
-        Screen.AddServer -> AddServerScreen(first = false, nav = nav)
+        Screen.AddServer -> PairScreen(first = false, nav = nav)
     }
 }

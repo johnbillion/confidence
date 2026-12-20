@@ -11,7 +11,10 @@ import com.johnbillion.confidence.net.NetworkSource
 import com.johnbillion.confidence.net.OkHttpTransport
 import com.johnbillion.confidence.net.SyncThread
 import com.johnbillion.confidence.protocol.WelcomeMessage
+import com.johnbillion.confidence.qr.CameraQrScanner
 import com.johnbillion.confidence.sync.Transport
+import com.johnbillion.confidence.ui.NoCamera
+import com.johnbillion.confidence.ui.QrScanner
 
 /** The app's long-lived objects. Tests build one with a fake transport and network. */
 class AppGraph(
@@ -22,6 +25,7 @@ class AppGraph(
     transport: ((String?) -> Transport)? = null,
     val push: PushRegistrar = StubPushRegistrar(),
     resolveHosts: Boolean = true,
+    val scanner: QrScanner = NoCamera,
 ) {
     val hub = Hub(
         sync = sync,
@@ -49,7 +53,7 @@ class AppGraph(
     }
 
     companion object {
-        fun real(context: Context) = AppGraph(context, AppDatabase.open(context), SyncThread(), AndroidNetworkSource(context))
+        fun real(context: Context) = AppGraph(context, AppDatabase.open(context), SyncThread(), AndroidNetworkSource(context), scanner = CameraQrScanner)
     }
 }
 

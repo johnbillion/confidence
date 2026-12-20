@@ -194,21 +194,3 @@ fun UndoHistoryScreen(nav: Nav, snackbar: SnackbarHostState) {
         }
     }
 }
-
-@Composable
-fun AddServerScreen(first: Boolean, nav: Nav) {
-    val hub = LocalHub.current
-    var address by remember { mutableStateOf("") }
-    val content = @Composable { modifier: Modifier ->
-        Column(modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            if (first) Text("Confidence", style = MaterialTheme.typography.headlineMedium)
-            Text("Enter the server's Tailscale name, for example box.tail1234.ts.net. Tailscale must be on.")
-            OutlinedTextField(address, { address = it }, label = { Text("Server address") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("server-address"))
-            Button(onClick = {
-                hub.addServer(address.trim(), null)
-                if (!first) nav.back()
-            }, enabled = address.isNotBlank()) { Text("Connect") }
-        }
-    }
-    if (first) Scaffold { p -> content(Modifier.padding(p)) } else Scaffold(topBar = { BackBar("Add a server", nav) }) { p -> content(Modifier.padding(p)) }
-}
