@@ -35,6 +35,7 @@ import com.johnbillion.confidence.ui.ProjectScreen
 import com.johnbillion.confidence.ui.Screen
 import com.johnbillion.confidence.ui.SessionScreen
 import com.johnbillion.confidence.ui.SettingsScreen
+import com.johnbillion.confidence.ui.SettledScreen
 import com.johnbillion.confidence.ui.TerminalScreen
 import com.johnbillion.confidence.ui.TrashScreen
 import com.johnbillion.confidence.ui.UndoHistoryScreen
@@ -128,6 +129,7 @@ private fun Screens(screen: Screen, nav: Nav, snackbar: SnackbarHostState) {
         is Screen.Project -> ProjectScreen(s.projectId, nav, snackbar)
         Screen.NewProject -> NewProjectScreen(nav, snackbar)
         Screen.Trash -> TrashScreen(nav, snackbar)
+        Screen.Settled -> SettledScreen(nav, snackbar)
         Screen.Settings -> SettingsScreen(nav, snackbar)
         Screen.UndoHistory -> UndoHistoryScreen(nav, snackbar)
         is Screen.Terminal -> TerminalScreen(s.sessionId, nav)
