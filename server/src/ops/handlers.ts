@@ -1,0 +1,371 @@
+// One handler per operation in the schema. The type below makes a missing handler a type error.
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import type { Actor, AgentConfig, AgentConfigPatch, OperationMap, OperationName, Project } from '../generated/protocol.ts';
+import type { Caller } from '../auth/tailscale.ts';
+import { publicSession, type SessionRecord } from '../db/store.ts';
+import { compactEvents } from '../protocol/compact.ts';
+import { invalid, newId, notFound, OpError, titleFromPrompt } from '../util.ts';
+import { SERVER_VERSION } from '../config.ts';
+import type { App } from '../app.ts';
+
+const run = promisify(execFile);
+
+export interface HandlerContext {
+  app: App;
+  caller: Caller;
+  commandId: string;
+  actor: Actor;
+}
+
+export interface HandlerResult<N extends OperationName> {
+  output: OperationMap[N]['output'];
+  /** For reversible operations: the input of the undo operation, and what is undone. */
+  undo?: { input: unknown; description: string };
+}
+
+type Handlers = { [N in OperationName]: (input: OperationMap[N]['input'], ctx: HandlerContext) => Promise<HandlerResult<N>> | HandlerResult<N> };
+
+function requireProject(app: App, id: string): Project {
+  const p = app.store.getProject(id);
+  if (!p) throw notFound('project', id);
+  return p;
+}
+
+function requireSession(app: App, id: string): SessionRecord {
+  const s = app.store.getSession(id);
+  if (!s) throw notFound('session', id);
+  return s;
+}
+
+function requireDir(path: string): string {
+  if (!path.startsWith('/')) throw invalid('Paths must be absolute');
+  if (!existsSync(path) || !statSync(path).isDirectory()) throw invalid(`${path} is not a folder`);
+  return realpathSync(path);
+}
+
+function checkName(name: string): string {
+  const n = name.trim();
+  if (!n || n === '.' || n === '..' || n.includes('/')) throw invalid('Give a folder name without slashes');
+  return n;
+}
+
+function addProject(app: App, path: string, name: string): Project {
+  const existing = app.store.projectByPath(path);
+  if (existing) {
+    throw new OpError('duplicate', existing.trashedAt ? `${path} is already a project in the trash. Restore it instead.` : `${path} is already the project "${existing.name}"`);
+  }
+  const now = app.clock.now();
+  const project: Project = { id: newId('p-'), name, path, kind: 'project', createdAt: now, lastUsedAt: now };
+  app.store.insertProject(project);
+  app.changed('projects', project.id);
+  return project;
+}
+
+/** Applies a patch; an empty string for model or effort means the agent's default. */
+function mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
+  const c: AgentConfig = { ...base };
+  if (patch.agent !== undefined && patch.agent !== base.agent) {
+    c.agent = patch.agent;
+    delete c.model;
+    delete c.effort;
+  }
+  if (patch.model !== undefined) {
+    if (patch.model) c.model = patch.model;
+    else delete c.model;
+  }
+  if (patch.effort !== undefined) {
+    if (patch.effort) c.effort = patch.effort;
+    else delete c.effort;
+  }
+  if (patch.permissions !== undefined) c.permissions = patch.permissions;
+  return c;
+}
+
+const asPatch = (c: AgentConfig): AgentConfigPatch => ({ agent: c.agent, model: c.model ?? '', effort: c.effort ?? '', permissions: c.permissions });
+
+export const handlers: Handlers = {
+  'server.info': ({}, { app }) => ({
+    output: { serverId: app.serverId, serverName: app.settings.get<string>('server.name') || app.config.serverName, version: SERVER_VERSION, user: app.ownerLogin, home: app.config.home },
+  }),
+
+  'agents.list': async ({}, { app }) => ({ output: { agents: await app.agentInfos() } }),
+
+  'fs.list': ({ path, showHidden }, { app }) => {
+    const dir = requireDir(path ?? app.config.home);
+    const entries = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => showHidden || !e.name.startsWith('.'))
+      .map((e) => {
+        const p = join(dir, e.name);
+        let isDir = e.isDirectory();
+        if (e.isSymbolicLink()) {
+          try {
+            isDir = statSync(p).isDirectory();
+          } catch {
+            isDir = false;
+          }
+        }
+        return { name: e.name, path: p, isDir, ...(isDir && existsSync(join(p, '.git')) ? { isGitRepo: true } : {}) };
+      })
+      .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
+    return { output: { path: dir, ...(dir !== '/' ? { parent: dirname(dir) } : {}), home: app.config.home, entries } };
+  },
+
+  'projects.list': ({ includeTrashed }, { app }) => ({ output: { projects: app.store.listProjects(!!includeTrashed) } }),
+
+  'projects.create': async ({ parentPath, name, gitInit }, { app }) => {
+    const parent = requireDir(parentPath);
+    const folder = join(parent, checkName(name));
+    if (existsSync(folder)) throw new OpError('duplicate', `${folder} already exists. Add it as an existing folder instead.`);
+    mkdirSync(folder);
+    if (gitInit) await run('git', ['init', '-q'], { cwd: folder });
+    const project = addProject(app, folder, basename(folder));
+    return { output: { project }, undo: { input: { projectId: project.id }, description: `Created project "${project.name}"` } };
+  },
+
+  'projects.clone': async ({ url, parentPath, name }, { app }) => {
+    const parent = requireDir(parentPath);
+    const folderName = checkName(name ?? basename(url.replace(/\/+$/, '')).replace(/\.git$/, ''));
+    const folder = join(parent, folderName);
+    if (existsSync(folder)) throw new OpError('duplicate', `${folder} already exists`);
+    try {
+      await run('git', ['clone', '--quiet', url, folder], { timeout: 10 * 60 * 1000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    } catch (e) {
+      throw new OpError('clone_failed', `git clone failed: ${((e as { stderr?: string }).stderr || (e as Error).message).trim()}`);
+    }
+    const project = addProject(app, folder, folderName);
+    return { output: { project }, undo: { input: { projectId: project.id }, description: `Cloned project "${project.name}"` } };
+  },
+
+  'projects.add': ({ path, name }, { app }) => {
+    const folder = requireDir(resolve(path));
+    if (folder === app.homeProjectPath) throw new OpError('duplicate', 'That folder is "No project"');
+    const project = addProject(app, folder, name?.trim() || basename(folder));
+    return { output: { project }, undo: { input: { projectId: project.id }, description: `Added project "${project.name}"` } };
+  },
+
+  'projects.rename': ({ projectId, name }, { app }) => {
+    const p = requireProject(app, projectId);
+    if (p.kind === 'home') throw invalid('"No project" cannot be renamed');
+    const n = name.trim();
+    if (!n) throw invalid('Give a name');
+    app.store.updateProject(projectId, { name: n });
+    app.changed('projects', projectId);
+    return { output: { project: requireProject(app, projectId) }, undo: { input: { projectId, name: p.name }, description: `Renamed project "${p.name}" to "${n}"` } };
+  },
+
+  'projects.remove': ({ projectId }, { app }) => {
+    const p = requireProject(app, projectId);
+    if (p.kind === 'home') throw invalid('"No project" cannot be removed');
+    if (!p.trashedAt) app.store.updateProject(projectId, { trashedAt: app.clock.now() });
+    app.changed('projects', projectId);
+    return { output: { project: requireProject(app, projectId) }, undo: { input: { projectId }, description: `Removed project "${p.name}"` } };
+  },
+
+  'projects.restore': ({ projectId }, { app }) => {
+    const p = requireProject(app, projectId);
+    app.store.updateProject(projectId, { trashedAt: null });
+    app.changed('projects', projectId);
+    return { output: { project: requireProject(app, projectId) }, undo: { input: { projectId }, description: `Restored project "${p.name}"` } };
+  },
+
+  'sessions.list': ({ view, projectId, noProject }, { app }) => ({
+    output: { sessions: app.store.listSessions({ view, projectId, noProject }).map((s) => app.sessionView(s)) },
+  }),
+
+  'sessions.get': ({ sessionId }, { app }) => ({ output: { session: app.sessionView(requireSession(app, sessionId)) } }),
+
+  'sessions.events': ({ sessionId, afterSequence, limit }, { app }) => {
+    requireSession(app, sessionId);
+    const r = app.events.catchUp(sessionId, afterSequence);
+    return { output: { events: limit && !r.snapshot ? r.events.slice(0, limit) : r.events, snapshot: r.snapshot } };
+  },
+
+  'sessions.create': async ({ sessionId, projectId, prompt, messageId, config }, { app, commandId }) => {
+    if (app.store.getSession(sessionId)) throw new OpError('duplicate', `Session ${sessionId} already exists`);
+    if (!prompt.trim()) throw invalid('Type a message to start');
+    const project = projectId ? requireProject(app, projectId) : app.homeProject();
+    if (project.trashedAt) throw invalid(`Project "${project.name}" is in the trash`);
+    const effective = mergeConfig(app.defaultConfig(config?.agent), config ?? {});
+    await app.requireAgent(effective.agent);
+    const now = app.clock.now();
+    const record: SessionRecord = {
+      id: sessionId,
+      ...(project.kind === 'project' ? { projectId: project.id } : {}),
+      title: titleFromPrompt(prompt),
+      status: 'idle',
+      config: effective,
+      createdAt: now,
+      lastActivityAt: now,
+      lastSequence: 0,
+      needsReplay: false,
+    };
+    app.store.insertSession(record);
+    app.store.updateProject(project.id, { lastUsedAt: now });
+    app.changed('sessions', sessionId);
+    app.changed('projects', project.id);
+    await app.runtime.send(sessionId, prompt, messageId ?? commandId);
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: { sessionId }, description: `Started "${record.title}"` } };
+  },
+
+  'sessions.send': async ({ sessionId, messageId, text }, { app }) => {
+    requireSession(app, sessionId);
+    if (!text.trim()) throw invalid('The message is empty');
+    const delivery = await app.runtime.send(sessionId, text, messageId);
+    return { output: { delivery } };
+  },
+
+  'sessions.stop': async ({ sessionId, force }, { app }) => ({ output: { forced: await app.runtime.stop(sessionId, !!force) } }),
+
+  'sessions.configure': async ({ sessionId, config }, { app }) => {
+    const s = requireSession(app, sessionId);
+    const before = s.nextConfig ?? s.config;
+    const next = mergeConfig(before, config);
+    await app.requireAgent(next.agent);
+    const updated = app.runtime.configure(sessionId, next);
+    return { output: { session: app.sessionView(updated) }, undo: { input: { sessionId, config: asPatch(before) }, description: `Changed the agent settings of "${s.title}"` } };
+  },
+
+  'sessions.rename': ({ sessionId, title }, { app }) => {
+    const s = requireSession(app, sessionId);
+    const t = title.trim();
+    if (!t) throw invalid('Give a title');
+    app.store.updateSession(sessionId, { title: t });
+    app.runtime.emit(sessionId, { type: 'titleChanged', title: t });
+    app.changed('sessions', sessionId);
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: { sessionId, title: s.title }, description: `Renamed "${s.title}" to "${t}"` } };
+  },
+
+  'sessions.settle': async ({ sessionId }, { app }) => {
+    requireSession(app, sessionId);
+    await app.runtime.settle(sessionId);
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
+  },
+
+  'sessions.delete': async ({ sessionId }, { app }) => {
+    const s = requireSession(app, sessionId);
+    if (!s.trashedAt) {
+      await app.runtime.settle(sessionId);
+      app.store.updateSession(sessionId, { trashedAt: app.clock.now() });
+      app.changed('sessions', sessionId);
+    }
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: { sessionId }, description: `Moved "${s.title}" to the trash` } };
+  },
+
+  'sessions.restore': ({ sessionId }, { app }) => {
+    const s = requireSession(app, sessionId);
+    app.store.updateSession(sessionId, { trashedAt: null });
+    app.changed('sessions', sessionId);
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: { sessionId }, description: `Restored "${s.title}"` } };
+  },
+
+  'sessions.purge': async ({ sessionId }, { app }) => {
+    const s = requireSession(app, sessionId);
+    if (!s.trashedAt) throw invalid('Only sessions in the trash can be deleted for good. Move it to the trash first.');
+    await app.purgeSession(sessionId);
+    return { output: { sessionId } };
+  },
+
+  'sessions.fork': async ({ sessionId, atSequence, newSessionId }, { app }) => {
+    const source = requireSession(app, sessionId);
+    if (app.runtime.isTurnActive(sessionId)) throw new OpError('busy', 'The agent is still working. Fork once the turn has finished, or stop it first.');
+    if (app.store.getSession(newSessionId)) throw new OpError('duplicate', `Session ${newSessionId} already exists`);
+    const last = app.events.currentSequence(sessionId);
+    if (atSequence < 1 || atSequence > last) throw invalid(`Pick a message between 1 and ${last}`);
+    const now = app.clock.now();
+    const target: SessionRecord = {
+      id: newSessionId,
+      ...(source.projectId ? { projectId: source.projectId } : {}),
+      title: `${source.title} (fork)`,
+      status: 'idle',
+      config: source.config,
+      createdAt: now,
+      lastActivityAt: now,
+      lastSequence: 0,
+      forkedFrom: { sessionId, sequence: atSequence, method: 'native' },
+      needsReplay: false,
+    };
+    app.store.insertSession(target);
+    const history = compactEvents(app.events.read(sessionId, 0, 100000, atSequence)).filter(
+      (e) => !['approvalRequested', 'approvalResolved', 'agentState', 'settled', 'configChanged'].includes(e.body.type),
+    );
+    for (const e of history) app.runtime.emit(newSessionId, e.body);
+    const native = await app.runtime.forkNative(source, target, atSequence);
+    if (!native) app.store.updateSession(newSessionId, { forkedFrom: { sessionId, sequence: atSequence, method: 'replay' }, needsReplay: true });
+    app.runtime.emit(newSessionId, {
+      type: 'notice',
+      level: 'info',
+      text: native ? `Forked from "${source.title}"` : `Forked by replay from "${source.title}": the history is sent to the agent with your next message`,
+    });
+    app.events.sync(newSessionId);
+    app.changed('sessions', newSessionId);
+    return { output: { session: app.sessionView(requireSession(app, newSessionId)) }, undo: { input: { sessionId: newSessionId }, description: `Forked "${source.title}"` } };
+  },
+
+  'approvals.answer': ({ sessionId, requestId, optionId, answers }, { app }) => {
+    requireSession(app, sessionId);
+    return { output: { resolved: app.runtime.answer(sessionId, requestId, optionId, answers) } };
+  },
+
+  'terminal.open': ({ sessionId, cols, rows }, { app }) => {
+    const s = requireSession(app, sessionId);
+    const terminal = app.terminals.open(sessionId, app.cwdFor(s), cols ?? 80, rows ?? 24, app.terminalEnv());
+    app.changed('terminals', terminal.terminalId);
+    return { output: { terminal } };
+  },
+
+  'terminal.close': ({ terminalId }, { app }) => {
+    const closed = app.terminals.close(terminalId);
+    if (closed) app.changed('terminals', terminalId);
+    return { output: { closed } };
+  },
+
+  'terminal.list': ({ sessionId }, { app }) => ({ output: { terminals: app.terminals.list(sessionId) } }),
+
+  'settings.list': ({ scope }, { app }) => ({ output: { settings: app.settings.list(scope) } }),
+
+  'settings.set': ({ key, scope, value }, { app }) => {
+    const before = app.settings.get(key, scope);
+    const setting = app.settings.set(key, scope, value);
+    app.changed('settings', `${scope}:${key}`);
+    return { output: { setting }, undo: { input: { key, scope, value: before }, description: `Changed ${key} from ${JSON.stringify(before)} to ${JSON.stringify(value)}` } };
+  },
+
+  'devices.report': ({ actual }, { app, caller }) => {
+    if (caller.kind !== 'device') throw invalid('Only a device can report its own state');
+    const settings = app.settings.reportActual(caller.deviceId, actual);
+    app.changed('settings', `device:${caller.deviceId}`);
+    return { output: { settings } };
+  },
+
+  'push.register': ({ token, platform }, { app, caller }) => {
+    if (caller.kind !== 'device') throw invalid('Only a device can register for push');
+    app.store.putPushToken(caller.deviceId, token, platform, app.clock.now());
+    return { output: { registered: true } };
+  },
+
+  'undo.list': ({ limit }, { app }) => ({ output: { entries: app.store.listUndo(limit ?? 50) } }),
+
+  'undo.run': async ({ undoId }, { app, caller, actor }) => {
+    const u = app.store.getUndo(undoId);
+    if (!u) throw notFound('undo entry', undoId);
+    if (u.entry.undone) throw new OpError('already_undone', 'That was already undone');
+    const r = await app.dispatcher.execute(caller, newId('undo-'), u.undoOp, u.undoInput, true);
+    if (!r.ok) throw new OpError(r.error?.code ?? 'internal', `Could not undo: ${r.error?.message}`);
+    app.store.markUndone(undoId);
+    app.changed('undo');
+    return { output: { entry: { ...u.entry, undone: true, actor } } };
+  },
+
+  'commands.receipts': ({ commandIds }, { app }) => {
+    const received = app.store.receipts(commandIds);
+    const got = new Set(received.map((r) => r.commandId));
+    return { output: { received, missing: commandIds.filter((id) => !got.has(id)) } };
+  },
+
+  'audit.list': ({ sessionId, limit }, { app }) => ({ output: { entries: app.store.listAudit(sessionId, limit ?? 100) } }),
+};
+
+export { publicSession };
