@@ -10,7 +10,9 @@ holds the server and the Android app; a macOS app comes later.
 - `android/`: the Android app (Kotlin, Jetpack Compose).
 - `scenarios/`: client behaviour scenarios shared by the Android tests and future clients.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for building and testing.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building and testing. CI runs the server tests, the
+Android unit tests and shared scenarios, and the Android build. The Compose UI tests need an
+emulator, so they run locally only.
 
 ## How it fits together
 
@@ -71,6 +73,23 @@ Settings:
 | `CONFIDENCE_DATA_DIR` | `~/.confidence` | Database, local token, the "No project" folder. |
 | `CONFIDENCE_ACP_AGENTS` | none | JSON list of ACP agents, for example `[{"id":"gemini","name":"Gemini","command":"gemini","args":["--experimental-acp"]}]`. The same list can go in `~/.confidence/acp-agents.json`. |
 | `CONFIDENCE_TEST_MODE` | off | `1` adds the scripted fake agents. |
+
+## Install the Android app
+
+The app needs Android 17 (API 37) or later and the Tailscale app, signed in to the same tailnet
+as the server. Build and install a debug build with a phone connected over USB debugging:
+
+```sh
+cd android
+./gradlew :app:installDebug
+```
+
+On first start the app asks for the server address, for example `box.tail1234.ts.net`. More
+servers can be added later in Settings. The app never mentions servers while there is only one.
+
+The app works offline. Everything you do is saved on the phone first and sent when the server can
+be reached. The banner at the top says why it can't be reached: no network, Tailscale off (with a
+button that opens the Tailscale app), or the server not answering.
 
 ## The `confidence` command
 

@@ -42,6 +42,73 @@ in `server/src/agents/fake.ts`.
   `node server/src/testing/fault-proxy.ts --listen 7421 --target ws://127.0.0.1:7420/ws --delay 200`.
 - `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
 
+## Android
+
+Requirements: JDK 17 and the Android SDK (`ANDROID_HOME` set, or `sdk.dir` in
+`android/local.properties`). The Gradle build downloads the API 37 platforms it needs. minSdk and
+targetSdk are 37 (Android 17).
+
+- `android/core`: plain Kotlin, no Android dependencies. Generated protocol types, the sync engine
+  (outbox, receipts, reconnect, backoff, heartbeats, cursor resume), store interfaces, and a fake
+  clock and fake server for tests.
+- `android/app`: the Compose app. Room storage behind the core's store interfaces, OkHttp
+  WebSocket, the network monitor, the WorkManager flush job and the screens.
+
+```sh
+cd android
+./gradlew :core:test                  # protocol round trips, backoff, shared scenarios
+./gradlew :app:testDebugUnitTest      # app unit tests
+./gradlew :app:assembleDebug          # build the APK
+```
+
+CI runs those three. Gradle memory is capped in `android/gradle.properties`; run one Gradle build
+at a time.
+
+### Shared scenarios
+
+`:core:test` plays every file in `scenarios/` against the sync core with a fake clock, fake network
+and fake server. The format is in [scenarios/README.md](scenarios/README.md). A coverage test fails
+if a reversible operation has no `undo.<op>.online` and `undo.<op>.offline` scenario, or a
+permanent operation has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
+
+### Emulator tests (local only)
+
+The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
+`FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
+an approval, settling a session, and cancelling a permanent delete. They use an in-memory database
+and the fake server from `:core`, so no real server is needed.
+
+Create an API 37 emulator once:
+
+```sh
+sdkmanager "system-images;android-37.0;google_apis;x86_64"
+avdmanager create avd -n confidence37 -k "system-images;android-37.0;google_apis;x86_64" -d pixel_8
+```
+
+The simplest way to run them is through Gradle, with the emulator running:
+
+```sh
+./gradlew :app:connectedDebugAndroidTest
+```
+
+On a machine with little memory, build first, stop Gradle, then run the tests with `adb` so Gradle
+and the emulator don't run at the same time:
+
+```sh
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest && ./gradlew --stop
+emulator -avd confidence37 -no-window -no-snapshot -no-audio -memory 2048 &
+adb wait-for-device
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -e class com.johnbillion.confidence.FlowsTest \
+  com.johnbillion.confidence.test/androidx.test.runner.AndroidJUnitRunner
+adb emu kill
+```
+
+`Screenshots` is not a check. It saves screenshots of the main screens on the device. Run it with
+`-e class com.johnbillion.confidence.Screenshots`, then copy them off with
+`adb pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots`.
+
 ## Changing the protocol
 
 1. Edit `schema/confidence.schema.yaml`. New operations need a `kind`, and an `undo` (reversible)

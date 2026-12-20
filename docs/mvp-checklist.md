@@ -39,7 +39,7 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 - [x] Clients catch up from `afterSequence`; snapshot when the gap is too big
 - [x] Every command carries a client-made id; receipts make a resent command run once
 - [x] Push sender behind an interface, with a fake FCM sender
-- [ ] Android push token registration as a stub behind the same interface
+- [x] Android push token registration as a stub behind the same interface
 
 ## Projects
 
@@ -51,7 +51,7 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 - [x] Remove to trash, undoable
 - [x] No duplicate projects
 - [x] Server folder picker starting in the home folder (server side: `fs.list`)
-- [ ] Folder picker in the Android app for new and cloned projects
+- [x] Folder picker in the Android app for new and cloned projects
 - [x] "No project" sessions run in one shared hidden folder (`~/.confidence/home`)
 - [x] It holds its own AGENTS.md (no CLAUDE.md), skills and memory files
 - [x] It is a git repo with a commit after each turn
@@ -60,33 +60,33 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 ## Sessions
 
 - [x] Start: pick a project or No project, type, send (server)
-- [ ] Start screen in the app, last-used project preselected
+- [x] Start screen in the app, last-used project preselected
 - [x] Title generated from the first prompt, editable
 - [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
-- [ ] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
+- [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
 - [x] Changing agent mid-session continues on the new agent by replaying history
 - [x] Send during a turn: steer if supported, otherwise queue
 - [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 - [x] Approvals and questions answered from the client (server side)
-- [ ] App UI for approvals and questions
+- [x] App UI for approvals and questions
 - [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
 - [x] Delete moves to trash (undo); trash empties after 30 days
-- [ ] App shows days left in the trash
+- [x] App shows days left in the trash
 - [x] Permanent delete from trash asks "Are you sure?" (server and CLI)
-- [ ] App asks "Are you sure?" before permanent delete
+- [x] App asks "Are you sure?" before permanent delete
 - [x] Fork natively: Claude `forkSession` with `upToMessageId`, Codex `thread/fork` with `lastTurnId`, ACP `session/fork` only if advertised
 - [x] Otherwise fork by replay, marked "forked by replay"
 - [x] Fork stays in the same project and shares the working folder
 - [x] Fork during a running turn says why it cannot run
-- [ ] App never hides the fork action and shows why when it cannot run
+- [x] App never hides the fork action and shows why when it cannot run
 - [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
-- [ ] Active list screen in the app
+- [x] Active list screen in the app
 
 ## Terminal
 
 - [x] Plain terminal per session (PTY on the server)
 - [x] Shell keeps running across disconnects; scrollback replayed on reconnect
-- [ ] Terminal screen in the app
+- [x] Terminal screen in the app
 
 ## Control by prompt
 
@@ -101,57 +101,57 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 - [x] Audit log of agent-run operations
 - [x] Settings: typed, self-describing entries, scoped `server` or `device:<id>`, with type, allowed values, description, scope and who may change them
 - [x] Device settings store desired and actual values
-- [ ] App reports actual OS state (notification permission, channel importance, battery optimisation)
-- [ ] App offers to open the right system screen for what only the user can change
+- [x] App reports actual OS state (notification permission, channel importance, battery optimisation)
+- [x] App offers to open the right system screen for what only the user can change
 
 ## Undo
 
 - [x] Every reversible action returns an undo entry; history list can undo later (server)
-- [ ] App: short-lived Undo button
-- [ ] App: undo history list
-- [ ] Undoing an action still in the outbox cancels it
+- [x] App: short-lived Undo button
+- [x] App: undo history list
+- [x] Undoing an action still in the outbox cancels it
 
 ## Android app
 
 - [x] Kotlin, Gradle wrapper checked in
-- [ ] Jetpack Compose UI
-- [ ] minSdk and targetSdk 37 (Android 17; the owner changed this from 36); application id `com.johnbillion.confidence`
-- [ ] Offline first: every action written to a local Room database with client ids, then sent
-- [ ] Items show queued, sending, sent or failed
-- [ ] A thread started offline is a local draft with its first message queued
-- [ ] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
-- [ ] Show no network
-- [ ] Show internet up but Tailscale down (no VPN transport, or MagicDNS name does not resolve), with a button to open the Tailscale app
-- [ ] Show server unreachable
-- [ ] Show agent stopped
-- [ ] Tailscale down: no retry loop; retry on network or VPN change plus a slow probe every 60 s
-- [ ] Heartbeats
-- [ ] Jittered backoff 1 s to 30 s in the foreground, longer in the background
-- [ ] Reset and retry at once on network change, VPN change or foreground
-- [ ] On foreground, probe the old socket and race a new one if it does not answer quickly
-- [ ] Per-session cursor resume
-- [ ] Local cache readable offline
-- [ ] WorkManager job with a network constraint flushes the outbox in the background
-- [ ] Multi-server ready data model (everything keyed by server)
-- [ ] With one server the UI never mentions servers; a second server can be added in settings
+- [x] Jetpack Compose UI
+- [x] minSdk and targetSdk 37 (Android 17; the owner changed this from 36); application id `com.johnbillion.confidence`
+- [x] Offline first: every action written to a local Room database with client ids, then sent
+- [x] Items show queued, sending, sent or failed
+- [x] A thread started offline is a local draft with its first message queued
+- [x] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
+- [x] Show no network
+- [x] Show internet up but Tailscale down (no VPN transport, or MagicDNS name does not resolve), with a button to open the Tailscale app
+- [x] Show server unreachable
+- [x] Show agent stopped
+- [x] Tailscale down: no retry loop; retry on network or VPN change plus a slow probe every 60 s
+- [x] Heartbeats
+- [x] Jittered backoff 1 s to 30 s in the foreground, longer in the background
+- [x] Reset and retry at once on network change, VPN change or foreground
+- [x] On foreground, probe the old socket and race a new one if it does not answer quickly
+- [x] Per-session cursor resume
+- [x] Local cache readable offline
+- [x] WorkManager job with a network constraint flushes the outbox in the background
+- [x] Multi-server ready data model (everything keyed by server)
+- [x] With one server the UI never mentions servers; a second server can be added in settings
 
 ## Testing
 
-- [ ] Shared YAML scenario files in one folder at the repo root, each with an id, steps and expected results
-- [ ] Android JUnit runner plays them against the sync core with a fake clock and fake network
-- [ ] Runner and format documented so a Swift runner can use the same files
-- [ ] Every reversible operation has a do-undo-original-state scenario, online and offline
-- [ ] Every permanent operation has a cancel-at-the-prompt scenario that expects nothing changed
+- [x] Shared YAML scenario files in one folder at the repo root, each with an id, steps and expected results
+- [x] Android JUnit runner plays them against the sync core with a fake clock and fake network
+- [x] Runner and format documented so a Swift runner can use the same files
+- [x] Every reversible operation has a do-undo-original-state scenario, online and offline (enforced by `ScenarioCoverageTest`)
+- [x] Every permanent operation has a cancel-at-the-prompt scenario that expects nothing changed (enforced by `ScenarioCoverageTest`)
 - [x] Server unit tests per operation
 - [x] Contract tests generated from the registry (every operation has at least one)
 - [x] Test mode with a fake agent that emits a scripted event stream
 - [x] Fault-injection proxy (drop, delay, duplicate, cut mid-stream) used by integration tests
-- [ ] Compose UI tests on the emulator: start a session offline, reconnect, answer an approval, settle
+- [x] Compose UI tests on the emulator: start a session offline, reconnect, answer an approval, settle
 - [x] CI: server tests and schema/codegen checks
-- [ ] CI: Android unit tests and build
-- [ ] README says which tests (emulator) run locally only, if CI cannot run them
+- [x] CI: Android unit tests and build
+- [x] README says which tests (emulator) run locally only, if CI cannot run them
 - [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
-- [ ] README and CONTRIBUTING: build, run and test the Android app
+- [x] README and CONTRIBUTING: build, run and test the Android app
 
 ## Report
 
