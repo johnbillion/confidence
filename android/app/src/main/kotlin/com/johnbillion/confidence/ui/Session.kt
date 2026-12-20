@@ -271,9 +271,10 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     var stopAt by remember { mutableStateOf<Long?>(null) }
     var forceStop by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val isSettled = session != null && (view.settled || session.status.wire == "settled")
     val statusNote: Pair<String, String?>? = when {
         session == null -> null
-        view.settled || session.status.wire == "settled" -> "Settled. Send a message to reopen it." to "settled-note"
+        isSettled -> "Settled. Send a message to reopen it." to "settled-note"
         view.agentStopped -> "The agent stopped. Send a message to start it again." to null
         view.waitingForYou -> "Waiting for you." to null
         else -> null
@@ -344,11 +345,18 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                         DropdownMenuItem(text = { Text("Terminal") }, onClick = { menu = false; nav.go(Screen.Terminal(sessionId)) })
-                        DropdownMenuItem(text = { Text("Settle") }, modifier = Modifier.testTag("settle"), onClick = {
-                            menu = false
-                            actions.run("sessions.settle", json("sessionId" to sessionId), "Settled")
-                            nav.home()
-                        })
+                        if (isSettled) {
+                            DropdownMenuItem(text = { Text("Unsettle") }, modifier = Modifier.testTag("unsettle"), onClick = {
+                                menu = false
+                                actions.run("sessions.reopen", json("sessionId" to sessionId), "Unsettled")
+                            })
+                        } else {
+                            DropdownMenuItem(text = { Text("Settle") }, modifier = Modifier.testTag("settle"), onClick = {
+                                menu = false
+                                actions.run("sessions.settle", json("sessionId" to sessionId), "Settled")
+                                nav.home()
+                            })
+                        }
                         DropdownMenuItem(text = { Text("Delete") }, onClick = {
                             menu = false
                             actions.run("sessions.delete", json("sessionId" to sessionId), "Moved to the trash")
