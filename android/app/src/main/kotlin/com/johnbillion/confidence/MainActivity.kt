@@ -103,7 +103,7 @@ private fun App(snackbar: SnackbarHostState) {
     ConfirmationDialog(state.current)
     when (val s = stack.last()) {
         Screen.Home -> HomeScreen(nav, snackbar)
-        is Screen.NewSession -> NewSessionScreen(s.projectId, nav, snackbar)
+        is Screen.NewSession -> NewSessionScreen(s.projectId, s.draftId, nav, snackbar)
         is Screen.Session -> SessionScreen(s.sessionId, nav, snackbar)
         is Screen.Project -> ProjectScreen(s.projectId, nav, snackbar)
         Screen.NewProject -> NewProjectScreen(nav, snackbar)

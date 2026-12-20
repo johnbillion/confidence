@@ -8,10 +8,13 @@ import com.johnbillion.confidence.data.ServerRow
 import com.johnbillion.confidence.net.NetworkSource
 import com.johnbillion.confidence.net.SyncThread
 import com.johnbillion.confidence.protocol.AgentConfig
+import com.johnbillion.confidence.protocol.AgentConfigPatch
 import com.johnbillion.confidence.protocol.ClientMessage
 import com.johnbillion.confidence.protocol.PairingLink
 import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.Project
+import com.johnbillion.confidence.protocol.ProjectKind
+import com.johnbillion.confidence.protocol.ProtocolJson
 import com.johnbillion.confidence.protocol.ResultMessage
 import com.johnbillion.confidence.protocol.ServerMessage
 import com.johnbillion.confidence.protocol.Session
@@ -38,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.net.InetAddress
@@ -53,9 +57,12 @@ data class ServerState(
     /** This device's id on the server, known after the first connection. */
     val deviceId: String?,
     val projects: List<Project>,
-    /** Sessions from the server plus local drafts (started offline, not sent yet). */
+    /** Sessions from the server, sessions started offline and not sent yet, and unsent [sessionDrafts]. */
     val sessions: List<Session>,
+    /** Sessions started offline and waiting in the outbox. */
     val draftIds: Set<String>,
+    /** New sessions typed on this device and never sent, by session id. */
+    val sessionDrafts: Map<String, SessionDraft>,
     val outbox: List<OutboxItem>,
     val confirmation: PendingConfirmation?,
     /** Events of the sessions that are open on screen. */
@@ -70,6 +77,19 @@ data class AppState(
 ) {
     val current: ServerState? get() = servers.firstOrNull { it.key == currentKey } ?: servers.firstOrNull()
 }
+
+/**
+ * A new session typed and not sent. It lives only on this device, in prefs. [id] becomes the
+ * session id when it is sent. [projectId] is the picked project, including the Home one.
+ */
+@Serializable
+data class SessionDraft(
+    val id: String,
+    val projectId: String? = null,
+    val text: String = "",
+    val config: AgentConfigPatch = AgentConfigPatch(),
+    val updatedAt: Long = 0,
+)
 
 data class UndoOfferUi(val serverKey: String, val offer: UndoOffer)
 
@@ -192,6 +212,22 @@ class Hub(
             val drafts = items.filter { it.op == "sessions.create" && it.status != OutboxStatus.Sent }
                 .mapNotNull { draftSession(it) }
                 .filter { it.id !in known }
+            val projects = cache.projects(e.serverKey)
+            // Sending removes the draft just after queueing the create, so the two can briefly overlap.
+            val queued = known + drafts.map { it.id }
+            val unsent = sessionDrafts(e.serverKey).filter { it.id !in queued }
+            val unsentSessions = unsent.map { d ->
+                Session(
+                    id = d.id,
+                    projectId = projects.firstOrNull { it.id == d.projectId && it.kind == ProjectKind.Project }?.id,
+                    title = sessionTitle(d.text),
+                    status = SessionStatus.Idle,
+                    config = AgentConfig(agent = "", permissions = PermissionMode.Ask),
+                    createdAt = d.updatedAt,
+                    lastActivityAt = d.updatedAt,
+                    lastSequence = 0,
+                )
+            }
             val row = rows.getValue(e.serverKey)
             ServerState(
                 key = e.serverKey,
@@ -200,9 +236,10 @@ class Hub(
                 connection = e.connection,
                 connected = e.isConnected,
                 deviceId = e.welcome?.deviceId ?: prefs["deviceId:${e.serverKey}"],
-                projects = cache.projects(e.serverKey),
-                sessions = drafts + sessions,
+                projects = projects,
+                sessions = unsentSessions + drafts + sessions,
                 draftIds = drafts.map { it.id }.toSet(),
+                sessionDrafts = unsent.associateBy { it.id },
                 outbox = items,
                 confirmation = e.pendingConfirmation,
                 events = open[e.serverKey].orEmpty().keys.associateWith { cache.events(e.serverKey, it) },
@@ -219,13 +256,21 @@ class Hub(
         return Session(
             id = id,
             projectId = item.input.stringField("projectId"),
-            title = prompt.lineSequence().firstOrNull()?.take(60).orEmpty().ifBlank { "New session" },
+            title = sessionTitle(prompt),
             status = SessionStatus.Idle,
             config = AgentConfig(agent = "", permissions = PermissionMode.Ask),
             createdAt = item.createdAt,
             lastActivityAt = item.createdAt,
             lastSequence = 0,
         )
+    }
+
+    private fun sessionTitle(prompt: String) = prompt.trim().lineSequence().firstOrNull()?.take(60).orEmpty().ifBlank { "New session" }
+
+    private fun sessionDrafts(serverKey: String): List<SessionDraft> {
+        val prefix = sessionDraftPrefix(serverKey)
+        return prefs.filterKeys { it.startsWith(prefix) }.values
+            .mapNotNull { runCatching { ProtocolJson.decodeFromString(SessionDraft.serializer(), it) }.getOrNull() }
     }
 
     private fun engine(key: String?): SyncEngine? = engines[key ?: _state.value.current?.key] ?: engines.values.firstOrNull()
@@ -275,6 +320,38 @@ class Hub(
     private fun setPrefNow(key: String, value: String) {
         prefs[key] = value
         dao.putPref(PrefRow(key, value))
+    }
+
+    /** Returns false when there was nothing to remove. */
+    private fun removePrefNow(key: String): Boolean {
+        if (prefs.remove(key) == null) return false
+        dao.deletePref(key)
+        return true
+    }
+
+    /** Saves a new session that hasn't been sent. Blank text removes it. */
+    fun saveSessionDraft(serverKey: String, draft: SessionDraft) = sync.post {
+        val key = sessionDraftPrefix(serverKey) + draft.id
+        if (draft.text.isBlank()) {
+            if (removePrefNow(key)) publishNow()
+            return@post
+        }
+        val old = prefs[key]?.let { runCatching { ProtocolJson.decodeFromString(SessionDraft.serializer(), it) }.getOrNull() }
+        // Opening a draft without changing it keeps its place in the list.
+        if (old != null && old == draft.copy(updatedAt = old.updatedAt)) return@post
+        setPrefNow(key, ProtocolJson.encodeToString(SessionDraft.serializer(), draft))
+        publishNow()
+    }
+
+    fun discardSessionDraft(serverKey: String, id: String) = sync.post {
+        if (removePrefNow(sessionDraftPrefix(serverKey) + id)) publishNow()
+    }
+
+    /** Saves the unsent text of an existing session's message box. Blank text removes it. */
+    fun saveMessageDraft(serverKey: String, sessionId: String, text: String) = sync.post {
+        val key = messageDraftKey(serverKey, sessionId)
+        val changed = if (text.isBlank()) removePrefNow(key) else (prefs[key] != text).also { if (it) setPrefNow(key, text) }
+        if (changed) publishNow()
     }
 
     /** Returns the command id at once, so the UI can offer Undo before the command is even sent. */
@@ -342,6 +419,10 @@ class Hub(
     fun isConnected(serverKey: String?): Boolean = _state.value.servers.firstOrNull { it.key == serverKey }?.connected == true
 
     companion object {
+        fun sessionDraftPrefix(serverKey: String) = "sessionDraft:$serverKey:"
+
+        fun messageDraftKey(serverKey: String, sessionId: String) = "messageDraft:$serverKey:$sessionId"
+
         /** `box.tail1234.ts.net` → `wss://box.tail1234.ts.net/ws`. Full URLs are kept. */
         fun serverUrl(address: String): String {
             val a = address.trim().trimEnd('/')

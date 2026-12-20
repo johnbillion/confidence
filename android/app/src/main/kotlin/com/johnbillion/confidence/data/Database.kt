@@ -99,6 +99,9 @@ interface ConfidenceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun putPref(row: PrefRow)
+
+    @Query("DELETE FROM prefs WHERE `key` = :key")
+    fun deletePref(key: String)
 }
 
 @Database(

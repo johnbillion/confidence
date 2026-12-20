@@ -49,7 +49,8 @@ import com.johnbillion.confidence.sync.OutboxStatus
 
 sealed interface Screen {
     data object Home : Screen
-    data class NewSession(val projectId: String?) : Screen
+    /** [draftId] reopens an unsent new session. */
+    data class NewSession(val projectId: String?, val draftId: String? = null) : Screen
     data class Session(val sessionId: String) : Screen
     data class Project(val projectId: String) : Screen
     data object NewProject : Screen
@@ -70,7 +71,8 @@ interface Nav {
 fun activeSessions(server: ServerState): List<Session> =
     server.sessions.filter { it.trashedAt == null && it.status != SessionStatus.Settled }.sortedByDescending { it.lastActivityAt }
 
-fun sessionStatusLabel(s: Session, draft: Boolean) = when {
+fun sessionStatusLabel(s: Session, draft: Boolean, unsent: Boolean = false) = when {
+    unsent -> "Draft"
     draft -> "Not sent yet"
     else -> when (s.status) {
         SessionStatus.Idle -> "Unsettled"
@@ -170,10 +172,13 @@ fun SectionTitle(text: String) {
 fun SessionRow(s: Session, server: ServerState, nav: Nav, trailing: @Composable (() -> Unit)? = null) {
     val project = server.projects.firstOrNull { it.id == s.projectId }?.name ?: "No project"
     val draft = s.id in server.draftIds
+    val unsent = server.sessionDrafts[s.id]
     ListItem(
-        supportingContent = { Text("$project · ${sessionStatusLabel(s, draft)} · ${ago(s.lastActivityAt)}") },
+        supportingContent = { Text("$project · ${sessionStatusLabel(s, draft, unsent != null)} · ${ago(s.lastActivityAt)}") },
         trailingContent = trailing,
-        modifier = Modifier.clickable { nav.go(Screen.Session(s.id)) }.testTag("session-row"),
+        modifier = Modifier.clickable {
+            nav.go(if (unsent != null) Screen.NewSession(unsent.projectId, unsent.id) else Screen.Session(s.id))
+        }.testTag("session-row"),
     ) { Text(s.title, maxLines = 1) }
 }
 

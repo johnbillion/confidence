@@ -355,6 +355,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it.
 - **Delete:** a separate action from the list (swipe on Android, context menu on macOS). It moves the session to the trash, with Undo; deleting it for good from the trash asks first.
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
+- **Drafts:** text typed and not sent is kept on the device. A new session that was never sent shows in the session lists as a draft, with its project and agent options, and opens back into the start screen with the text filled in. An unsent message in an existing session is put back in its message box. Clearing the text or sending removes the draft. Drafts are per device and never reach the server.
 
 **Status**
 
@@ -371,6 +372,8 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
 - [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
 - [x] Active list screen in the app
+- [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
+- [x] App: an unsent message in an existing session is saved and put back in the message box
 
 **Fork a session**
 

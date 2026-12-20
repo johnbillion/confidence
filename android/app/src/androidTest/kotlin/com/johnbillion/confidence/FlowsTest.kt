@@ -1,9 +1,11 @@
 package com.johnbillion.confidence
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -51,6 +53,41 @@ class FlowsTest {
             compose.waitUntilDoesNotExist(hasTestTag("message-status"), 5_000)
             val changes = t.onServer { ran.map { it.op }.filter { it.startsWith("sessions.") && Operations.all[it]?.kind != OperationKind.Read } }
             assertEquals(listOf("sessions.create"), changes)
+        }
+    }
+
+    @Test
+    fun anUnsentNewSessionIsKeptAsADraft() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 10_000)
+            compose.onNodeWithTag("new-session").performClick()
+            compose.onNodeWithTag("message-input").performTextInput("half a thought")
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Draft", substring = true), 5_000)
+            compose.onNodeWithText("half a thought").performClick()
+            compose.onNodeWithTag("message-input").assertTextEquals("half a thought")
+            compose.onNodeWithTag("send").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("You said: half a thought"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Unsettled", substring = true), 5_000)
+            compose.onNodeWithText("Draft", substring = true).assertDoesNotExist()
+            assertEquals(1, t.onServer { sessions.size })
+        }
+    }
+
+    @Test
+    fun anUnsentMessageIsPutBack() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("first")
+            compose.waitUntilAtLeastOneExists(hasText("You said: first"), 10_000)
+            compose.onNodeWithTag("message-input").performTextInput("second, not sent")
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-row"), 5_000)
+            compose.onNodeWithTag("session-row").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("You said: first"), 10_000)
+            compose.onNodeWithTag("message-input").assertTextEquals("second, not sent")
         }
     }
 
