@@ -22,13 +22,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Lint
+  actionlint:
+    name: Actionlint
+    runs-on: ubuntu-24.04
     permissions:
-      security-events: write # Required for codeql-action/upload-sarif to upload SARIF files.
-      actions: read          # Needed for codeql-action/upload-sarif to read workflow run info.
-      contents: read         # Needed to clone the repo.
-    uses: johnbillion/plugin-infrastructure/.github/workflows/reusable-workflow-lint.yml@b10f3df5caee83f5f1e11efcc44ed314706b053c # 4.1.0
+      contents: read # Needed to clone the repo.
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run actionlint
+        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # v1.7.12
+        with:
+          args: "-color -verbose"
+
+  # Findings are reported as annotations rather than uploaded as SARIF, because code
+  # scanning needs GitHub Advanced Security on a private repo.
+  zizmor:
+    name: Zizmor
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # Needed to clone the repo.
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+
+      # Exits non-zero when there are findings. The SARIF format disables exit codes.
+      - name: Run zizmor
+        run: uvx zizmor@1.32.0 --persona=auditor --format=github --strict-collection .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   lockfile:
     name: Verify actions lockfile

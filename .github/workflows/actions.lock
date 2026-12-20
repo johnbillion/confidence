@@ -11,6 +11,7 @@ workflows:
         - 'gradle/actions@v6.5.0'
     '.github/workflows/lint-workflows.yml':
         - 'actions/checkout@v7.0.1'
+        - 'astral-sh/setup-uv@v10.4.2'
         - 'github/gh-actions-lock@verify/v0.5.1'
 dependencies:
     'actions/checkout@v7.0.1':
@@ -33,6 +34,11 @@ dependencies:
         commit: 'sha1-be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd'
         owner_id: 69522701
         repo_id: 286780795
+    'astral-sh/setup-uv@v10.4.2':
+        ref: 'v10.4.2'
+        commit: 'sha1-36300bab3f61b84e19f32b6bd26b7897f3c7e951'
+        owner_id: 115962839
+        repo_id: 846733598
     'github/gh-actions-lock@verify/v0.5.1':
         ref: 'verify/v0.5.1'
         commit: 'sha1-5fa07d19c267d19e29f4341f10fdf7f516375038'
