@@ -2,6 +2,7 @@ package com.johnbillion.confidence
 
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -53,7 +54,7 @@ class FlowsTest {
             compose.waitUntilAtLeastOneExists(hasText("hello from the train"), 5_000)
             compose.onNodeWithTag("message-status").assertExists()
             compose.onNodeWithText("Queued").assertExists()
-            compose.onNodeWithText("No network", substring = true).assertExists()
+            compose.waitUntilAtLeastOneExists(hasText("No network", substring = true), 5_000)
             // Starting a session is a create: it can be deleted later, so there is no Undo.
             compose.onNodeWithText("Undo").assertDoesNotExist()
             assertTrue(t.onServer { received.isEmpty() })
@@ -160,8 +161,9 @@ class FlowsTest {
             compose.waitUntilAtLeastOneExists(hasText("You said: tidy up"), 10_000)
             compose.onNodeWithTag("session-menu").performClick()
             compose.onNodeWithTag("settle").performClick()
-            compose.waitUntilAtLeastOneExists(hasTestTag("settled-note"), 10_000)
-            assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
+            compose.waitUntil(10_000) { t.onServer { sessions.values.single().status } == SessionStatus.Settled }
+            compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 5_000)
+            compose.onNodeWithTag("session-menu").assertDoesNotExist()
         }
     }
 
@@ -181,6 +183,23 @@ class FlowsTest {
             compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
             compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
             assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
+        }
+    }
+
+    @Test
+    fun aSessionSwipedToSettleInAProjectListComesBackSettled() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("swipe me here")
+            compose.waitUntilAtLeastOneExists(hasText("You said: swipe me here"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Unsettled"), 10_000)
+            compose.onNodeWithText("No project").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-swipe"), 5_000)
+
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
+            compose.waitUntilAtLeastOneExists(hasText("Settled"), 10_000)
+            compose.onNodeWithText("swipe me here").assertIsDisplayed()
         }
     }
 

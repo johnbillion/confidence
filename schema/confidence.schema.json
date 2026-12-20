@@ -192,11 +192,12 @@
     },
     "SessionStatus": {
       "type": "string",
-      "description": "`waiting` means the session waits for you (an approval or question).",
+      "description": "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself.",
       "enum": [
         "idle",
         "running",
         "waiting",
+        "background",
         "settled",
         "error"
       ]
@@ -868,6 +869,18 @@
         "type"
       ]
     },
+    "ReopenedEvent": {
+      "type": "object",
+      "description": "A settled session was reopened without a new message, for example by undoing a settle.",
+      "properties": {
+        "type": {
+          "const": "reopened"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
     "EventBody": {
       "oneOf": [
         {
@@ -923,6 +936,9 @@
         },
         {
           "$ref": "#/$defs/SettledEvent"
+        },
+        {
+          "$ref": "#/$defs/ReopenedEvent"
         }
       ]
     },
@@ -2202,9 +2218,38 @@
       }
     },
     "sessions.settle": {
-      "kind": "change",
+      "kind": "reversible",
+      "undo": "sessions.reopen",
       "agent": "deny",
       "description": "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.reopen": {
+      "kind": "reversible",
+      "undo": "sessions.settle",
+      "agent": "deny",
+      "description": "Reopen a settled session without sending a message. The agent starts again with the next message; terminals closed by settling stay closed.",
       "input": {
         "type": "object",
         "properties": {

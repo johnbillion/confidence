@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
@@ -65,6 +66,7 @@ sealed interface Screen {
     data class Project(val projectId: String) : Screen
     data object NewProject : Screen
     data object Trash : Screen
+    data object Settled : Screen
     data object Settings : Screen
     data object UndoHistory : Screen
     data class Terminal(val sessionId: String) : Screen
@@ -75,11 +77,15 @@ interface Nav {
     fun go(screen: Screen)
     fun replace(screen: Screen)
     fun back()
+    fun home()
 }
 
 /** Sessions that need attention: running, waiting for you and unsettled, newest activity first. */
 fun activeSessions(server: ServerState): List<Session> =
     server.sessions.filter { it.trashedAt == null && it.status != SessionStatus.Settled }.sortedByDescending { it.lastActivityAt }
+
+fun settledSessions(server: ServerState): List<Session> =
+    server.sessions.filter { it.trashedAt == null && it.status == SessionStatus.Settled }.sortedByDescending { it.lastActivityAt }
 
 /** Short labels, because they sit under the icon in the narrow status column. */
 fun sessionStatusLabel(s: Session, draft: Boolean, unsent: Boolean = false) = when {
@@ -89,6 +95,7 @@ fun sessionStatusLabel(s: Session, draft: Boolean, unsent: Boolean = false) = wh
         SessionStatus.Idle -> "Unsettled"
         SessionStatus.Running -> "Running"
         SessionStatus.Waiting -> "Waiting"
+        SessionStatus.Background -> "Background"
         SessionStatus.Settled -> "Settled"
         SessionStatus.Error -> "Error"
     }
@@ -101,6 +108,7 @@ fun sessionStatusIcon(s: Session, draft: Boolean, unsent: Boolean = false): Imag
         SessionStatus.Idle -> Icons.Outlined.PauseCircle
         SessionStatus.Running -> Icons.Filled.PlayCircle
         SessionStatus.Waiting -> Icons.Filled.NotificationsActive
+        SessionStatus.Background -> Icons.Filled.HourglassTop
         SessionStatus.Settled -> Icons.Filled.CheckCircle
         SessionStatus.Error -> Icons.Filled.Error
     }
@@ -111,7 +119,7 @@ fun SessionStatusColumn(s: Session, draft: Boolean, unsent: Boolean) {
     val colors = MaterialTheme.colorScheme
     val tint = when {
         unsent || draft -> colors.onSurfaceVariant
-        s.status == SessionStatus.Running -> colors.primary
+        s.status == SessionStatus.Running || s.status == SessionStatus.Background -> colors.primary
         s.status == SessionStatus.Waiting -> colors.tertiary
         s.status == SessionStatus.Error -> colors.error
         else -> colors.onSurfaceVariant
@@ -163,7 +171,7 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { AppSnackbarHost(snackbar) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { nav.go(Screen.NewSession(null)) },
@@ -183,6 +191,12 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
                 if (active.isEmpty()) item { Text("Nothing running or waiting.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium) }
                 items(active, key = { "s:" + it.id }) { s -> SwipeableSessionRow(s, server, nav) }
                 item {
+                    ListItem(
+                        trailingContent = { Text("${settledSessions(server).size}") },
+                        modifier = Modifier.clickable { nav.go(Screen.Settled) }.testTag("open-settled"),
+                    ) { Text("Settled sessions") }
+                }
+                item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         SectionTitle("Projects")
                         TextButton(onClick = { nav.go(Screen.NewProject) }, modifier = Modifier.padding(end = 8.dp).testTag("add-project")) { Text("Add project") }
@@ -197,6 +211,23 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
                     ) { Text(p.name) }
                 }
                 item { Box(Modifier.padding(40.dp)) }
+            }
+        }
+    }
+}
+
+/** Settled sessions across projects, newest activity first. */
+@Composable
+fun SettledScreen(nav: Nav, snackbar: SnackbarHostState) {
+    val state by appState()
+    val server = state.current ?: return
+    val settled = settledSessions(server)
+    Scaffold(topBar = { BackBar("Settled", nav) }, snackbarHost = { AppSnackbarHost(snackbar) }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            ConnectionBanner(server)
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (settled.isEmpty()) item { Text("No settled sessions.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
+                items(settled, key = { it.id }) { s -> SwipeableSessionRow(s, server, nav) }
             }
         }
     }
@@ -253,6 +284,7 @@ fun opLabel(op: String) = when (op) {
     "sessions.configure" -> "Changing agent settings"
     "sessions.rename" -> "Renaming"
     "sessions.settle" -> "Settling"
+    "sessions.reopen" -> "Reopening"
     "sessions.delete" -> "Deleting"
     "sessions.restore" -> "Restoring"
     "sessions.purge" -> "Deleting for good"

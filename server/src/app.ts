@@ -127,7 +127,7 @@ export class App {
     }
     // Sessions that were running when the server stopped are idle now.
     for (const s of this.store.listSessions({ view: 'active' })) {
-      if (s.status === 'running' || s.status === 'waiting') this.store.updateSession(s.id, { status: 'idle' });
+      if (s.status === 'running' || s.status === 'waiting' || s.status === 'background') this.store.updateSession(s.id, { status: 'idle' });
     }
     this.purgeTrash();
     this.purgeTimer = setInterval(() => this.purgeTrash(), 60 * 60 * 1000);

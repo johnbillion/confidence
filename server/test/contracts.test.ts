@@ -214,6 +214,17 @@ const contracts: Contracts = {
   ],
   'sessions.rename': [{ name: 'renames', input: async (c) => ({ sessionId: await c.session(), title: 'New title' }), expect: (o) => assert.equal(o.session.title, 'New title') }],
   'sessions.settle': [{ name: 'settles and keeps history', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => { assert.equal(o.session.status, 'settled'); assert.ok(o.session.lastSequence > 0); } }],
+  'sessions.reopen': [
+    {
+      name: 'reopens a settled session',
+      input: async (c) => {
+        const sessionId = await c.session();
+        await c.run('sessions.settle', { sessionId });
+        return { sessionId };
+      },
+      expect: (o) => assert.equal(o.session.status, 'idle'),
+    },
+  ],
   'sessions.delete': [{ name: 'moves to the trash with a purge date 30 days on', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => assert.equal(o.session.purgeAt! - o.session.trashedAt!, 30 * 86400000) }],
   'sessions.restore': [
     {

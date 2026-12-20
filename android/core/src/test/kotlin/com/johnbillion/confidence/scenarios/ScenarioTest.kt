@@ -136,7 +136,8 @@ class ScenarioTest(private val id: String, private val scenario: Map<String, Any
             val m = x.map()
             val sid = m["id"] as String
             server.sessions[sid] = Session(
-                id = sid, projectId = m["projectId"] as String?, title = m["title"] as String, status = SessionStatus.Idle,
+                id = sid, projectId = m["projectId"] as String?, title = m["title"] as String,
+                status = (m["status"] as String?)?.let { w -> SessionStatus.entries.first { it.wire == w } } ?: SessionStatus.Idle,
                 config = AgentConfig(agent = "fake", permissions = PermissionMode.Ask), createdAt = 0, lastActivityAt = 0, lastSequence = 0,
                 trashedAt = if (m["trashed"] == true) 0 else null,
             )
@@ -257,6 +258,7 @@ class ScenarioTest(private val id: String, private val scenario: Map<String, Any
                     for ((f, fv) in fields.map()) when (f) {
                         "title" -> assertEquals(where("session $sid title"), fv, s.title)
                         "trashed" -> assertEquals(where("session $sid trashed"), fv, s.trashedAt != null)
+                        "status" -> assertEquals(where("session $sid status"), fv, s.status.wire)
                         "model" -> assertEquals(where("session $sid model"), fv, s.config.model)
                         "nextModel" -> assertEquals(where("session $sid nextModel"), fv, s.nextConfig?.model)
                         else -> error(where("unknown session field $f"))

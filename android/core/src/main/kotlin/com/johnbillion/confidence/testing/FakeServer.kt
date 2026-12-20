@@ -31,6 +31,7 @@ import com.johnbillion.confidence.protocol.ServerMessage
 import com.johnbillion.confidence.protocol.Session
 import com.johnbillion.confidence.protocol.SessionEventMessage
 import com.johnbillion.confidence.protocol.SessionStatus
+import com.johnbillion.confidence.protocol.ReopenedEvent
 import com.johnbillion.confidence.protocol.SettledEvent
 import com.johnbillion.confidence.protocol.StoredEvent
 import com.johnbillion.confidence.protocol.SubscribeMessage
@@ -320,9 +321,17 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
             }
             "sessions.settle" -> {
                 val s = session(i.str("sessionId")!!)
+                if (s.status == SessionStatus.Settled) return sessionOut(s) to null
                 sessions[s.id] = s.copy(status = SessionStatus.Settled)
                 emit(s.id, SettledEvent())
-                sessionOut(sessions[s.id]!!) to null
+                sessionOut(sessions[s.id]!!) to (obj("sessionId" to s.id) to "Settled ${s.title}")
+            }
+            "sessions.reopen" -> {
+                val s = session(i.str("sessionId")!!)
+                if (s.status != SessionStatus.Settled) return sessionOut(s) to null
+                sessions[s.id] = s.copy(status = SessionStatus.Idle)
+                emit(s.id, ReopenedEvent())
+                sessionOut(sessions[s.id]!!) to (obj("sessionId" to s.id) to "Reopened ${s.title}")
             }
             "sessions.delete" -> {
                 val s = session(i.str("sessionId")!!)

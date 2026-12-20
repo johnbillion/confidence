@@ -86,12 +86,13 @@ data class FsEntry(
     val isGitRepo: Boolean? = null,
 )
 
-/** `waiting` means the session waits for you (an approval or question). */
+/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. */
 @Serializable
 enum class SessionStatus(val wire: String) {
     @SerialName("idle") Idle("idle"),
     @SerialName("running") Running("running"),
     @SerialName("waiting") Waiting("waiting"),
+    @SerialName("background") Background("background"),
     @SerialName("settled") Settled("settled"),
     @SerialName("error") Error("error");
 }
@@ -385,6 +386,15 @@ class SettledEvent : EventBody {
     override fun equals(other: Any?): Boolean = other is SettledEvent
     override fun hashCode(): Int = "SettledEvent".hashCode()
     override fun toString(): String = "SettledEvent"
+}
+
+/** A settled session was reopened without a new message, for example by undoing a settle. */
+@Serializable
+@SerialName("reopened")
+class ReopenedEvent : EventBody {
+    override fun equals(other: Any?): Boolean = other is ReopenedEvent
+    override fun hashCode(): Int = "ReopenedEvent".hashCode()
+    override fun toString(): String = "ReopenedEvent"
 }
 
 @Serializable
@@ -857,6 +867,16 @@ data class SessionsSettleOutput(
 )
 
 @Serializable
+data class SessionsReopenInput(
+    val sessionId: String,
+)
+
+@Serializable
+data class SessionsReopenOutput(
+    val session: Session,
+)
+
+@Serializable
 data class SessionsDeleteInput(
     val sessionId: String,
 )
@@ -1067,6 +1087,7 @@ object Operations {
     const val SESSIONS_CONFIGURE: String = "sessions.configure"
     const val SESSIONS_RENAME: String = "sessions.rename"
     const val SESSIONS_SETTLE: String = "sessions.settle"
+    const val SESSIONS_REOPEN: String = "sessions.reopen"
     const val SESSIONS_DELETE: String = "sessions.delete"
     const val SESSIONS_RESTORE: String = "sessions.restore"
     const val SESSIONS_PURGE: String = "sessions.purge"
@@ -1104,7 +1125,8 @@ object Operations {
         OperationSpec("sessions.stop", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", SessionsStopInput.serializer(), SessionsStopOutput.serializer()),
         OperationSpec("sessions.configure", OperationKind.Reversible, AgentPolicy.Ask, true, "sessions.configure", null, null, "Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.", SessionsConfigureInput.serializer(), SessionsConfigureOutput.serializer()),
         OperationSpec("sessions.rename", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.rename", null, null, "Change a session's title.", SessionsRenameInput.serializer(), SessionsRenameOutput.serializer()),
-        OperationSpec("sessions.settle", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.", SessionsSettleInput.serializer(), SessionsSettleOutput.serializer()),
+        OperationSpec("sessions.settle", OperationKind.Reversible, AgentPolicy.Deny, false, "sessions.reopen", null, null, "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.", SessionsSettleInput.serializer(), SessionsSettleOutput.serializer()),
+        OperationSpec("sessions.reopen", OperationKind.Reversible, AgentPolicy.Deny, false, "sessions.settle", null, null, "Reopen a settled session without sending a message. The agent starts again with the next message; terminals closed by settling stay closed.", SessionsReopenInput.serializer(), SessionsReopenOutput.serializer()),
         OperationSpec("sessions.delete", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.restore", null, null, "Move a session to the trash. The trash empties after 30 days.", SessionsDeleteInput.serializer(), SessionsDeleteOutput.serializer()),
         OperationSpec("sessions.restore", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.delete", null, null, "Bring a session back from the trash.", SessionsRestoreInput.serializer(), SessionsRestoreOutput.serializer()),
         OperationSpec("sessions.purge", OperationKind.Permanent, AgentPolicy.Ask, false, null, null, "Are you sure? This deletes the session and its history for good.", "Delete a trashed session for good.", SessionsPurgeInput.serializer(), SessionsPurgeOutput.serializer()),
@@ -1172,6 +1194,7 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "TitleChangedEvent" to EventBody.serializer(),
     "NoticeEvent" to EventBody.serializer(),
     "SettledEvent" to EventBody.serializer(),
+    "ReopenedEvent" to EventBody.serializer(),
     "EventBody" to EventBody.serializer(),
     "StoredEvent" to StoredEvent.serializer(),
     "UndoEntry" to UndoEntry.serializer(),
@@ -1241,6 +1264,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "SessionsRenameOutput" to SessionsRenameOutput.serializer(),
     "SessionsSettleInput" to SessionsSettleInput.serializer(),
     "SessionsSettleOutput" to SessionsSettleOutput.serializer(),
+    "SessionsReopenInput" to SessionsReopenInput.serializer(),
+    "SessionsReopenOutput" to SessionsReopenOutput.serializer(),
     "SessionsDeleteInput" to SessionsDeleteInput.serializer(),
     "SessionsDeleteOutput" to SessionsDeleteOutput.serializer(),
     "SessionsRestoreInput" to SessionsRestoreInput.serializer(),

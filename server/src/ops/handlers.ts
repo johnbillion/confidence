@@ -252,9 +252,21 @@ export const handlers: Handlers = {
   },
 
   'sessions.settle': async ({ sessionId }, { app }) => {
-    requireSession(app, sessionId);
+    const s = requireSession(app, sessionId);
     await app.runtime.settle(sessionId);
-    return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
+    const output = { session: app.sessionView(requireSession(app, sessionId)) };
+    // Undoing a settle of an already settled session would wrongly reopen it.
+    if (s.status === 'settled') return { output };
+    return { output, undo: { input: { sessionId }, description: `Settled "${s.title}"` } };
+  },
+
+  'sessions.reopen': ({ sessionId }, { app }) => {
+    const s = requireSession(app, sessionId);
+    if (s.trashedAt) throw invalid('This session is in the trash. Restore it first.');
+    app.runtime.reopen(sessionId);
+    const output = { session: app.sessionView(requireSession(app, sessionId)) };
+    if (s.status !== 'settled') return { output };
+    return { output, undo: { input: { sessionId }, description: `Reopened "${s.title}"` } };
   },
 
   'sessions.delete': async ({ sessionId }, { app }) => {
@@ -302,7 +314,7 @@ export const handlers: Handlers = {
     };
     app.store.insertSession(target);
     const history = compactEvents(app.events.read(sessionId, 0, 100000, atSequence)).filter(
-      (e) => !['approvalRequested', 'approvalResolved', 'agentState', 'settled', 'configChanged'].includes(e.body.type),
+      (e) => !['approvalRequested', 'approvalResolved', 'agentState', 'settled', 'reopened', 'configChanged'].includes(e.body.type),
     );
     for (const e of history) app.runtime.emit(newSessionId, e.body);
     const native = await app.runtime.forkNative(source, target, atSequence);

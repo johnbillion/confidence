@@ -97,6 +97,44 @@ scenarios:
       - network: online
       - expect: {serverRan: [], server: {sessions: {s1: {title: Hello}}}}
 
+  # ---------------------------------------------------------------- sessions.settle
+  - id: undo.sessions.settle.online
+    title: Settle a session, then undo it, online
+    given: {server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.settle, input: {sessionId: s1}}
+      - expect: {server: {sessions: {s1: {status: settled}}}, undoOffered: 1}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {sessions: {s1: {status: idle}}}, serverRan: [sessions.settle, undo.run]}
+  - id: undo.sessions.settle.offline
+    title: Settle a session offline, then undo it before it is sent
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.settle, input: {sessionId: s1}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {sessions: {s1: {status: idle}}}}
+
+  # ---------------------------------------------------------------- sessions.reopen
+  - id: undo.sessions.reopen.online
+    title: Reopen a settled session, then undo it, online
+    given: {server: {sessions: [{id: s1, title: Hello, status: settled}]}}
+    steps:
+      - user: {op: sessions.reopen, input: {sessionId: s1}}
+      - expect: {server: {sessions: {s1: {status: idle}}}, undoOffered: 1}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {sessions: {s1: {status: settled}}}, serverRan: [sessions.reopen, undo.run]}
+  - id: undo.sessions.reopen.offline
+    title: Reopen a settled session offline, then undo it before it is sent
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello, status: settled}]}}
+    steps:
+      - user: {op: sessions.reopen, input: {sessionId: s1}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {sessions: {s1: {status: settled}}}}
+
   # ---------------------------------------------------------------- sessions.delete
   - id: undo.sessions.delete.online
     title: Move a session to the trash, then undo it, online

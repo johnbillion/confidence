@@ -63,8 +63,8 @@ export type FsEntry = {
   isGitRepo?: boolean;
 };
 
-/** `waiting` means the session waits for you (an approval or question). */
-export type SessionStatus = "idle" | "running" | "waiting" | "settled" | "error";
+/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. */
+export type SessionStatus = "idle" | "running" | "waiting" | "background" | "settled" | "error";
 
 export type ForkMethod = "native" | "replay";
 
@@ -275,7 +275,12 @@ export type SettledEvent = {
   type: "settled";
 };
 
-export type EventBody = TurnStartedEvent | TurnEndedEvent | UserMessageEvent | TextDeltaEvent | MessageEvent | ReasoningDeltaEvent | ReasoningEvent | ToolCallEvent | ToolResultEvent | FileChangeEvent | PlanEvent | ApprovalRequestedEvent | ApprovalResolvedEvent | AgentStateEvent | ConfigChangedEvent | TitleChangedEvent | NoticeEvent | SettledEvent;
+/** A settled session was reopened without a new message, for example by undoing a settle. */
+export type ReopenedEvent = {
+  type: "reopened";
+};
+
+export type EventBody = TurnStartedEvent | TurnEndedEvent | UserMessageEvent | TextDeltaEvent | MessageEvent | ReasoningDeltaEvent | ReasoningEvent | ToolCallEvent | ToolResultEvent | FileChangeEvent | PlanEvent | ApprovalRequestedEvent | ApprovalResolvedEvent | AgentStateEvent | ConfigChangedEvent | TitleChangedEvent | NoticeEvent | SettledEvent | ReopenedEvent;
 
 export type StoredEvent = {
   sessionId: string;
@@ -659,6 +664,14 @@ export type SessionsSettleOutput = {
   session: Session;
 };
 
+export type SessionsReopenInput = {
+  sessionId: string;
+};
+
+export type SessionsReopenOutput = {
+  session: Session;
+};
+
 export type SessionsDeleteInput = {
   sessionId: string;
 };
@@ -824,6 +837,7 @@ export interface OperationMap {
   "sessions.configure": { input: SessionsConfigureInput; output: SessionsConfigureOutput };
   "sessions.rename": { input: SessionsRenameInput; output: SessionsRenameOutput };
   "sessions.settle": { input: SessionsSettleInput; output: SessionsSettleOutput };
+  "sessions.reopen": { input: SessionsReopenInput; output: SessionsReopenOutput };
   "sessions.delete": { input: SessionsDeleteInput; output: SessionsDeleteOutput };
   "sessions.restore": { input: SessionsRestoreInput; output: SessionsRestoreOutput };
   "sessions.purge": { input: SessionsPurgeInput; output: SessionsPurgeOutput };
@@ -876,7 +890,8 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.stop": {"name":"sessions.stop","kind":"change","agent":"deny","setting":false,"description":"Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.","inputType":"SessionsStopInput","outputType":"SessionsStopOutput"},
   "sessions.configure": {"name":"sessions.configure","kind":"reversible","agent":"ask","setting":true,"undo":"sessions.configure","description":"Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.","inputType":"SessionsConfigureInput","outputType":"SessionsConfigureOutput"},
   "sessions.rename": {"name":"sessions.rename","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.rename","description":"Change a session's title.","inputType":"SessionsRenameInput","outputType":"SessionsRenameOutput"},
-  "sessions.settle": {"name":"sessions.settle","kind":"change","agent":"deny","setting":false,"description":"Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.","inputType":"SessionsSettleInput","outputType":"SessionsSettleOutput"},
+  "sessions.settle": {"name":"sessions.settle","kind":"reversible","agent":"deny","setting":false,"undo":"sessions.reopen","description":"Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.","inputType":"SessionsSettleInput","outputType":"SessionsSettleOutput"},
+  "sessions.reopen": {"name":"sessions.reopen","kind":"reversible","agent":"deny","setting":false,"undo":"sessions.settle","description":"Reopen a settled session without sending a message. The agent starts again with the next message; terminals closed by settling stay closed.","inputType":"SessionsReopenInput","outputType":"SessionsReopenOutput"},
   "sessions.delete": {"name":"sessions.delete","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.restore","description":"Move a session to the trash. The trash empties after 30 days.","inputType":"SessionsDeleteInput","outputType":"SessionsDeleteOutput"},
   "sessions.restore": {"name":"sessions.restore","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.delete","description":"Bring a session back from the trash.","inputType":"SessionsRestoreInput","outputType":"SessionsRestoreOutput"},
   "sessions.purge": {"name":"sessions.purge","kind":"permanent","agent":"ask","setting":false,"confirm":"Are you sure? This deletes the session and its history for good.","description":"Delete a trashed session for good.","inputType":"SessionsPurgeInput","outputType":"SessionsPurgeOutput"},
@@ -1085,11 +1100,12 @@ export const schemaTypes: Record<string, unknown> = {
   },
   "SessionStatus": {
     "type": "string",
-    "description": "`waiting` means the session waits for you (an approval or question).",
+    "description": "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself.",
     "enum": [
       "idle",
       "running",
       "waiting",
+      "background",
       "settled",
       "error"
     ]
@@ -1761,6 +1777,18 @@ export const schemaTypes: Record<string, unknown> = {
       "type"
     ]
   },
+  "ReopenedEvent": {
+    "type": "object",
+    "description": "A settled session was reopened without a new message, for example by undoing a settle.",
+    "properties": {
+      "type": {
+        "const": "reopened"
+      }
+    },
+    "required": [
+      "type"
+    ]
+  },
   "EventBody": {
     "oneOf": [
       {
@@ -1816,6 +1844,9 @@ export const schemaTypes: Record<string, unknown> = {
       },
       {
         "$ref": "#/$defs/SettledEvent"
+      },
+      {
+        "$ref": "#/$defs/ReopenedEvent"
       }
     ]
   },
@@ -3009,6 +3040,28 @@ export const schemaTypes: Record<string, unknown> = {
       "session"
     ]
   },
+  "SessionsReopenInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "sessionId"
+    ]
+  },
+  "SessionsReopenOutput": {
+    "type": "object",
+    "properties": {
+      "session": {
+        "$ref": "#/$defs/Session"
+      }
+    },
+    "required": [
+      "session"
+    ]
+  },
   "SessionsDeleteInput": {
     "type": "object",
     "properties": {
@@ -3427,5 +3480,5 @@ export const schemaTypes: Record<string, unknown> = {
 };
 
 /** Union member -> discriminator value, and union -> members. */
-export const unionMembers: Record<string, string[]> = {"EventBody":["TurnStartedEvent","TurnEndedEvent","UserMessageEvent","TextDeltaEvent","MessageEvent","ReasoningDeltaEvent","ReasoningEvent","ToolCallEvent","ToolResultEvent","FileChangeEvent","PlanEvent","ApprovalRequestedEvent","ApprovalResolvedEvent","AgentStateEvent","ConfigChangedEvent","TitleChangedEvent","NoticeEvent","SettledEvent"],"ClientMessage":["HelloMessage","CommandMessage","SubscribeMessage","UnsubscribeMessage","PingMessage","TerminalAttachMessage","TerminalInputMessage","TerminalResizeMessage","TerminalDetachMessage"],"ServerMessage":["WelcomeMessage","ResultMessage","SessionEventMessage","SnapshotMessage","PongMessage","ChangedMessage","TerminalOutputMessage","TerminalExitMessage","ErrorMessage"]};
-export const unionOf: Record<string, string> = {"TurnStartedEvent":"EventBody","TurnEndedEvent":"EventBody","UserMessageEvent":"EventBody","TextDeltaEvent":"EventBody","MessageEvent":"EventBody","ReasoningDeltaEvent":"EventBody","ReasoningEvent":"EventBody","ToolCallEvent":"EventBody","ToolResultEvent":"EventBody","FileChangeEvent":"EventBody","PlanEvent":"EventBody","ApprovalRequestedEvent":"EventBody","ApprovalResolvedEvent":"EventBody","AgentStateEvent":"EventBody","ConfigChangedEvent":"EventBody","TitleChangedEvent":"EventBody","NoticeEvent":"EventBody","SettledEvent":"EventBody","HelloMessage":"ClientMessage","CommandMessage":"ClientMessage","SubscribeMessage":"ClientMessage","UnsubscribeMessage":"ClientMessage","PingMessage":"ClientMessage","TerminalAttachMessage":"ClientMessage","TerminalInputMessage":"ClientMessage","TerminalResizeMessage":"ClientMessage","TerminalDetachMessage":"ClientMessage","WelcomeMessage":"ServerMessage","ResultMessage":"ServerMessage","SessionEventMessage":"ServerMessage","SnapshotMessage":"ServerMessage","PongMessage":"ServerMessage","ChangedMessage":"ServerMessage","TerminalOutputMessage":"ServerMessage","TerminalExitMessage":"ServerMessage","ErrorMessage":"ServerMessage"};
+export const unionMembers: Record<string, string[]> = {"EventBody":["TurnStartedEvent","TurnEndedEvent","UserMessageEvent","TextDeltaEvent","MessageEvent","ReasoningDeltaEvent","ReasoningEvent","ToolCallEvent","ToolResultEvent","FileChangeEvent","PlanEvent","ApprovalRequestedEvent","ApprovalResolvedEvent","AgentStateEvent","ConfigChangedEvent","TitleChangedEvent","NoticeEvent","SettledEvent","ReopenedEvent"],"ClientMessage":["HelloMessage","CommandMessage","SubscribeMessage","UnsubscribeMessage","PingMessage","TerminalAttachMessage","TerminalInputMessage","TerminalResizeMessage","TerminalDetachMessage"],"ServerMessage":["WelcomeMessage","ResultMessage","SessionEventMessage","SnapshotMessage","PongMessage","ChangedMessage","TerminalOutputMessage","TerminalExitMessage","ErrorMessage"]};
+export const unionOf: Record<string, string> = {"TurnStartedEvent":"EventBody","TurnEndedEvent":"EventBody","UserMessageEvent":"EventBody","TextDeltaEvent":"EventBody","MessageEvent":"EventBody","ReasoningDeltaEvent":"EventBody","ReasoningEvent":"EventBody","ToolCallEvent":"EventBody","ToolResultEvent":"EventBody","FileChangeEvent":"EventBody","PlanEvent":"EventBody","ApprovalRequestedEvent":"EventBody","ApprovalResolvedEvent":"EventBody","AgentStateEvent":"EventBody","ConfigChangedEvent":"EventBody","TitleChangedEvent":"EventBody","NoticeEvent":"EventBody","SettledEvent":"EventBody","ReopenedEvent":"EventBody","HelloMessage":"ClientMessage","CommandMessage":"ClientMessage","SubscribeMessage":"ClientMessage","UnsubscribeMessage":"ClientMessage","PingMessage":"ClientMessage","TerminalAttachMessage":"ClientMessage","TerminalInputMessage":"ClientMessage","TerminalResizeMessage":"ClientMessage","TerminalDetachMessage":"ClientMessage","WelcomeMessage":"ServerMessage","ResultMessage":"ServerMessage","SessionEventMessage":"ServerMessage","SnapshotMessage":"ServerMessage","PongMessage":"ServerMessage","ChangedMessage":"ServerMessage","TerminalOutputMessage":"ServerMessage","TerminalExitMessage":"ServerMessage","ErrorMessage":"ServerMessage"};
