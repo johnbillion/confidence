@@ -150,6 +150,23 @@ class FlowsTest {
     }
 
     @Test
+    fun sessionListsShowStatusAndHideTheProjectInsideAProject() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("status please")
+            compose.waitUntilAtLeastOneExists(hasText("You said: status please"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Unsettled"), 10_000)
+            compose.onNodeWithText("No project · ", substring = true).assertExists()
+
+            compose.onNodeWithText("No project").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-row"), 5_000)
+            compose.onNodeWithText("Unsettled").assertExists()
+            compose.onNodeWithText("No project · ", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun permanentDeleteAsksFirstAndCancelChangesNothing() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {

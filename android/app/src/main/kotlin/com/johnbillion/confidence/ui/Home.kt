@@ -12,9 +12,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -37,7 +45,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.johnbillion.confidence.ServerState
@@ -71,15 +81,44 @@ interface Nav {
 fun activeSessions(server: ServerState): List<Session> =
     server.sessions.filter { it.trashedAt == null && it.status != SessionStatus.Settled }.sortedByDescending { it.lastActivityAt }
 
+/** Short labels, because they sit under the icon in the narrow status column. */
 fun sessionStatusLabel(s: Session, draft: Boolean, unsent: Boolean = false) = when {
     unsent -> "Draft"
-    draft -> "Not sent yet"
+    draft -> "Not sent"
     else -> when (s.status) {
         SessionStatus.Idle -> "Unsettled"
         SessionStatus.Running -> "Running"
-        SessionStatus.Waiting -> "Waiting for you"
+        SessionStatus.Waiting -> "Waiting"
         SessionStatus.Settled -> "Settled"
-        SessionStatus.Error -> "Stopped with an error"
+        SessionStatus.Error -> "Error"
+    }
+}
+
+fun sessionStatusIcon(s: Session, draft: Boolean, unsent: Boolean = false): ImageVector = when {
+    unsent -> Icons.Outlined.EditNote
+    draft -> Icons.Outlined.CloudUpload
+    else -> when (s.status) {
+        SessionStatus.Idle -> Icons.Outlined.PauseCircle
+        SessionStatus.Running -> Icons.Filled.PlayCircle
+        SessionStatus.Waiting -> Icons.Filled.NotificationsActive
+        SessionStatus.Settled -> Icons.Filled.CheckCircle
+        SessionStatus.Error -> Icons.Filled.Error
+    }
+}
+
+@Composable
+fun SessionStatusColumn(s: Session, draft: Boolean, unsent: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val tint = when {
+        unsent || draft -> colors.onSurfaceVariant
+        s.status == SessionStatus.Running -> colors.primary
+        s.status == SessionStatus.Waiting -> colors.tertiary
+        s.status == SessionStatus.Error -> colors.error
+        else -> colors.onSurfaceVariant
+    }
+    Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(sessionStatusIcon(s, draft, unsent), null, tint = tint)
+        Text(sessionStatusLabel(s, draft, unsent), style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
     }
 }
 
@@ -169,12 +208,13 @@ fun SectionTitle(text: String) {
 }
 
 @Composable
-fun SessionRow(s: Session, server: ServerState, nav: Nav, trailing: @Composable (() -> Unit)? = null) {
+fun SessionRow(s: Session, server: ServerState, nav: Nav, showProject: Boolean = true, trailing: @Composable (() -> Unit)? = null) {
     val project = server.projects.firstOrNull { it.id == s.projectId }?.name ?: "No project"
     val draft = s.id in server.draftIds
     val unsent = server.sessionDrafts[s.id]
     ListItem(
-        supportingContent = { Text("$project · ${sessionStatusLabel(s, draft, unsent != null)} · ${ago(s.lastActivityAt)}") },
+        leadingContent = { SessionStatusColumn(s, draft, unsent != null) },
+        supportingContent = { Text(if (showProject) "$project · ${ago(s.lastActivityAt)}" else ago(s.lastActivityAt)) },
         trailingContent = trailing,
         modifier = Modifier.clickable {
             nav.go(if (unsent != null) Screen.NewSession(unsent.projectId, unsent.id) else Screen.Session(s.id))

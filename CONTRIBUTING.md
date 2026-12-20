@@ -86,7 +86,8 @@ has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
 an approval, settling a session from its menu and by swiping it in the list, cancelling a permanent delete, and keeping unsent text as a draft
-(a new session and a message in an existing one). `PairingTest` covers the
+(a new session and a message in an existing one), and the status column and project name in
+session lists. `PairingTest` covers the
 first-run pairing screen with a fake camera (scan, paste, the hidden address entry) and opening a
 `confidence://pair` link. They use an in-memory database and the fake server from `:core`, so no
 real server is needed.
