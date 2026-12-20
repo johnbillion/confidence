@@ -193,6 +193,43 @@ $defs:
     description: "`active` lists running, waiting and unsettled sessions across projects, newest activity first."
     enum: [active, all, trash]
 
+  # ---------------------------------------------------------------- attachments
+
+  AttachmentInput:
+    type: object
+    description: A file sent with a message. At most 10 files and 10 MB in total per message.
+    properties:
+      id:
+        type: string
+        description: Client-made id. Letters, digits, `-` and `_` only.
+      name:
+        type: string
+        description: The file name shown to the user and the agent.
+      mimeType:
+        type: string
+      data:
+        type: string
+        description: The file's bytes, base64 encoded.
+    required: [id, name, mimeType, data]
+
+  Attachment:
+    type: object
+    description: A file the server saved for a message.
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      mimeType:
+        type: string
+      size:
+        type: integer
+        description: Size in bytes.
+      path:
+        type: string
+        description: Where the file is on the server. The agent is told this path.
+    required: [id, name, mimeType, size, path]
+
   # ---------------------------------------------------------------- session events
 
   TurnOutcome:
@@ -298,6 +335,9 @@ $defs:
       delivery:
         type: string
         description: "`started`, `steered` or `queued`."
+      attachments:
+        type: array
+        items: {$ref: '#/$defs/Attachment'}
     required: [type, messageId, text]
 
   TextDeltaEvent:
@@ -542,6 +582,9 @@ $defs:
       commandId: {type: string}
       op: {type: string}
       ok: {type: boolean}
+      error:
+        $ref: '#/$defs/ErrorInfo'
+        description: Why it failed, when ok is false.
     required: [commandId, op, ok]
 
   TerminalInfo:
@@ -1010,7 +1053,7 @@ x-operations:
     kind: create
     removedBy: sessions.delete
     agent: allow
-    description: Start a session in a project (or with no project) and send the first message. The title is made from the prompt.
+    description: Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.
     input:
       type: object
       properties:
@@ -1021,6 +1064,9 @@ x-operations:
         prompt: {type: string}
         messageId: {type: string}
         config: {$ref: '#/$defs/AgentConfigPatch'}
+        attachments:
+          type: array
+          items: {$ref: '#/$defs/AttachmentInput'}
       required: [sessionId, prompt]
     output:
       type: object
@@ -1031,13 +1077,16 @@ x-operations:
   sessions.send:
     kind: change
     agent: deny
-    description: Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session.
+    description: Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.
     input:
       type: object
       properties:
         sessionId: {type: string}
         messageId: {type: string}
         text: {type: string}
+        attachments:
+          type: array
+          items: {$ref: '#/$defs/AttachmentInput'}
       required: [sessionId, messageId, text]
     output:
       type: object

@@ -1,7 +1,9 @@
 package com.johnbillion.confidence
 
+import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -19,11 +21,16 @@ import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
 import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.sync.NetworkState
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.util.Base64
 
 /** End-to-end flows on the emulator: real UI, Room and sync engine against the fake server. */
 @OptIn(ExperimentalTestApi::class)
@@ -92,6 +99,34 @@ class FlowsTest {
             compose.onNodeWithTag("session-row").performClick()
             compose.waitUntilAtLeastOneExists(hasText("You said: first"), 10_000)
             compose.onNodeWithTag("message-input").assertTextEquals("second, not sent")
+        }
+    }
+
+    @Test
+    fun anAttachedFileIsKeptInTheDraftAndSentWithTheMessage() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("first")
+            compose.waitUntilAtLeastOneExists(hasText("You said: first"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-row"), 5_000)
+
+            // The picker and paste both end in an import; the draft then holds the file.
+            val source = File(t.app.cacheDir, "notes.txt").apply { writeText("hello") }
+            val file = t.graph.hub.attachments.import(t.app.contentResolver, Uri.fromFile(source))
+            val server = t.graph.hub.state.value.current!!
+            val sessionId = server.sessions.first().id
+            t.graph.hub.saveMessageDraft(server.key, sessionId, "", listOf(file))
+            t.waitFor("The draft was not saved") { t.graph.hub.state.value.prefs.containsKey(Hub.messageDraftFilesKey(server.key, sessionId)) }
+
+            compose.onNodeWithTag("session-row").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("draft-attachment"), 5_000)
+            compose.onNodeWithTag("send").assertIsEnabled().performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("message-attachment"), 10_000)
+            compose.onNodeWithTag("draft-attachment").assertDoesNotExist()
+            val sent = t.onServer { received.last { it.op == "sessions.send" }.input.jsonObject }
+            val data = sent["attachments"]!!.jsonArray[0].jsonObject["data"]!!.jsonPrimitive.content
+            assertEquals("hello", String(Base64.getDecoder().decode(data)))
         }
     }
 

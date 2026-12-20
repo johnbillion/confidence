@@ -47,6 +47,8 @@ in `server/src/agents/fake.ts`.
   (`server/src/testing/fault-proxy.ts`), which can drop, delay or duplicate messages and cut
   connections mid-stream. It also runs standalone in front of a real server:
   `node server/src/testing/fault-proxy.ts --listen 7421 --target ws://127.0.0.1:7420/ws --delay 200`.
+- `test/attachments.test.ts`: files sent with a message: where they are saved, what the agent is
+  told, the limits, and removing them when a session is deleted for good.
 - `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
 - `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
   the QR code as terminal text and as a PNG, and the pairing message printed at start.
@@ -86,7 +88,8 @@ has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
 an approval, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, cancelling a permanent delete, and keeping unsent text as a draft
-(a new session and a message in an existing one), and the status column and project name in
+(a new session and a message in an existing one), keeping an attached file in a draft and sending
+it with the message, and the status column and project name in
 session lists. `PairingTest` covers the
 first-run pairing screen with a fake camera (scan, paste, the hidden address entry) and opening a
 `confidence://pair` link. They use an in-memory database and the fake server from `:core`, so no

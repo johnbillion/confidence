@@ -94,6 +94,28 @@ export type Session = {
 /** `active` lists running, waiting and unsettled sessions across projects, newest activity first. */
 export type SessionView = "active" | "all" | "trash";
 
+/** A file sent with a message. At most 10 files and 10 MB in total per message. */
+export type AttachmentInput = {
+  /** Client-made id. Letters, digits, `-` and `_` only. */
+  id: string;
+  /** The file name shown to the user and the agent. */
+  name: string;
+  mimeType: string;
+  /** The file's bytes, base64 encoded. */
+  data: string;
+};
+
+/** A file the server saved for a message. */
+export type Attachment = {
+  id: string;
+  name: string;
+  mimeType: string;
+  /** Size in bytes. */
+  size: number;
+  /** Where the file is on the server. The agent is told this path. */
+  path: string;
+};
+
 export type TurnOutcome = "completed" | "interrupted" | "failed";
 
 export type PlanStatus = "pending" | "inProgress" | "completed";
@@ -152,6 +174,7 @@ export type UserMessageEvent = {
   text: string;
   /** `started`, `steered` or `queued`. */
   delivery?: string;
+  attachments?: Attachment[];
 };
 
 /** Streamed assistant text, coalesced on the server (about 50 ms per event). */
@@ -310,6 +333,8 @@ export type Receipt = {
   commandId: string;
   op: string;
   ok: boolean;
+  /** Why it failed, when ok is false. */
+  error?: ErrorInfo;
 };
 
 export type TerminalInfo = {
@@ -585,6 +610,7 @@ export type SessionsCreateInput = {
   prompt: string;
   messageId?: string;
   config?: AgentConfigPatch;
+  attachments?: AttachmentInput[];
 };
 
 export type SessionsCreateOutput = {
@@ -595,6 +621,7 @@ export type SessionsSendInput = {
   sessionId: string;
   messageId: string;
   text: string;
+  attachments?: AttachmentInput[];
 };
 
 export type SessionsSendOutput = {
@@ -858,8 +885,8 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest activity first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
   "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
-  "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
-  "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
+  "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
+  "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
   "sessions.stop": {"name":"sessions.stop","kind":"change","agent":"deny","setting":false,"description":"Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.","inputType":"SessionsStopInput","outputType":"SessionsStopOutput"},
   "sessions.configure": {"name":"sessions.configure","kind":"reversible","agent":"ask","setting":true,"undo":"sessions.configure","description":"Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.","inputType":"SessionsConfigureInput","outputType":"SessionsConfigureOutput"},
   "sessions.rename": {"name":"sessions.rename","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.rename","description":"Change a session's title.","inputType":"SessionsRenameInput","outputType":"SessionsRenameOutput"},
@@ -1170,6 +1197,63 @@ export const schemaTypes: Record<string, unknown> = {
       "trash"
     ]
   },
+  "AttachmentInput": {
+    "type": "object",
+    "description": "A file sent with a message. At most 10 files and 10 MB in total per message.",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "Client-made id. Letters, digits, `-` and `_` only."
+      },
+      "name": {
+        "type": "string",
+        "description": "The file name shown to the user and the agent."
+      },
+      "mimeType": {
+        "type": "string"
+      },
+      "data": {
+        "type": "string",
+        "description": "The file's bytes, base64 encoded."
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "mimeType",
+      "data"
+    ]
+  },
+  "Attachment": {
+    "type": "object",
+    "description": "A file the server saved for a message.",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      },
+      "size": {
+        "type": "integer",
+        "description": "Size in bytes."
+      },
+      "path": {
+        "type": "string",
+        "description": "Where the file is on the server. The agent is told this path."
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "mimeType",
+      "size",
+      "path"
+    ]
+  },
   "TurnOutcome": {
     "type": "string",
     "enum": [
@@ -1364,6 +1448,12 @@ export const schemaTypes: Record<string, unknown> = {
       "delivery": {
         "type": "string",
         "description": "`started`, `steered` or `queued`."
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Attachment"
+        }
       }
     },
     "required": [
@@ -1921,6 +2011,10 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "ok": {
         "type": "boolean"
+      },
+      "error": {
+        "$ref": "#/$defs/ErrorInfo",
+        "description": "Why it failed, when ok is false."
       }
     },
     "required": [
@@ -2786,6 +2880,12 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "config": {
         "$ref": "#/$defs/AgentConfigPatch"
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AttachmentInput"
+        }
       }
     },
     "required": [
@@ -2815,6 +2915,12 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "text": {
         "type": "string"
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AttachmentInput"
+        }
       }
     },
     "required": [

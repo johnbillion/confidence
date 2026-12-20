@@ -53,5 +53,6 @@ export const paths = (config: Config) => ({
   db: join(config.dataDir, 'confidence.db'),
   localToken: join(config.dataDir, 'local-token'),
   homeProject: join(config.dataDir, 'home'),
+  attachments: join(config.dataDir, 'attachments'),
   acpAgents: join(config.dataDir, 'acp-agents.json'),
 });

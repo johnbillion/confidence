@@ -7,7 +7,8 @@
     {"type": "turnEnded", "turnId": "turn-2", "outcome": "failed", "error": "The agent exited"}
   ],
   "UserMessageEvent": [
-    {"type": "userMessage", "messageId": "c-1", "text": "Fix the flaky upload test", "delivery": "started"}
+    {"type": "userMessage", "messageId": "c-1", "text": "Fix the flaky upload test", "delivery": "started"},
+    {"type": "userMessage", "messageId": "c-2", "text": "This is the error", "delivery": "started", "attachments": [{"id": "f-1", "name": "screenshot.png", "mimeType": "image/png", "size": 8, "path": "/home/me/.confidence/attachments/s-1/f-1/screenshot.png"}]}
   ],
   "TextDeltaEvent": [
     {"type": "textDelta", "itemId": "m-1", "delta": "Looking at the test "}

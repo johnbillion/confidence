@@ -11,6 +11,7 @@ import type { AgentConfig, AgentInfo, Project, Session } from './generated/proto
 import { Settings, settingDefinitions } from './settings.ts';
 import { Terminals } from './terminals.ts';
 import { Runtime } from './runtime.ts';
+import { removeSessionAttachments } from './attachments.ts';
 import { Dispatcher } from './ops/dispatch.ts';
 import type { AgentFactory, AgentStartOptions } from './agents/types.ts';
 import { claudeFactory } from './agents/claude.ts';
@@ -137,6 +138,10 @@ export class App {
     return paths(this.config).homeProject;
   }
 
+  get attachmentsPath(): string {
+    return paths(this.config).attachments;
+  }
+
   homeProject(): Project {
     return this.store.getProject(HOME_PROJECT_ID)!;
   }
@@ -209,7 +214,9 @@ export class App {
     let instructions: string | undefined;
     // Claude reads CLAUDE.md, not AGENTS.md, and the home folder has only AGENTS.md.
     if (isHome && config.agent === 'claude' && existsSync(join(cwd, 'AGENTS.md'))) instructions = readFileSync(join(cwd, 'AGENTS.md'), 'utf8');
-    return { cwd, config, env, mcp: { command: process.execPath, args: [cliPath, 'mcp'], env }, ...(instructions ? { instructions } : {}) };
+    // Forks keep pointing at their parent's files, so the agent may read the whole folder.
+    mkdirSync(this.attachmentsPath, { recursive: true });
+    return { cwd, config, env, mcp: { command: process.execPath, args: [cliPath, 'mcp'], env }, attachmentsDir: this.attachmentsPath, ...(instructions ? { instructions } : {}) };
   }
 
   terminalEnv(): Record<string, string> {
@@ -236,6 +243,9 @@ export class App {
     await this.runtime.forget(sessionId);
     this.events.deleteSession(sessionId);
     this.store.deleteSession(sessionId);
+    // A fork's events still point at these files, so they stay until no session mentions them.
+    const dir = join(this.attachmentsPath, sessionId);
+    if (existsSync(dir) && !this.events.mentions(dir + '/')) removeSessionAttachments(this.attachmentsPath, sessionId);
     this.changed('sessions', sessionId);
   }
 

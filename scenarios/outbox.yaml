@@ -66,6 +66,16 @@ scenarios:
       - clock: {advance: 1000}
       - expect: {outbox: [{op: projects.rename, status: sent}], serverRan: [projects.rename]}
 
+  - id: outbox.lost-result.failed
+    title: A lost result for a command the server rejected keeps the server's reason
+    steps:
+      - server: {dropResults: 1}
+      - user: {op: projects.rename, input: {projectId: missing, name: New}}
+      - expect: {outbox: [{op: projects.rename, status: sending}]}
+      - server: {cut: true}
+      - clock: {advance: 1000}
+      - expect: {outbox: [{op: projects.rename, status: failed, error: No project missing}]}
+
   - id: outbox.failed-and-retry
     title: A command the server rejects shows as failed and can be retried
     steps:

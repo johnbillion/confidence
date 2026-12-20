@@ -1,7 +1,12 @@
 package com.johnbillion.confidence.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,9 +64,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import com.johnbillion.confidence.DraftAttachment
 import com.johnbillion.confidence.Hub
 import com.johnbillion.confidence.ServerState
 import com.johnbillion.confidence.SessionDraft
+import com.johnbillion.confidence.toInput
 import com.johnbillion.confidence.protocol.AgentConfig
 import com.johnbillion.confidence.protocol.AgentConfigPatch
 import com.johnbillion.confidence.protocol.ApprovalOptionKind
@@ -75,6 +83,7 @@ import com.johnbillion.confidence.sync.OutboxStatus
 import com.johnbillion.confidence.sync.buildSessionView
 import com.johnbillion.confidence.sync.stringField
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -116,25 +125,26 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
         ?: projects.filter { it.kind == ProjectKind.Project }.maxByOrNull { it.lastUsedAt ?: 0 }?.id
         ?: home?.id
     val pickedState = remember { mutableStateOf((projectId ?: saved?.projectId)?.takeIf { id -> projects.any { it.id == id } } ?: lastUsed) }
-    val textState = remember { mutableStateOf(saved?.text ?: "") }
+    val input = remember { TextFieldState(saved?.text ?: "") }
+    val files = remember { mutableStateOf(saved?.attachments.orEmpty()) }
     val patchState = remember { mutableStateOf(saved?.config ?: AgentConfigPatch()) }
     var picked by pickedState
-    var text by textState
     var patch by patchState
+    val text = input.text.toString()
     val agentList = agents(server.key)
     val config = defaultConfig(server).apply(patch)
     var projectMenu by remember { mutableStateOf(false) }
 
     // Read through the state objects so the save on leaving sees the latest values.
-    fun draft() = SessionDraft(sessionId, pickedState.value, textState.value, patchState.value, System.currentTimeMillis())
-    LaunchedEffect(text, picked, patch) {
+    fun draft() = SessionDraft(sessionId, pickedState.value, input.text.toString(), patchState.value, System.currentTimeMillis(), files.value)
+    LaunchedEffect(text, files.value, picked, patch) {
         delay(DRAFT_SAVE_DELAY_MS)
         hub.saveSessionDraft(server.key, draft())
     }
     DisposableEffect(server.key) { onDispose { hub.saveSessionDraft(server.key, draft()) } }
 
     fun send() {
-        if (text.isBlank()) return
+        if (text.isBlank() && files.value.isEmpty()) return
         val project = projects.firstOrNull { it.id == picked }
         picked?.let { hub.setPref("lastProject:${server.key}", it) }
         val configJson = ProtocolJson.encodeToJsonElement(AgentConfigPatch.serializer(), patch) as JsonObject
@@ -146,9 +156,11 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
                 "prompt" to text.trim(),
                 "messageId" to UUID.randomUUID().toString(),
                 "config" to configJson.takeIf { it.isNotEmpty() },
+                "attachments" to files.value.takeIf { it.isNotEmpty() }?.let { f -> JsonArray(f.map { it.toInput() }) },
             ),
         )
-        text = ""
+        input.clearText()
+        files.value = emptyList()
         hub.discardSessionDraft(server.key, sessionId)
         nav.replace(Screen.Session(sessionId))
     }
@@ -158,7 +170,8 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
             BackBar("New session", nav) {
                 if (saved != null) {
                     IconButton(onClick = {
-                        text = ""
+                        input.clearText()
+                        files.value = emptyList()
                         hub.discardSessionDraft(server.key, sessionId)
                         nav.back()
                     }, modifier = Modifier.testTag("discard-draft")) { Icon(Icons.Default.Delete, "Discard draft") }
@@ -181,7 +194,7 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
                 }
             }
             Spacer(Modifier.weight(1f))
-            MessageBox(text, { text = it }, ::send, "What should the agent do?")
+            MessageBox(input, files, ::send, "What should the agent do?")
         }
     }
 }
@@ -197,19 +210,37 @@ private fun merge(a: AgentConfigPatch, b: AgentConfigPatch): AgentConfigPatch {
     )
 }
 
-/** The message box. Nothing about the agent's configuration is in or attached to it. */
+/**
+ * The message box, with files picked with the attach button or pasted into the text field.
+ * Nothing about the agent's configuration is in or attached to it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MessageBox(text: String, onText: (String) -> Unit, onSend: () -> Unit, hint: String, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = onText,
-            modifier = Modifier.weight(1f).testTag("message-input"),
-            placeholder = { Text(hint) },
-            maxLines = 6,
-        )
-        trailing()
-        IconButton(onClick = onSend, enabled = text.isNotBlank(), modifier = Modifier.testTag("send")) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+fun MessageBox(
+    text: TextFieldState,
+    files: MutableState<List<DraftAttachment>>,
+    onSend: () -> Unit,
+    hint: String,
+    trailing: @Composable () -> Unit = {},
+) {
+    val picker = rememberAttachmentPicker(files)
+    Column(Modifier.fillMaxWidth()) {
+        DraftAttachmentRow(files.value) { f -> files.value = files.value - f }
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+            AttachButton(picker)
+            OutlinedTextField(
+                state = text,
+                modifier = Modifier.weight(1f).testTag("message-input").contentReceiver { picker.receive(it) },
+                placeholder = { Text(hint) },
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+            )
+            trailing()
+            IconButton(
+                onClick = onSend,
+                enabled = text.text.isNotBlank() || files.value.isNotEmpty(),
+                modifier = Modifier.testTag("send"),
+            ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+        }
     }
 }
 
@@ -227,13 +258,14 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     val draft = sessionId in server.draftIds
     val view = remember(server.events[sessionId], server.outbox) { buildSessionView(server.events[sessionId].orEmpty(), server.outbox, sessionId) }
     val agentList = agents(server.key)
-    val textState = remember { mutableStateOf(state.prefs[Hub.messageDraftKey(server.key, sessionId)] ?: "") }
-    var text by textState
-    LaunchedEffect(text) {
+    val input = remember { TextFieldState(state.prefs[Hub.messageDraftKey(server.key, sessionId)] ?: "") }
+    val files = remember { mutableStateOf(Hub.decodeFiles(state.prefs[Hub.messageDraftFilesKey(server.key, sessionId)])) }
+    val text = input.text.toString()
+    LaunchedEffect(text, files.value) {
         delay(DRAFT_SAVE_DELAY_MS)
-        hub.saveMessageDraft(server.key, sessionId, text)
+        hub.saveMessageDraft(server.key, sessionId, text, files.value)
     }
-    DisposableEffect(sessionId, server.key) { onDispose { hub.saveMessageDraft(server.key, sessionId, textState.value) } }
+    DisposableEffect(sessionId, server.key) { onDispose { hub.saveMessageDraft(server.key, sessionId, input.text.toString(), files.value) } }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var stopAt by remember { mutableStateOf<Long?>(null) }
@@ -274,9 +306,19 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     }
 
     fun send() {
-        if (text.isBlank()) return
-        hub.perform("sessions.send", json("sessionId" to sessionId, "messageId" to UUID.randomUUID().toString(), "text" to text.trim()), server.key)
-        text = ""
+        if (text.isBlank() && files.value.isEmpty()) return
+        hub.perform(
+            "sessions.send",
+            json(
+                "sessionId" to sessionId,
+                "messageId" to UUID.randomUUID().toString(),
+                "text" to text.trim(),
+                "attachments" to files.value.takeIf { it.isNotEmpty() }?.let { f -> JsonArray(f.map { it.toInput() }) },
+            ),
+            server.key,
+        )
+        input.clearText()
+        files.value = emptyList()
     }
 
     fun fork(item: ChatItem) {
@@ -335,7 +377,7 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                     item(key = "note:status") { Note(text, if (tag != null) Modifier.testTag(tag) else Modifier) }
                 }
             }
-            MessageBox(text, { text = it }, ::send, if (view.turnRunning) "Steer or queue a message" else "Message") {
+            MessageBox(input, files, ::send, if (view.turnRunning) "Steer or queue a message" else "Message") {
                 if (view.turnRunning) {
                     // An icon, not a text button, so switching to it doesn't narrow the text field.
                     if (forceStop) {
@@ -387,16 +429,39 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFo
     val pad = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
     when (item) {
         is ChatItem.User -> Column(pad.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            Text(
-                item.text,
-                Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).testTag("user-message"),
-            )
+            if (item.text.isNotBlank()) {
+                Text(
+                    item.text,
+                    Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).testTag("user-message"),
+                )
+            }
+            item.attachments.forEach { f ->
+                Row(
+                    Modifier.padding(top = 4.dp).widthIn(max = 320.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp).testTag("message-attachment"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FileIcon(f.mimeType)
+                    Text(f.name + (f.size?.let { " · ${formatSize(it)}" } ?: ""), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                }
+            }
+            item.error?.let {
+                Text(
+                    it,
+                    Modifier.padding(top = 4.dp).widthIn(max = 320.dp).testTag("message-error"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val outboxItem = server.outbox.firstOrNull { o -> o.lane == sessionId && (o.input.stringField("messageId") == item.key.removePrefix("u:")) }
                 if (item.status != OutboxStatus.Sent) {
                     Text(statusLabel(item.status), style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("message-status"))
                     if (item.status == OutboxStatus.Failed && outboxItem != null) {
                         TextButton(onClick = { hub.retry(outboxItem.commandId, server.key) }) { Text("Retry") }
+                        TextButton(onClick = { hub.dismiss(outboxItem.commandId, server.key) }, modifier = Modifier.testTag("discard-message")) { Text("Discard") }
                     }
                 }
                 when (item.delivery) {

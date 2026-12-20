@@ -27,6 +27,7 @@ import com.johnbillion.confidence.protocol.UndoEntry
 import com.johnbillion.confidence.protocol.WelcomeMessage
 import com.johnbillion.confidence.protocol.decodeServerMessage
 import com.johnbillion.confidence.protocol.encodeClientMessage
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -34,6 +35,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import java.util.Base64
 import java.util.UUID
 import kotlin.math.min
 import kotlin.random.Random
@@ -88,6 +90,7 @@ class SyncEngine(
     private val random: Random = Random.Default,
     private val config: SyncConfig = SyncConfig(),
     private val idFactory: () -> String = { UUID.randomUUID().toString() },
+    private val attachments: AttachmentSource = AttachmentSource { null },
 ) {
     var connection = ConnectionState(ConnectionStatus.NoNetwork)
         private set
@@ -491,7 +494,7 @@ class SyncEngine(
             val out = ProtocolJson.decodeFromJsonElement(CommandsReceiptsOutput.serializer(), r.output)
             for (rec in out.received) {
                 val item = outbox.get(rec.commandId) ?: continue
-                outbox.put(item.copy(status = if (rec.ok) OutboxStatus.Sent else OutboxStatus.Failed, error = if (rec.ok) null else ErrorInfo("failed", "The server could not run this")))
+                outbox.put(item.copy(status = if (rec.ok) OutboxStatus.Sent else OutboxStatus.Failed, error = if (rec.ok) null else rec.error ?: ErrorInfo("failed", "The server could not run this")))
             }
             for (id in out.missing) {
                 val item = outbox.get(id) ?: continue
@@ -511,11 +514,29 @@ class SyncEngine(
             if (inFlight.containsKey(lane)) continue
             val next = items.firstOrNull { it.lane == lane && (it.status == OutboxStatus.Queued || it.status == OutboxStatus.Sending) } ?: continue
             if (next.status != OutboxStatus.Queued) continue
+            val input = withAttachmentData(next.input)
+            if (input == null) {
+                outbox.put(next.copy(status = OutboxStatus.Failed, error = ErrorInfo("attachment_missing", "An attached file is no longer on this device")))
+                continue
+            }
             inFlight[lane] = next.commandId
             outbox.put(next.copy(status = OutboxStatus.Sending))
-            s.send(encodeClientMessage(CommandMessage(commandId = next.commandId, op = next.op, input = next.input)))
+            s.send(encodeClientMessage(CommandMessage(commandId = next.commandId, op = next.op, input = input)))
         }
         changed()
+    }
+
+    /** Adds each attachment's bytes to the input. Null when a file can't be read. */
+    private fun withAttachmentData(input: JsonElement): JsonElement? {
+        val obj = input as? JsonObject ?: return input
+        val list = obj["attachments"] as? JsonArray ?: return input
+        val filled = list.map { a ->
+            val o = a as? JsonObject ?: return null
+            if (o.containsKey("data")) return@map o
+            val bytes = o.stringField("id")?.let { attachments.read(it) } ?: return null
+            JsonObject(o + ("data" to JsonPrimitive(Base64.getEncoder().encodeToString(bytes))))
+        }
+        return JsonObject(obj + ("attachments" to JsonArray(filled)))
     }
 
     private fun onResult(r: ResultMessage) {

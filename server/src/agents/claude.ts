@@ -67,6 +67,7 @@ export class ClaudeAgent implements AgentAdapter {
       prompt: this.inbox,
       options: {
         cwd: o.cwd,
+        ...(o.attachmentsDir ? { additionalDirectories: [o.attachmentsDir] } : {}),
         model: o.config.model || undefined,
         effort: (o.config.effort as EffortLevel) || undefined,
         permissionMode: modes[o.config.permissions],

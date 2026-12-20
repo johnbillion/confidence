@@ -43,11 +43,15 @@
 
   "SessionsCreateInput": [
     {"sessionId": "s-9", "prompt": "Tidy my notes"},
-    {"sessionId": "s-10", "projectId": "p-1", "prompt": "Fix the build", "messageId": "c-7", "config": {"agent": "codex", "effort": "high"}}
+    {"sessionId": "s-10", "projectId": "p-1", "prompt": "Fix the build", "messageId": "c-7", "config": {"agent": "codex", "effort": "high"}},
+    {"sessionId": "s-11", "prompt": "", "attachments": [{"id": "f-2", "name": "notes.txt", "mimeType": "text/plain", "data": "aGVsbG8="}]}
   ],
   "SessionsCreateOutput": [{"session": {"id": "s-9", "title": "Tidy my notes", "status": "running", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 1, "lastSequence": 2}}],
 
-  "SessionsSendInput": [{"sessionId": "s-1", "messageId": "c-8", "text": "Also update the docs"}],
+  "SessionsSendInput": [
+    {"sessionId": "s-1", "messageId": "c-8", "text": "Also update the docs"},
+    {"sessionId": "s-1", "messageId": "c-9", "text": "This is the error", "attachments": [{"id": "f-1", "name": "screenshot.png", "mimeType": "image/png", "data": "iVBORw0KGgo="}]}
+  ],
   "SessionsSendOutput": [{"delivery": "queued"}],
 
   "SessionsStopInput": [{"sessionId": "s-1"}, {"sessionId": "s-1", "force": true}],

@@ -199,11 +199,17 @@ class ScenarioTest(private val id: String, private val scenario: Map<String, Any
                 }
                 "connectAttempts" -> assertEquals(where(key), (want as Number).toInt(), engine.connectAttempts)
                 "serverConnections" -> assertEquals(where(key), (want as Number).toInt(), server.connections.size)
-                "outbox" -> assertEquals(
-                    where(key),
-                    (want as List<*>).map { it.map().let { m -> "${m["op"]}:${m["status"]}" } },
-                    engine.outbox.all("s").map { "${it.op}:${it.status.name.lowercase()}" },
-                )
+                "outbox" -> {
+                    val wanted = (want as List<*>).map { it.map() }
+                    // An item's error message is compared only where the scenario names one.
+                    assertEquals(
+                        where(key),
+                        wanted.map { m -> "${m["op"]}:${m["status"]}" + (m["error"]?.let { e -> ":$e" } ?: "") },
+                        engine.outbox.all("s").mapIndexed { i, o ->
+                            "${o.op}:${o.status.name.lowercase()}" + (if (wanted.getOrNull(i)?.containsKey("error") == true) ":${o.error?.message}" else "")
+                        },
+                    )
+                }
                 "confirmation" -> assertEquals(where(key), want, engine.pendingConfirmation?.text)
                 "undoOffered" -> assertEquals(where(key), (want as Number).toInt(), undoOffered)
                 "undoResult" -> assertEquals(where(key), want, undoResult?.name?.replaceFirstChar { it.lowercase() })

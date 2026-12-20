@@ -113,6 +113,8 @@ The client tells these apart and shows each plainly:
 
 - [x] Offline first: every action written to a local Room database with client ids, then sent
 - [x] Items show queued, sending, sent or failed
+- [x] A failed message stays where it was sent in the chat, with Retry and Discard; queued and sending ones stay at the end
+- [x] A failed message shows the server's error; receipts carry the error too, so it survives a lost result and reconnect
 - [x] A thread started offline is a local draft with its first message queued
 - [x] Every command carries a client-made id; receipts make a resent command run once (server)
 - [x] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
@@ -363,6 +365,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
 - **Session rows:** each row shows its status as an icon with a short label in a column on the left. The project name shows under the title, except in a project's own session list.
 - **Drafts:** text typed and not sent is kept on the device. A new session that was never sent shows in the session lists as a draft, with its project and agent options, and opens back into the start screen with the text filled in. An unsent message in an existing session is put back in its message box. Clearing the text or sending removes the draft. Drafts are per device and never reach the server.
+- **Attachments:** files can be added to a message with an attach button (the system file picker, no storage permission) or by pasting them, or inserting an image from the keyboard, into the message box. A message can be files only. The app copies each file into its own storage at once, so a draft or a queued message keeps its files across restarts and offline time; the outbox holds only each file's id, name and type, and the bytes are read and base64 encoded when the command is sent. A queued message whose file has gone fails instead of going without it. Copies are deleted once nothing refers to them. Limit: 10 files and 10 MB per message, because OkHttp closes a WebSocket for any message over 16 MiB. The server saves files under `~/.confidence/attachments/<session>/<file>/<name>`, outside the project so they are never committed, records them on the user's message, and tells the agent their paths after the text. Claude gets that folder as an additional directory. Deleting a session for good deletes its files unless a fork still refers to them.
 
 **Status**
 
@@ -388,6 +391,8 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
 - [x] App: a settled session's menu has Unsettle (`sessions.reopen`) in place of Settle; in a session list, swipe a settled session left to right to unsettle it and right to left to delete it
 - [x] App: an unsent message in an existing session is saved and put back in the message box
+- [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
+- [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
 
 **Fork a session**
 
@@ -449,7 +454,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 - Git worktree per session, with diff view and commit.
 - View of the agent’s file changes, per turn and per session.
-- Image and file attachments.
+- Image and file attachments (built; see Session flow).
 - Usage, cost and rate-limit display.
 - Session history search.
 

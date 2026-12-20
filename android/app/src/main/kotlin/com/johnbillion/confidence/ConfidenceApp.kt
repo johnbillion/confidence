@@ -6,6 +6,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.johnbillion.confidence.data.AppDatabase
+import com.johnbillion.confidence.data.AttachmentFiles
 import com.johnbillion.confidence.net.AndroidNetworkSource
 import com.johnbillion.confidence.net.NetworkSource
 import com.johnbillion.confidence.net.OkHttpTransport
@@ -15,6 +16,7 @@ import com.johnbillion.confidence.qr.CameraQrScanner
 import com.johnbillion.confidence.sync.Transport
 import com.johnbillion.confidence.ui.NoCamera
 import com.johnbillion.confidence.ui.QrScanner
+import java.io.File
 
 /** The app's long-lived objects. Tests build one with a fake transport and network. */
 class AppGraph(
@@ -32,6 +34,7 @@ class AppGraph(
         db = db,
         transport = { row -> transport?.invoke(row.token) ?: OkHttpTransport(sync) { row.token } },
         network = network,
+        attachments = AttachmentFiles(File(context.filesDir, "attachments")),
         resolveHosts = resolveHosts,
     )
 

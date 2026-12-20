@@ -44,6 +44,8 @@ export interface AgentStartOptions {
   mcp: McpLaunch;
   /** Instructions to add, for agents that do not read AGENTS.md themselves. */
   instructions?: string;
+  /** Where files attached to messages are saved, outside the working folder. */
+  attachmentsDir?: string;
 }
 
 export interface AgentAdapter {

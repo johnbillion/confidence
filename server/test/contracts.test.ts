@@ -180,6 +180,15 @@ const contracts: Contracts = {
         await waitForEvent(c.server.app, input.sessionId, (b) => b.type === 'message' && b.text.includes('again'));
       },
     },
+    {
+      name: 'sends attached files with no text',
+      input: async (c) => ({ sessionId: await c.session(), messageId: newId('c-'), text: '', attachments: [{ id: 'f-1', name: 'a.txt', mimeType: 'text/plain', data: 'aGk=' }] }),
+      expect: async (o, c, input) => {
+        assert.equal(o.delivery, 'started');
+        await waitForEvent(c.server.app, input.sessionId, (b) => b.type === 'message' && b.text.includes('a.txt'));
+      },
+    },
+    { name: 'refuses an empty message', input: async (c) => ({ sessionId: await c.session(), messageId: newId('c-'), text: ' ' }), error: 'invalid_input' },
   ],
   'sessions.stop': [
     { name: 'does nothing when idle', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => assert.equal(o.forced, false) },
@@ -335,6 +344,17 @@ const contracts: Contracts = {
       expect: (o) => {
         assert.deepEqual(o.received.map((r) => r.commandId), ['cmd-known']);
         assert.deepEqual(o.missing, ['cmd-unknown']);
+      },
+    },
+    {
+      name: 'gives the error of a command that failed',
+      input: async (c) => {
+        await c.phone.command('sessions.send', { sessionId: await c.session(), messageId: newId('c-'), text: ' ' }, 'cmd-failed');
+        return { commandIds: ['cmd-failed'] };
+      },
+      expect: (o) => {
+        assert.equal(o.received[0].ok, false);
+        assert.deepEqual(o.received[0].error, { code: 'invalid_input', message: 'The message is empty' });
       },
     },
   ],
