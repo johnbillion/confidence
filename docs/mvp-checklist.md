@@ -5,8 +5,8 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 ## Repository and PRs
 
 - [x] PR 1: server milestone (https://github.com/johnbillion/confidence/pull/1)
-- [ ] PR 2: Android milestone, stacked on PR 1
-- [ ] Both PRs green, reviews answered, ready to merge (not merged)
+- [x] PR 2: Android milestone, stacked on PR 1 (https://github.com/johnbillion/confidence/pull/2)
+- [x] Both PRs green, reviews answered, ready to merge (not merged)
 
 ## Server architecture
 
