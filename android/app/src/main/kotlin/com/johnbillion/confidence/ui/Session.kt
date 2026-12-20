@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,7 +20,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
@@ -235,8 +239,25 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     var stopAt by remember { mutableStateOf<Long?>(null) }
     var forceStop by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-
-    LaunchedEffect(view.items.size) { if (view.items.isNotEmpty()) listState.animateScrollToItem(view.items.size - 1) }
+    val statusNote: Pair<String, String?>? = when {
+        session == null -> null
+        view.settled || session.status.wire == "settled" -> "Settled. Send a message to reopen it." to "settled-note"
+        view.agentStopped -> "The agent stopped. Send a message to start it again." to null
+        view.waitingForYou -> "Waiting for you." to null
+        else -> null
+    }
+    val forkNote = session?.forkedFrom?.let { f ->
+        if (f.method.wire == "replay") "Forked by replay: the agent was given the history up to the fork." else "Forked from another session."
+    }
+    // The fork note and status note are list items, so they scroll with the chat instead of pushing it down.
+    val rowCount = view.items.size + (if (forkNote != null) 1 else 0) + (if (statusNote != null) 1 else 0)
+    var scrolledOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(rowCount) {
+        if (rowCount == 0) return@LaunchedEffect
+        // Opening a session jumps to the end; only later additions animate.
+        if (scrolledOnce) listState.animateScrollToItem(rowCount - 1) else listState.scrollToItem(rowCount - 1)
+        scrolledOnce = true
+    }
     LaunchedEffect(view.turnRunning, stopAt) {
         forceStop = false
         if (view.turnRunning && stopAt != null) {
@@ -298,21 +319,20 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             ConnectionBanner(server)
-            session.forkedFrom?.let { f ->
-                Note(if (f.method.wire == "replay") "Forked by replay: the agent was given the history up to the fork." else "Forked from another session.")
-            }
-            when {
-                view.settled || session.status.wire == "settled" -> Note("Settled. Send a message to reopen it.", Modifier.testTag("settled-note"))
-                view.agentStopped -> Note("The agent stopped. Send a message to start it again.")
-                view.waitingForYou -> Note("Waiting for you.")
-            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+                forkNote?.let { item(key = "note:fork") { Note(it) } }
                 items(view.items, key = { it.key }) { item -> ChatRow(item, sessionId, server, ::fork) }
+                statusNote?.let { (text, tag) ->
+                    item(key = "note:status") { Note(text, if (tag != null) Modifier.testTag(tag) else Modifier) }
+                }
             }
             MessageBox(text, { text = it }, ::send, if (view.turnRunning) "Steer or queue a message" else "Message") {
                 if (view.turnRunning) {
+                    // An icon, not a text button, so switching to it doesn't narrow the text field.
                     if (forceStop) {
-                        TextButton(onClick = { hub.perform("sessions.stop", json("sessionId" to sessionId, "force" to true), server.key) }) { Text("Force stop") }
+                        IconButton(onClick = { hub.perform("sessions.stop", json("sessionId" to sessionId, "force" to true), server.key) }, modifier = Modifier.testTag("force-stop")) {
+                            Icon(Icons.Default.Cancel, "Force stop", tint = MaterialTheme.colorScheme.error)
+                        }
                     } else {
                         IconButton(onClick = {
                             stopAt = System.currentTimeMillis()
@@ -379,7 +399,8 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFo
         }
         is ChatItem.Assistant -> Column(pad.fillMaxWidth()) {
             Text(item.text, Modifier.testTag("assistant-message"))
-            if (!item.streaming) ForkButton { onFork(item) }
+            // Shown while streaming too, so the message doesn't grow when it finishes. Forking then says why it can't.
+            ForkButton { onFork(item) }
         }
         is ChatItem.Reasoning -> {
             var open by remember { mutableStateOf(false) }
@@ -396,7 +417,14 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFo
             Card(pad.fillMaxWidth().clickable { open = !open }) {
                 Column(Modifier.padding(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!item.done) CircularProgressIndicator(Modifier.padding(2.dp).then(Modifier.widthIn(max = 14.dp)), strokeWidth = 2.dp)
+                        // A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes.
+                        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                            when {
+                                !item.done -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                item.isError -> Icon(Icons.Default.Error, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
+                                else -> Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         Text(item.title ?: item.name, style = MaterialTheme.typography.labelLarge, color = if (item.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                     }
                     if (open && item.output != null) Text(item.output!!.take(4000), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

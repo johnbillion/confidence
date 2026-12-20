@@ -120,6 +120,7 @@ The client tells these apart and shows each plainly:
 - [x] Show internet up but Tailscale down (no VPN transport, or MagicDNS name does not resolve), with a button to open the Tailscale app
 - [x] Show server unreachable
 - [x] Show agent stopped
+- [x] Less layout shift: the connection banner shows only after the connection has been down for 2 s (no flash of "Connecting…" or "No network" at start-up or on a quick reconnect) and slides in and out; the system splash stays up until local data has loaded; a session opens at its end without scrolling; the fork and status notes scroll with the chat instead of sitting above it; Fork shows on a message while it streams; a tool card keeps its height when its spinner turns into a tick; Force stop is an icon the same size as Stop
 - [x] Tailscale down: no retry loop; retry on network or VPN change plus a slow probe every 60 s
 - [x] Heartbeats
 - [x] Jittered backoff 1 s to 30 s in the foreground, longer in the background
