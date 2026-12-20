@@ -1,0 +1,327 @@
+import type { Db } from './db.ts';
+import type { AgentConfig, AuditEntry, ForkInfo, Project, Receipt, ResultMessage, Session, SessionStatus, UndoEntry, Actor } from '../generated/protocol.ts';
+
+const DAY = 24 * 60 * 60 * 1000;
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  path: string;
+  kind: 'project' | 'home';
+  created_at: number;
+  last_used_at: number | null;
+  trashed_at: number | null;
+}
+
+interface SessionRow {
+  id: string;
+  project_id: string | null;
+  title: string;
+  status: SessionStatus;
+  config: string;
+  next_config: string | null;
+  created_at: number;
+  last_activity_at: number;
+  last_sequence: number;
+  forked_from: string | null;
+  trashed_at: number | null;
+  native: string | null;
+  needs_replay: number;
+}
+
+/** What an agent adapter needs to pick a session up again. */
+export interface NativeState {
+  agent: string;
+  id: string;
+}
+
+export interface SessionRecord extends Session {
+  native?: NativeState;
+  needsReplay: boolean;
+}
+
+export class Store {
+  private readonly db: Db;
+  readonly trashDays: number;
+
+  constructor(db: Db, trashDays = 30) {
+    this.db = db;
+    this.trashDays = trashDays;
+  }
+
+  // ------------------------------------------------------------ projects
+
+  private project(r: ProjectRow): Project {
+    const p: Project = { id: r.id, name: r.name, path: r.path, kind: r.kind, createdAt: r.created_at };
+    if (r.last_used_at != null) p.lastUsedAt = r.last_used_at;
+    if (r.trashed_at != null) {
+      p.trashedAt = r.trashed_at;
+      p.purgeAt = r.trashed_at + this.trashDays * DAY;
+    }
+    return p;
+  }
+
+  listProjects(includeTrashed: boolean): Project[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM projects ${includeTrashed ? '' : 'WHERE trashed_at IS NULL'} ORDER BY kind = 'home' DESC, COALESCE(last_used_at, created_at) DESC`)
+      .all() as unknown as ProjectRow[];
+    return rows.map((r) => this.project(r));
+  }
+
+  getProject(id: string): Project | undefined {
+    const r = this.db.prepare('SELECT * FROM projects WHERE id = ?').get(id) as ProjectRow | undefined;
+    return r && this.project(r);
+  }
+
+  projectByPath(path: string): Project | undefined {
+    const r = this.db.prepare('SELECT * FROM projects WHERE path = ?').get(path) as ProjectRow | undefined;
+    return r && this.project(r);
+  }
+
+  insertProject(p: Project): void {
+    this.db
+      .prepare('INSERT INTO projects (id, name, path, kind, created_at, last_used_at, trashed_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(p.id, p.name, p.path, p.kind, p.createdAt, p.lastUsedAt ?? null, p.trashedAt ?? null);
+  }
+
+  updateProject(id: string, fields: { name?: string; lastUsedAt?: number; trashedAt?: number | null }): void {
+    if (fields.name !== undefined) this.db.prepare('UPDATE projects SET name = ? WHERE id = ?').run(fields.name, id);
+    if (fields.lastUsedAt !== undefined) this.db.prepare('UPDATE projects SET last_used_at = ? WHERE id = ?').run(fields.lastUsedAt, id);
+    if (fields.trashedAt !== undefined) this.db.prepare('UPDATE projects SET trashed_at = ? WHERE id = ?').run(fields.trashedAt, id);
+  }
+
+  deleteProject(id: string): void {
+    this.db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+  }
+
+  // ------------------------------------------------------------ sessions
+
+  private session(r: SessionRow): SessionRecord {
+    const s: SessionRecord = {
+      id: r.id,
+      title: r.title,
+      status: r.status,
+      config: JSON.parse(r.config) as AgentConfig,
+      createdAt: r.created_at,
+      lastActivityAt: r.last_activity_at,
+      lastSequence: r.last_sequence,
+      needsReplay: r.needs_replay === 1,
+    };
+    if (r.project_id) s.projectId = r.project_id;
+    if (r.next_config) s.nextConfig = JSON.parse(r.next_config) as AgentConfig;
+    if (r.forked_from) s.forkedFrom = JSON.parse(r.forked_from) as ForkInfo;
+    if (r.trashed_at != null) {
+      s.trashedAt = r.trashed_at;
+      s.purgeAt = r.trashed_at + this.trashDays * DAY;
+    }
+    if (r.native) s.native = JSON.parse(r.native) as NativeState;
+    return s;
+  }
+
+  getSession(id: string): SessionRecord | undefined {
+    const r = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined;
+    return r && this.session(r);
+  }
+
+  listSessions(filter: { view: 'active' | 'all' | 'trash'; projectId?: string; noProject?: boolean }): SessionRecord[] {
+    const where: string[] = [];
+    const args: (string | number)[] = [];
+    if (filter.view === 'trash') where.push('trashed_at IS NOT NULL');
+    else where.push('trashed_at IS NULL');
+    if (filter.view === 'active') where.push("status != 'settled'");
+    if (filter.projectId) {
+      where.push('project_id = ?');
+      args.push(filter.projectId);
+    }
+    if (filter.noProject) where.push('project_id IS NULL');
+    const rows = this.db
+      .prepare(`SELECT * FROM sessions WHERE ${where.join(' AND ')} ORDER BY last_activity_at DESC`)
+      .all(...args) as unknown as SessionRow[];
+    return rows.map((r) => this.session(r));
+  }
+
+  insertSession(s: SessionRecord): void {
+    this.db
+      .prepare(
+        'INSERT INTO sessions (id, project_id, title, status, config, next_config, created_at, last_activity_at, last_sequence, forked_from, trashed_at, native, needs_replay) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        s.id,
+        s.projectId ?? null,
+        s.title,
+        s.status,
+        JSON.stringify(s.config),
+        s.nextConfig ? JSON.stringify(s.nextConfig) : null,
+        s.createdAt,
+        s.lastActivityAt,
+        s.lastSequence,
+        s.forkedFrom ? JSON.stringify(s.forkedFrom) : null,
+        s.trashedAt ?? null,
+        s.native ? JSON.stringify(s.native) : null,
+        s.needsReplay ? 1 : 0,
+      );
+  }
+
+  updateSession(
+    id: string,
+    f: {
+      title?: string;
+      status?: SessionStatus;
+      config?: AgentConfig;
+      nextConfig?: AgentConfig | null;
+      lastActivityAt?: number;
+      trashedAt?: number | null;
+      native?: NativeState | null;
+      needsReplay?: boolean;
+      forkedFrom?: ForkInfo;
+    },
+  ): void {
+    const sets: string[] = [];
+    const args: (string | number | null)[] = [];
+    const put = (col: string, v: string | number | null) => {
+      sets.push(`${col} = ?`);
+      args.push(v);
+    };
+    if (f.title !== undefined) put('title', f.title);
+    if (f.status !== undefined) put('status', f.status);
+    if (f.config !== undefined) put('config', JSON.stringify(f.config));
+    if (f.nextConfig !== undefined) put('next_config', f.nextConfig ? JSON.stringify(f.nextConfig) : null);
+    if (f.lastActivityAt !== undefined) put('last_activity_at', f.lastActivityAt);
+    if (f.trashedAt !== undefined) put('trashed_at', f.trashedAt);
+    if (f.native !== undefined) put('native', f.native ? JSON.stringify(f.native) : null);
+    if (f.needsReplay !== undefined) put('needs_replay', f.needsReplay ? 1 : 0);
+    if (f.forkedFrom !== undefined) put('forked_from', JSON.stringify(f.forkedFrom));
+    if (sets.length === 0) return;
+    args.push(id);
+    this.db.prepare(`UPDATE sessions SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+  }
+
+  deleteSession(id: string): void {
+    this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+  }
+
+  /** Sessions in the trash longer than the trash period. */
+  expiredTrash(now: number): string[] {
+    const cutoff = now - this.trashDays * DAY;
+    const rows = this.db.prepare('SELECT id FROM sessions WHERE trashed_at IS NOT NULL AND trashed_at <= ?').all(cutoff) as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
+  expiredProjects(now: number): string[] {
+    const cutoff = now - this.trashDays * DAY;
+    const rows = this.db.prepare("SELECT id FROM projects WHERE trashed_at IS NOT NULL AND trashed_at <= ? AND kind = 'project'").all(cutoff) as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
+  // ------------------------------------------------------------ receipts
+
+  getReceipt(commandId: string): ResultMessage | undefined {
+    const r = this.db.prepare('SELECT result FROM receipts WHERE command_id = ?').get(commandId) as { result: string } | undefined;
+    return r && (JSON.parse(r.result) as ResultMessage);
+  }
+
+  putReceipt(result: ResultMessage, at: number): void {
+    this.db
+      .prepare('INSERT OR REPLACE INTO receipts (command_id, op, ok, result, at) VALUES (?, ?, ?, ?, ?)')
+      .run(result.commandId, result.op, result.ok ? 1 : 0, JSON.stringify(result), at);
+  }
+
+  receipts(commandIds: string[]): Receipt[] {
+    const out: Receipt[] = [];
+    const q = this.db.prepare('SELECT command_id, op, ok FROM receipts WHERE command_id = ?');
+    for (const id of commandIds) {
+      const r = q.get(id) as { command_id: string; op: string; ok: number } | undefined;
+      if (r) out.push({ commandId: r.command_id, op: r.op, ok: r.ok === 1 });
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------ undo
+
+  insertUndo(e: UndoEntry, undoOp: string, undoInput: unknown): void {
+    this.db
+      .prepare('INSERT INTO undo (undo_id, op, undo_op, undo_input, description, created_at, undone, actor) VALUES (?, ?, ?, ?, ?, ?, 0, ?)')
+      .run(e.undoId, e.op, undoOp, JSON.stringify(undoInput), e.description, e.createdAt, e.actor);
+  }
+
+  getUndo(undoId: string): { entry: UndoEntry; undoOp: string; undoInput: unknown } | undefined {
+    const r = this.db.prepare('SELECT * FROM undo WHERE undo_id = ?').get(undoId) as
+      | { undo_id: string; op: string; undo_op: string; undo_input: string; description: string; created_at: number; undone: number; actor: Actor }
+      | undefined;
+    if (!r) return undefined;
+    return {
+      entry: { undoId: r.undo_id, op: r.op, description: r.description, createdAt: r.created_at, undone: r.undone === 1, actor: r.actor },
+      undoOp: r.undo_op,
+      undoInput: JSON.parse(r.undo_input),
+    };
+  }
+
+  markUndone(undoId: string): void {
+    this.db.prepare('UPDATE undo SET undone = 1 WHERE undo_id = ?').run(undoId);
+  }
+
+  listUndo(limit: number): UndoEntry[] {
+    const rows = this.db.prepare('SELECT undo_id FROM undo ORDER BY created_at DESC, rowid DESC LIMIT ?').all(limit) as { undo_id: string }[];
+    return rows.map((r) => this.getUndo(r.undo_id)!.entry);
+  }
+
+  // ------------------------------------------------------------ audit
+
+  audit(at: number, sessionId: string, op: string, input: unknown, outcome: string): void {
+    this.db.prepare('INSERT INTO audit (at, session_id, op, input, outcome) VALUES (?, ?, ?, ?, ?)').run(at, sessionId, op, JSON.stringify(input ?? {}), outcome);
+  }
+
+  listAudit(sessionId: string | undefined, limit: number): AuditEntry[] {
+    const rows = (
+      sessionId
+        ? this.db.prepare('SELECT * FROM audit WHERE session_id = ? ORDER BY id DESC LIMIT ?').all(sessionId, limit)
+        : this.db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT ?').all(limit)
+    ) as { id: number; at: number; session_id: string; op: string; input: string; outcome: string }[];
+    return rows.map((r) => ({ id: r.id, at: r.at, sessionId: r.session_id, op: r.op, input: JSON.parse(r.input), outcome: r.outcome }));
+  }
+
+  // ------------------------------------------------------------ settings and devices
+
+  getSetting(scope: string, key: string): unknown {
+    const r = this.db.prepare('SELECT value FROM settings WHERE scope = ? AND key = ?').get(scope, key) as { value: string } | undefined;
+    return r ? JSON.parse(r.value) : undefined;
+  }
+
+  putSetting(scope: string, key: string, value: unknown): void {
+    this.db.prepare('INSERT OR REPLACE INTO settings (scope, key, value) VALUES (?, ?, ?)').run(scope, key, JSON.stringify(value));
+  }
+
+  getActual(deviceId: string, key: string): unknown {
+    const r = this.db.prepare('SELECT value FROM device_actual WHERE device_id = ? AND key = ?').get(deviceId, key) as { value: string } | undefined;
+    return r ? JSON.parse(r.value) : undefined;
+  }
+
+  putActual(deviceId: string, key: string, value: unknown): void {
+    this.db.prepare('INSERT OR REPLACE INTO device_actual (device_id, key, value) VALUES (?, ?, ?)').run(deviceId, key, JSON.stringify(value));
+  }
+
+  touchDevice(id: string, name: string, login: string, at: number): void {
+    this.db.prepare('INSERT OR REPLACE INTO devices (id, name, login, last_seen) VALUES (?, ?, ?, ?)').run(id, name, login, at);
+  }
+
+  deviceIds(): string[] {
+    return (this.db.prepare('SELECT id FROM devices').all() as { id: string }[]).map((r) => r.id);
+  }
+
+  putPushToken(deviceId: string, token: string, platform: string, at: number): void {
+    this.db.prepare('INSERT OR REPLACE INTO push_tokens (device_id, token, platform, at) VALUES (?, ?, ?, ?)').run(deviceId, token, platform, at);
+  }
+
+  pushTokens(): { deviceId: string; token: string; platform: string }[] {
+    return (this.db.prepare('SELECT device_id, token, platform FROM push_tokens').all() as { device_id: string; token: string; platform: string }[]).map((r) => ({
+      deviceId: r.device_id,
+      token: r.token,
+      platform: r.platform,
+    }));
+  }
+}
+
+export function publicSession(s: SessionRecord): Session {
+  const { native: _native, needsReplay: _needsReplay, ...rest } = s;
+  return rest;
+}

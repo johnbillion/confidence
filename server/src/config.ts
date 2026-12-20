@@ -1,0 +1,57 @@
+import { homedir, hostname } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+
+export const SERVER_VERSION = '0.1.0';
+export const serverRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const cliPath = join(serverRoot, 'bin/confidence.js');
+
+export interface AcpAgentConfig {
+  id: string;
+  name: string;
+  command: string;
+  args?: string[];
+}
+
+export interface Config {
+  /** Where Confidence keeps its database, tokens and the "No project" folder. */
+  dataDir: string;
+  /** Home folder: the folder picker starts here. */
+  home: string;
+  host: string;
+  port: number;
+  serverName: string;
+  /** Test mode adds the scripted fake agent. */
+  testMode: boolean;
+  acpAgents: AcpAgentConfig[];
+  trashDays: number;
+}
+
+export function loadConfig(overrides: Partial<Config> = {}): Config {
+  const env = process.env;
+  const home = overrides.home ?? homedir();
+  const dataDir = overrides.dataDir ?? env.CONFIDENCE_DATA_DIR ?? join(home, '.confidence');
+  let acpAgents: AcpAgentConfig[] = [];
+  if (env.CONFIDENCE_ACP_AGENTS) {
+    acpAgents = JSON.parse(env.CONFIDENCE_ACP_AGENTS) as AcpAgentConfig[];
+  }
+  return {
+    dataDir,
+    home,
+    host: '127.0.0.1',
+    port: Number(env.CONFIDENCE_PORT ?? 7420),
+    serverName: hostname(),
+    testMode: env.CONFIDENCE_TEST_MODE === '1',
+    acpAgents,
+    trashDays: 30,
+    ...overrides,
+  };
+}
+
+export const paths = (config: Config) => ({
+  db: join(config.dataDir, 'confidence.db'),
+  localToken: join(config.dataDir, 'local-token'),
+  homeProject: join(config.dataDir, 'home'),
+  acpAgents: join(config.dataDir, 'acp-agents.json'),
+});
