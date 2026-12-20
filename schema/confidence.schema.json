@@ -1,0 +1,2611 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/johnbillion/confidence/schema/confidence.schema.json",
+  "title": "Confidence wire protocol",
+  "x-protocol-version": 1,
+  "$defs": {
+    "ErrorInfo": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Machine-readable code, for example `not_found`, `invalid_input`, `denied`, `busy`."
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "PermissionMode": {
+      "type": "string",
+      "description": "How much the agent may do without asking. `ask` asks before edits and commands, `acceptEdits` edits files freely but asks before commands, `full` never asks.",
+      "enum": [
+        "ask",
+        "acceptEdits",
+        "full"
+      ]
+    },
+    "AgentConfig": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string",
+          "description": "Agent id, for example `claude`, `codex`, `acp:gemini` or `fake`."
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "permissions": {
+          "$ref": "#/$defs/PermissionMode"
+        }
+      },
+      "required": [
+        "agent",
+        "permissions"
+      ]
+    },
+    "AgentConfigPatch": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "permissions": {
+          "$ref": "#/$defs/PermissionMode"
+        }
+      }
+    },
+    "AgentModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "AgentInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentModel"
+          }
+        },
+        "efforts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "canSteer": {
+          "type": "boolean"
+        },
+        "canFork": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "available",
+        "models",
+        "efforts",
+        "canSteer",
+        "canFork"
+      ]
+    },
+    "ProjectKind": {
+      "type": "string",
+      "description": "`home` is the shared folder used by sessions with no project.",
+      "enum": [
+        "project",
+        "home"
+      ]
+    },
+    "Project": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProjectKind"
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "lastUsedAt": {
+          "type": "integer"
+        },
+        "trashedAt": {
+          "type": "integer"
+        },
+        "purgeAt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "kind",
+        "createdAt"
+      ]
+    },
+    "FsEntry": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "isDir": {
+          "type": "boolean"
+        },
+        "isGitRepo": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "isDir"
+      ]
+    },
+    "SessionStatus": {
+      "type": "string",
+      "description": "`waiting` means the session waits for you (an approval or question).",
+      "enum": [
+        "idle",
+        "running",
+        "waiting",
+        "settled",
+        "error"
+      ]
+    },
+    "ForkMethod": {
+      "type": "string",
+      "enum": [
+        "native",
+        "replay"
+      ]
+    },
+    "ForkInfo": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "method": {
+          "$ref": "#/$defs/ForkMethod"
+        }
+      },
+      "required": [
+        "sessionId",
+        "sequence",
+        "method"
+      ]
+    },
+    "Session": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Absent for \"No project\" sessions."
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/SessionStatus"
+        },
+        "config": {
+          "$ref": "#/$defs/AgentConfig"
+        },
+        "nextConfig": {
+          "$ref": "#/$defs/AgentConfig",
+          "description": "Set when a change waits for the next turn."
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "lastActivityAt": {
+          "type": "integer"
+        },
+        "lastSequence": {
+          "type": "integer"
+        },
+        "forkedFrom": {
+          "$ref": "#/$defs/ForkInfo"
+        },
+        "trashedAt": {
+          "type": "integer"
+        },
+        "purgeAt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status",
+        "config",
+        "createdAt",
+        "lastActivityAt",
+        "lastSequence"
+      ]
+    },
+    "SessionView": {
+      "type": "string",
+      "description": "`active` lists running, waiting and unsettled sessions across projects, newest activity first.",
+      "enum": [
+        "active",
+        "all",
+        "trash"
+      ]
+    },
+    "TurnOutcome": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "interrupted",
+        "failed"
+      ]
+    },
+    "PlanStatus": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "inProgress",
+        "completed"
+      ]
+    },
+    "PlanEntry": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/PlanStatus"
+        }
+      },
+      "required": [
+        "text",
+        "status"
+      ]
+    },
+    "FileChangeKind": {
+      "type": "string",
+      "enum": [
+        "add",
+        "update",
+        "delete"
+      ]
+    },
+    "FileChange": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/FileChangeKind"
+        },
+        "diff": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind"
+      ]
+    },
+    "ApprovalKind": {
+      "type": "string",
+      "enum": [
+        "command",
+        "fileChange",
+        "tool",
+        "question",
+        "operation",
+        "setting"
+      ]
+    },
+    "ApprovalOptionKind": {
+      "type": "string",
+      "enum": [
+        "allow",
+        "allowAlways",
+        "deny"
+      ]
+    },
+    "ApprovalOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApprovalOptionKind"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "kind"
+      ]
+    },
+    "Question": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "prompt"
+      ]
+    },
+    "NoticeLevel": {
+      "type": "string",
+      "enum": [
+        "info",
+        "warning",
+        "error"
+      ]
+    },
+    "AgentRunState": {
+      "type": "string",
+      "enum": [
+        "starting",
+        "ready",
+        "stopped",
+        "crashed"
+      ]
+    },
+    "Actor": {
+      "type": "string",
+      "enum": [
+        "user",
+        "agent",
+        "system"
+      ]
+    },
+    "TurnStartedEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "turnStarted"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "turnId"
+      ]
+    },
+    "TurnEndedEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "turnEnded"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/TurnOutcome"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "turnId",
+        "outcome"
+      ]
+    },
+    "UserMessageEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "userMessage"
+        },
+        "messageId": {
+          "type": "string",
+          "description": "The client-made id of the send command."
+        },
+        "text": {
+          "type": "string"
+        },
+        "delivery": {
+          "type": "string",
+          "description": "`started`, `steered` or `queued`."
+        }
+      },
+      "required": [
+        "type",
+        "messageId",
+        "text"
+      ]
+    },
+    "TextDeltaEvent": {
+      "type": "object",
+      "description": "Streamed assistant text, coalesced on the server (about 50 ms per event).",
+      "properties": {
+        "type": {
+          "const": "textDelta"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "delta": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "itemId",
+        "delta"
+      ]
+    },
+    "MessageEvent": {
+      "type": "object",
+      "description": "A finished assistant message. Replaces the textDelta events with the same itemId.",
+      "properties": {
+        "type": {
+          "const": "message"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "itemId",
+        "text"
+      ]
+    },
+    "ReasoningDeltaEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "reasoningDelta"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "delta": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "itemId",
+        "delta"
+      ]
+    },
+    "ReasoningEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "reasoning"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "itemId",
+        "text"
+      ]
+    },
+    "ToolCallEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "toolCall"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "input": {
+          "x-any": true
+        }
+      },
+      "required": [
+        "type",
+        "itemId",
+        "name"
+      ]
+    },
+    "ToolResultEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "toolResult"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "isError": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "itemId"
+      ]
+    },
+    "FileChangeEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "fileChange"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileChange"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "itemId",
+        "changes"
+      ]
+    },
+    "PlanEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "plan"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanEntry"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "entries"
+      ]
+    },
+    "ApprovalRequestedEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "approvalRequested"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApprovalKind"
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApprovalOption"
+          }
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Question"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "requestId",
+        "kind",
+        "title",
+        "options"
+      ]
+    },
+    "ApprovalResolvedEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "approvalResolved"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "optionId": {
+          "type": "string"
+        },
+        "answers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "by": {
+          "$ref": "#/$defs/Actor"
+        }
+      },
+      "required": [
+        "type",
+        "requestId",
+        "optionId",
+        "by"
+      ]
+    },
+    "AgentStateEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "agentState"
+        },
+        "state": {
+          "$ref": "#/$defs/AgentRunState"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "state"
+      ]
+    },
+    "ConfigChangedEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "configChanged"
+        },
+        "config": {
+          "$ref": "#/$defs/AgentConfig"
+        },
+        "pending": {
+          "type": "boolean",
+          "description": "True when the change applies from the next turn."
+        }
+      },
+      "required": [
+        "type",
+        "config",
+        "pending"
+      ]
+    },
+    "TitleChangedEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "titleChanged"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "title"
+      ]
+    },
+    "NoticeEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "notice"
+        },
+        "level": {
+          "$ref": "#/$defs/NoticeLevel"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "level",
+        "text"
+      ]
+    },
+    "SettledEvent": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "settled"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "EventBody": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/TurnStartedEvent"
+        },
+        {
+          "$ref": "#/$defs/TurnEndedEvent"
+        },
+        {
+          "$ref": "#/$defs/UserMessageEvent"
+        },
+        {
+          "$ref": "#/$defs/TextDeltaEvent"
+        },
+        {
+          "$ref": "#/$defs/MessageEvent"
+        },
+        {
+          "$ref": "#/$defs/ReasoningDeltaEvent"
+        },
+        {
+          "$ref": "#/$defs/ReasoningEvent"
+        },
+        {
+          "$ref": "#/$defs/ToolCallEvent"
+        },
+        {
+          "$ref": "#/$defs/ToolResultEvent"
+        },
+        {
+          "$ref": "#/$defs/FileChangeEvent"
+        },
+        {
+          "$ref": "#/$defs/PlanEvent"
+        },
+        {
+          "$ref": "#/$defs/ApprovalRequestedEvent"
+        },
+        {
+          "$ref": "#/$defs/ApprovalResolvedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentStateEvent"
+        },
+        {
+          "$ref": "#/$defs/ConfigChangedEvent"
+        },
+        {
+          "$ref": "#/$defs/TitleChangedEvent"
+        },
+        {
+          "$ref": "#/$defs/NoticeEvent"
+        },
+        {
+          "$ref": "#/$defs/SettledEvent"
+        }
+      ]
+    },
+    "StoredEvent": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "sequence": {
+          "type": "integer"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "body": {
+          "$ref": "#/$defs/EventBody"
+        }
+      },
+      "required": [
+        "sessionId",
+        "sequence",
+        "at",
+        "body"
+      ]
+    },
+    "UndoEntry": {
+      "type": "object",
+      "properties": {
+        "undoId": {
+          "type": "string"
+        },
+        "op": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "undone": {
+          "type": "boolean"
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        }
+      },
+      "required": [
+        "undoId",
+        "op",
+        "description",
+        "createdAt",
+        "undone",
+        "actor"
+      ]
+    },
+    "SettingType": {
+      "type": "string",
+      "enum": [
+        "boolean",
+        "string",
+        "integer",
+        "enum"
+      ]
+    },
+    "SettingChanger": {
+      "type": "string",
+      "description": "`user` settings are guard rails: agents can never change them.",
+      "enum": [
+        "user",
+        "userOrAgent"
+      ]
+    },
+    "SettingEntry": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string",
+          "description": "`server` or `device:<id>`."
+        },
+        "type": {
+          "$ref": "#/$defs/SettingType"
+        },
+        "allowed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "string"
+        },
+        "changeableBy": {
+          "$ref": "#/$defs/SettingChanger"
+        },
+        "value": {
+          "x-any": true,
+          "description": "The desired value."
+        },
+        "actual": {
+          "x-any": true,
+          "description": "For device settings, what the device reports. Absent until reported."
+        },
+        "systemScreen": {
+          "type": "string",
+          "description": "For device settings only the user can change, the system screen that changes it."
+        }
+      },
+      "required": [
+        "key",
+        "scope",
+        "type",
+        "description",
+        "changeableBy",
+        "value"
+      ]
+    },
+    "AuditEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "op": {
+          "type": "string"
+        },
+        "input": {
+          "x-any": true
+        },
+        "outcome": {
+          "type": "string",
+          "description": "`ran`, `approved`, `rejected`, `denied` or `failed`."
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "sessionId",
+        "op",
+        "input",
+        "outcome"
+      ]
+    },
+    "Receipt": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "op": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "commandId",
+        "op",
+        "ok"
+      ]
+    },
+    "TerminalInfo": {
+      "type": "object",
+      "properties": {
+        "terminalId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "running": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "terminalId",
+        "sessionId",
+        "running"
+      ]
+    },
+    "HelloMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "hello"
+        },
+        "protocol": {
+          "type": "integer"
+        },
+        "appVersion": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "protocol"
+      ]
+    },
+    "CommandMessage": {
+      "type": "object",
+      "description": "Runs an operation. `commandId` is made by the client; a resent command runs once.",
+      "properties": {
+        "type": {
+          "const": "command"
+        },
+        "commandId": {
+          "type": "string"
+        },
+        "op": {
+          "type": "string"
+        },
+        "input": {
+          "x-any": true
+        }
+      },
+      "required": [
+        "type",
+        "commandId",
+        "op",
+        "input"
+      ]
+    },
+    "SubscribeMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "subscribe"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "afterSequence": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "afterSequence"
+      ]
+    },
+    "UnsubscribeMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "unsubscribe"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "sessionId"
+      ]
+    },
+    "PingMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "ping"
+        },
+        "nonce": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "nonce"
+      ]
+    },
+    "TerminalAttachMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "terminalAttach"
+        },
+        "terminalId": {
+          "type": "string"
+        },
+        "afterOffset": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "terminalId",
+        "afterOffset"
+      ]
+    },
+    "TerminalInputMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "terminalInput"
+        },
+        "terminalId": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "terminalId",
+        "data"
+      ]
+    },
+    "TerminalResizeMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "terminalResize"
+        },
+        "terminalId": {
+          "type": "string"
+        },
+        "cols": {
+          "type": "integer"
+        },
+        "rows": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "terminalId",
+        "cols",
+        "rows"
+      ]
+    },
+    "TerminalDetachMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "terminalDetach"
+        },
+        "terminalId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "terminalId"
+      ]
+    },
+    "ClientMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HelloMessage"
+        },
+        {
+          "$ref": "#/$defs/CommandMessage"
+        },
+        {
+          "$ref": "#/$defs/SubscribeMessage"
+        },
+        {
+          "$ref": "#/$defs/UnsubscribeMessage"
+        },
+        {
+          "$ref": "#/$defs/PingMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalAttachMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalInputMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalResizeMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalDetachMessage"
+        }
+      ]
+    },
+    "WelcomeMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "welcome"
+        },
+        "protocol": {
+          "type": "integer"
+        },
+        "serverId": {
+          "type": "string"
+        },
+        "serverName": {
+          "type": "string"
+        },
+        "deviceId": {
+          "type": "string"
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "protocol",
+        "serverId",
+        "serverName",
+        "deviceId",
+        "user"
+      ]
+    },
+    "ResultMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "result"
+        },
+        "commandId": {
+          "type": "string"
+        },
+        "op": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "x-any": true
+        },
+        "error": {
+          "$ref": "#/$defs/ErrorInfo"
+        },
+        "undo": {
+          "$ref": "#/$defs/UndoEntry"
+        },
+        "duplicate": {
+          "type": "boolean",
+          "description": "True when this command id had already run; the stored result is sent again."
+        }
+      },
+      "required": [
+        "type",
+        "commandId",
+        "op",
+        "ok"
+      ]
+    },
+    "SessionEventMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "sessionEvent"
+        },
+        "event": {
+          "$ref": "#/$defs/StoredEvent"
+        }
+      },
+      "required": [
+        "type",
+        "event"
+      ]
+    },
+    "SnapshotMessage": {
+      "type": "object",
+      "description": "Sent instead of events when a client is too far behind. Text deltas are merged.",
+      "properties": {
+        "type": {
+          "const": "snapshot"
+        },
+        "session": {
+          "$ref": "#/$defs/Session"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StoredEvent"
+          }
+        },
+        "upToSequence": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "session",
+        "events",
+        "upToSequence"
+      ]
+    },
+    "PongMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "pong"
+        },
+        "nonce": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "nonce"
+      ]
+    },
+    "ChangedMessage": {
+      "type": "object",
+      "description": "Tells clients a list changed so they can refetch it.",
+      "properties": {
+        "type": {
+          "const": "changed"
+        },
+        "topic": {
+          "type": "string",
+          "description": "`projects`, `sessions`, `settings`, `undo` or `terminals`."
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "topic"
+      ]
+    },
+    "TerminalOutputMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "terminalOutput"
+        },
+        "terminalId": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Position of `data` in the terminal's output since it started, in UTF-16 code units."
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "terminalId",
+        "offset",
+        "data"
+      ]
+    },
+    "TerminalExitMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "terminalExit"
+        },
+        "terminalId": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "terminalId",
+        "exitCode"
+      ]
+    },
+    "ErrorMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "error"
+        },
+        "error": {
+          "$ref": "#/$defs/ErrorInfo"
+        }
+      },
+      "required": [
+        "type",
+        "error"
+      ]
+    },
+    "ServerMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/WelcomeMessage"
+        },
+        {
+          "$ref": "#/$defs/ResultMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionEventMessage"
+        },
+        {
+          "$ref": "#/$defs/SnapshotMessage"
+        },
+        {
+          "$ref": "#/$defs/PongMessage"
+        },
+        {
+          "$ref": "#/$defs/ChangedMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalOutputMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalExitMessage"
+        },
+        {
+          "$ref": "#/$defs/ErrorMessage"
+        }
+      ]
+    }
+  },
+  "x-operations": {
+    "server.info": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "Server name, version and the signed-in Tailscale user.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string"
+          },
+          "serverName": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "home": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "serverId",
+          "serverName",
+          "version",
+          "user",
+          "home"
+        ]
+      }
+    },
+    "agents.list": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "Agents this server can run, with their models and effort levels.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/AgentInfo"
+            }
+          }
+        },
+        "required": [
+          "agents"
+        ]
+      }
+    },
+    "fs.list": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "List folders on the server, for the folder picker. Starts in the home folder.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "showHidden": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "home": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FsEntry"
+            }
+          }
+        },
+        "required": [
+          "path",
+          "home",
+          "entries"
+        ]
+      }
+    },
+    "projects.list": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "List projects, including \"No project\". Trashed projects are listed only when asked.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "includeTrashed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Project"
+            }
+          }
+        },
+        "required": [
+          "projects"
+        ]
+      }
+    },
+    "projects.create": {
+      "kind": "reversible",
+      "undo": "projects.remove",
+      "agent": "allow",
+      "description": "Make a new empty folder inside parentPath and add it as a project, optionally running git init.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "parentPath": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "gitInit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "parentPath",
+          "name"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/Project"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    },
+    "projects.clone": {
+      "kind": "reversible",
+      "undo": "projects.remove",
+      "agent": "allow",
+      "description": "Clone a git repository into parentPath and add it as a project.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "parentPath": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "parentPath"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/Project"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    },
+    "projects.add": {
+      "kind": "reversible",
+      "undo": "projects.remove",
+      "agent": "allow",
+      "description": "Add an existing folder as a project. A folder can only be added once.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/Project"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    },
+    "projects.rename": {
+      "kind": "reversible",
+      "undo": "projects.rename",
+      "agent": "allow",
+      "description": "Rename a project. Only the name shown changes, not the folder.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "name"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/Project"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    },
+    "projects.remove": {
+      "kind": "reversible",
+      "undo": "projects.restore",
+      "agent": "allow",
+      "description": "Move a project to the trash. Its folder is not touched. \"No project\" cannot be removed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/Project"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    },
+    "projects.restore": {
+      "kind": "reversible",
+      "undo": "projects.remove",
+      "agent": "allow",
+      "description": "Bring a project back from the trash.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/Project"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    },
+    "sessions.list": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "$ref": "#/$defs/SessionView"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "noProject": {
+            "type": "boolean",
+            "description": "Only sessions with no project."
+          }
+        },
+        "required": [
+          "view"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Session"
+            }
+          }
+        },
+        "required": [
+          "sessions"
+        ]
+      }
+    },
+    "sessions.get": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "Get one session.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.events": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "afterSequence": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessionId",
+          "afterSequence"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/StoredEvent"
+            }
+          },
+          "snapshot": {
+            "type": "boolean",
+            "description": "True when events is a compacted snapshot of the whole session."
+          }
+        },
+        "required": [
+          "events",
+          "snapshot"
+        ]
+      }
+    },
+    "sessions.create": {
+      "kind": "reversible",
+      "undo": "sessions.delete",
+      "agent": "allow",
+      "description": "Start a session in a project (or with no project) and send the first message. The title is made from the prompt.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Client-made id, so a session started offline keeps its id."
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/$defs/AgentConfigPatch"
+          }
+        },
+        "required": [
+          "sessionId",
+          "prompt"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.send": {
+      "kind": "change",
+      "agent": "deny",
+      "description": "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "messageId",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "delivery": {
+            "type": "string",
+            "description": "`started`, `steered` or `queued`."
+          }
+        },
+        "required": [
+          "delivery"
+        ]
+      }
+    },
+    "sessions.stop": {
+      "kind": "change",
+      "agent": "deny",
+      "description": "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "force": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "forced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "forced"
+        ]
+      }
+    },
+    "sessions.configure": {
+      "kind": "reversible",
+      "undo": "sessions.configure",
+      "agent": "ask",
+      "setting": true,
+      "description": "Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/$defs/AgentConfigPatch"
+          }
+        },
+        "required": [
+          "sessionId",
+          "config"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.rename": {
+      "kind": "reversible",
+      "undo": "sessions.rename",
+      "agent": "allow",
+      "description": "Change a session's title.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "title"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.settle": {
+      "kind": "change",
+      "agent": "deny",
+      "description": "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.delete": {
+      "kind": "reversible",
+      "undo": "sessions.restore",
+      "agent": "allow",
+      "description": "Move a session to the trash. The trash empties after 30 days.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.restore": {
+      "kind": "reversible",
+      "undo": "sessions.delete",
+      "agent": "allow",
+      "description": "Bring a session back from the trash.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.purge": {
+      "kind": "permanent",
+      "confirm": "Are you sure? This deletes the session and its history for good.",
+      "agent": "ask",
+      "description": "Delete a trashed session for good.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      }
+    },
+    "sessions.fork": {
+      "kind": "reversible",
+      "undo": "sessions.delete",
+      "agent": "allow",
+      "description": "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "atSequence": {
+            "type": "integer"
+          },
+          "newSessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "atSequence",
+          "newSessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "approvals.answer": {
+      "kind": "change",
+      "agent": "deny",
+      "description": "Answer an approval request or question.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "optionId": {
+            "type": "string"
+          },
+          "answers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "sessionId",
+          "requestId",
+          "optionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "resolved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resolved"
+        ]
+      }
+    },
+    "terminal.open": {
+      "kind": "change",
+      "agent": "deny",
+      "description": "Open the session's terminal, or return it if it is already running.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "cols": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "terminal": {
+            "$ref": "#/$defs/TerminalInfo"
+          }
+        },
+        "required": [
+          "terminal"
+        ]
+      }
+    },
+    "terminal.close": {
+      "kind": "change",
+      "agent": "deny",
+      "description": "Close a terminal and end its shell.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "terminalId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "terminalId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "closed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "closed"
+        ]
+      }
+    },
+    "terminal.list": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "List open terminals.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "terminals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/TerminalInfo"
+            }
+          }
+        },
+        "required": [
+          "terminals"
+        ]
+      }
+    },
+    "settings.list": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "List settings with their type, allowed values, description, scope and who may change them.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "description": "`server` or `device:<id>`. Omit for all."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SettingEntry"
+            }
+          }
+        },
+        "required": [
+          "settings"
+        ]
+      }
+    },
+    "settings.set": {
+      "kind": "reversible",
+      "undo": "settings.set",
+      "agent": "ask",
+      "setting": true,
+      "description": "Change a setting. Agents always ask first and can never change guard rails.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "value": {
+            "x-any": true
+          }
+        },
+        "required": [
+          "key",
+          "scope",
+          "value"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "setting": {
+            "$ref": "#/$defs/SettingEntry"
+          }
+        },
+        "required": [
+          "setting"
+        ]
+      }
+    },
+    "devices.report": {
+      "kind": "change",
+      "agent": "deny",
+      "description": "A device reports the actual state of its device settings (for example notification permission).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "actual": {
+            "type": "object",
+            "additionalProperties": {
+              "x-any": true
+            }
+          }
+        },
+        "required": [
+          "actual"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SettingEntry"
+            }
+          }
+        },
+        "required": [
+          "settings"
+        ]
+      }
+    },
+    "push.register": {
+      "kind": "change",
+      "agent": "deny",
+      "description": "Register this device's push token.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "platform"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "registered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "registered"
+        ]
+      }
+    },
+    "undo.list": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "Undo history, newest first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/UndoEntry"
+            }
+          }
+        },
+        "required": [
+          "entries"
+        ]
+      }
+    },
+    "undo.run": {
+      "kind": "change",
+      "agent": "ask",
+      "description": "Undo an earlier action from the undo history.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "undoId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "undoId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "$ref": "#/$defs/UndoEntry"
+          }
+        },
+        "required": [
+          "entry"
+        ]
+      }
+    },
+    "commands.receipts": {
+      "kind": "read",
+      "agent": "deny",
+      "description": "Which of these command ids the server has received. Clients call this after reconnecting and resend the rest.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "commandIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "commandIds"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "received": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Receipt"
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "received",
+          "missing"
+        ]
+      }
+    },
+    "audit.list": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "Audit log of operations run by agents, newest first.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/AuditEntry"
+            }
+          }
+        },
+        "required": [
+          "entries"
+        ]
+      }
+    }
+  }
+}

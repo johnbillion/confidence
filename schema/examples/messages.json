@@ -1,0 +1,67 @@
+{
+  "HelloMessage": [
+    {"type": "hello", "protocol": 1, "appVersion": "0.1.0"}
+  ],
+  "CommandMessage": [
+    {"type": "command", "commandId": "c-1", "op": "sessions.send", "input": {"sessionId": "s-1", "messageId": "c-1", "text": "Run the tests"}}
+  ],
+  "SubscribeMessage": [
+    {"type": "subscribe", "sessionId": "s-1", "afterSequence": 40}
+  ],
+  "UnsubscribeMessage": [
+    {"type": "unsubscribe", "sessionId": "s-1"}
+  ],
+  "PingMessage": [
+    {"type": "ping", "nonce": "17"}
+  ],
+  "TerminalAttachMessage": [
+    {"type": "terminalAttach", "terminalId": "t-1", "afterOffset": 0}
+  ],
+  "TerminalInputMessage": [
+    {"type": "terminalInput", "terminalId": "t-1", "data": "ls\r"}
+  ],
+  "TerminalResizeMessage": [
+    {"type": "terminalResize", "terminalId": "t-1", "cols": 80, "rows": 24}
+  ],
+  "TerminalDetachMessage": [
+    {"type": "terminalDetach", "terminalId": "t-1"}
+  ],
+  "WelcomeMessage": [
+    {"type": "welcome", "protocol": 1, "serverId": "srv-1", "serverName": "ralph", "deviceId": "nAbc123CNTRL", "user": "me@example.com"}
+  ],
+  "ResultMessage": [
+    {"type": "result", "commandId": "c-1", "op": "sessions.send", "ok": true, "output": {"delivery": "started"}},
+    {"type": "result", "commandId": "c-2", "op": "sessions.get", "ok": false, "error": {"code": "not_found", "message": "No session with id s-9"}},
+    {"type": "result", "commandId": "c-3", "op": "sessions.delete", "ok": true, "output": {"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3, "trashedAt": 4, "purgeAt": 5}}, "undo": {"undoId": "u-1", "op": "sessions.delete", "description": "Moved \"Hello\" to the trash", "createdAt": 4, "undone": false, "actor": "user"}, "duplicate": true}
+  ],
+  "SessionEventMessage": [
+    {"type": "sessionEvent", "event": {"sessionId": "s-1", "sequence": 43, "at": 1766188800000, "body": {"type": "turnStarted", "turnId": "turn-3"}}}
+  ],
+  "SnapshotMessage": [
+    {
+      "type": "snapshot",
+      "session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3},
+      "events": [
+        {"sessionId": "s-1", "sequence": 1, "at": 1, "body": {"type": "userMessage", "messageId": "c-1", "text": "Hello"}},
+        {"sessionId": "s-1", "sequence": 3, "at": 2, "body": {"type": "message", "itemId": "m-1", "text": "Hi there"}}
+      ],
+      "upToSequence": 3
+    }
+  ],
+  "PongMessage": [
+    {"type": "pong", "nonce": "17"}
+  ],
+  "ChangedMessage": [
+    {"type": "changed", "topic": "sessions", "id": "s-1"},
+    {"type": "changed", "topic": "projects"}
+  ],
+  "TerminalOutputMessage": [
+    {"type": "terminalOutput", "terminalId": "t-1", "offset": 120, "data": "README.md  server\r\n"}
+  ],
+  "TerminalExitMessage": [
+    {"type": "terminalExit", "terminalId": "t-1", "exitCode": 0}
+  ],
+  "ErrorMessage": [
+    {"type": "error", "error": {"code": "invalid_message", "message": "Unknown message type"}}
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "TurnStartedEvent": [
+    {"type": "turnStarted", "turnId": "turn-1"}
+  ],
+  "TurnEndedEvent": [
+    {"type": "turnEnded", "turnId": "turn-1", "outcome": "completed"},
+    {"type": "turnEnded", "turnId": "turn-2", "outcome": "failed", "error": "The agent exited"}
+  ],
+  "UserMessageEvent": [
+    {"type": "userMessage", "messageId": "c-1", "text": "Fix the flaky upload test", "delivery": "started"}
+  ],
+  "TextDeltaEvent": [
+    {"type": "textDelta", "itemId": "m-1", "delta": "Looking at the test "}
+  ],
+  "MessageEvent": [
+    {"type": "message", "itemId": "m-1", "text": "Looking at the test now. The timeout is too short."}
+  ],
+  "ReasoningDeltaEvent": [
+    {"type": "reasoningDelta", "itemId": "r-1", "delta": "The test waits 100 ms"}
+  ],
+  "ReasoningEvent": [
+    {"type": "reasoning", "itemId": "r-1", "text": "The test waits 100 ms for an upload that takes longer on CI."}
+  ],
+  "ToolCallEvent": [
+    {"type": "toolCall", "itemId": "tool-1", "name": "Bash", "title": "npm test", "input": {"command": "npm test"}},
+    {"type": "toolCall", "itemId": "tool-2", "name": "Read"}
+  ],
+  "ToolResultEvent": [
+    {"type": "toolResult", "itemId": "tool-1", "output": "1 failing", "isError": true},
+    {"type": "toolResult", "itemId": "tool-2"}
+  ],
+  "FileChangeEvent": [
+    {"type": "fileChange", "itemId": "fc-1", "changes": [{"path": "test/upload.test.ts", "kind": "update", "diff": "-100\n+1000\n"}]}
+  ],
+  "PlanEvent": [
+    {"type": "plan", "entries": [{"text": "Reproduce", "status": "completed"}, {"text": "Fix", "status": "inProgress"}, {"text": "Verify", "status": "pending"}]}
+  ],
+  "ApprovalRequestedEvent": [
+    {
+      "type": "approvalRequested",
+      "requestId": "a-1",
+      "kind": "command",
+      "title": "Run npm test?",
+      "detail": "npm test -- upload",
+      "options": [{"id": "allow", "label": "Allow", "kind": "allow"}, {"id": "always", "label": "Always allow", "kind": "allowAlways"}, {"id": "deny", "label": "Deny", "kind": "deny"}]
+    },
+    {
+      "type": "approvalRequested",
+      "requestId": "a-2",
+      "kind": "question",
+      "title": "The agent has a question",
+      "options": [{"id": "answer", "label": "Send", "kind": "allow"}, {"id": "skip", "label": "Skip", "kind": "deny"}],
+      "questions": [{"id": "q1", "prompt": "Which database?", "choices": ["SQLite", "Postgres"]}]
+    }
+  ],
+  "ApprovalResolvedEvent": [
+    {"type": "approvalResolved", "requestId": "a-1", "optionId": "allow", "by": "user"},
+    {"type": "approvalResolved", "requestId": "a-2", "optionId": "answer", "answers": {"q1": "SQLite"}, "by": "user"}
+  ],
+  "AgentStateEvent": [
+    {"type": "agentState", "state": "ready"},
+    {"type": "agentState", "state": "crashed", "detail": "exit code 1"}
+  ],
+  "ConfigChangedEvent": [
+    {"type": "configChanged", "config": {"agent": "codex", "model": "gpt-6", "permissions": "ask"}, "pending": true}
+  ],
+  "TitleChangedEvent": [
+    {"type": "titleChanged", "title": "Fix the upload test"}
+  ],
+  "NoticeEvent": [
+    {"type": "notice", "level": "info", "text": "Forked by replay from \"Fix the flaky upload test\""}
+  ],
+  "SettledEvent": [
+    {"type": "settled"}
+  ],
+  "StoredEvent": [
+    {"sessionId": "s-1", "sequence": 1, "at": 1766188800000, "body": {"type": "userMessage", "messageId": "c-1", "text": "Hello"}},
+    {"sessionId": "s-1", "sequence": 2, "at": 1766188800050, "body": {"type": "textDelta", "itemId": "m-1", "delta": "Hi"}}
+  ]
+}
