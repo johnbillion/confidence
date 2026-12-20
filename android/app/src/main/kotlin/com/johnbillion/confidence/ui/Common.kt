@@ -1,0 +1,144 @@
+package com.johnbillion.confidence.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.johnbillion.confidence.DeviceState
+import com.johnbillion.confidence.Hub
+import com.johnbillion.confidence.ServerState
+import com.johnbillion.confidence.protocol.OperationKind
+import com.johnbillion.confidence.protocol.Operations
+import com.johnbillion.confidence.sync.ConnectionStatus
+import com.johnbillion.confidence.sync.OutboxStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+val LocalHub = staticCompositionLocalOf<Hub> { error("No hub") }
+val LocalActions = staticCompositionLocalOf<Actions> { error("No actions") }
+
+/** Builds a JSON object, leaving out null values. */
+fun json(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(
+    pairs.mapNotNull { (k, v) ->
+        val e: JsonElement = when (v) {
+            null -> return@mapNotNull null
+            is JsonElement -> v
+            is String -> JsonPrimitive(v)
+            is Boolean -> JsonPrimitive(v)
+            is Number -> JsonPrimitive(v)
+            else -> error("Unsupported JSON value $v")
+        }
+        k to e
+    }.toMap(),
+)
+
+/** User actions that go through the outbox, with the short-lived Undo button for reversible ones. */
+class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, private val scope: CoroutineScope) {
+    fun run(op: String, input: JsonObject, done: String? = null): String {
+        val id = hub.perform(op, input)
+        val spec = Operations.all[op]
+        if (spec?.kind == OperationKind.Reversible) {
+            scope.launch {
+                val r = snackbar.showSnackbar(done ?: "Done", actionLabel = "Undo", duration = SnackbarDuration.Long)
+                if (r == SnackbarResult.ActionPerformed) hub.undo(id)
+            }
+        }
+        return id
+    }
+
+    fun tell(message: String) {
+        scope.launch { snackbar.showSnackbar(message) }
+    }
+}
+
+@Composable
+fun ConfidenceTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+/** The permanent-operation prompt ("Are you sure?"). */
+@Composable
+fun ConfirmationDialog(server: ServerState?) {
+    val hub = LocalHub.current
+    val c = server?.confirmation ?: return
+    AlertDialog(
+        onDismissRequest = { hub.confirm(false, server.key) },
+        title = { Text("Are you sure?") },
+        text = { Text(c.text) },
+        confirmButton = { TextButton(onClick = { hub.confirm(true, server.key) }, modifier = Modifier.testTag("confirm-yes")) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { hub.confirm(false, server.key) }, modifier = Modifier.testTag("confirm-no")) { Text("Cancel") } },
+    )
+}
+
+/** Says plainly why the app can't reach the server. Shows nothing when connected. */
+@Composable
+fun ConnectionBanner(server: ServerState?) {
+    val context = LocalContext.current
+    val c = server?.connection ?: return
+    val (text, tailscale) = when (c.status) {
+        ConnectionStatus.Connected -> return
+        ConnectionStatus.NoNetwork -> "No network. Changes are saved and sent when you're back online." to false
+        ConnectionStatus.TailscaleDown -> "You're online but Tailscale is off, so the server can't be reached." to true
+        ConnectionStatus.Connecting -> "Connecting…" to false
+        ConnectionStatus.ServerUnreachable -> "Can't reach the server. It may be down or not running. Trying again." to false
+    }
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 8.dp).testTag("connection-banner"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        if (tailscale) TextButton(onClick = { DeviceState.openTailscale(context) }) { Text("Open Tailscale") }
+    }
+}
+
+fun statusLabel(s: OutboxStatus) = when (s) {
+    OutboxStatus.Queued -> "Queued"
+    OutboxStatus.Sending -> "Sending…"
+    OutboxStatus.Sent -> "Sent"
+    OutboxStatus.Failed -> "Failed"
+}
+
+fun ago(at: Long, now: Long = System.currentTimeMillis()): String {
+    val m = (now - at) / 60_000
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "${m}m ago"
+        m < 60 * 24 -> "${m / 60}h ago"
+        else -> "${m / (60 * 24)}d ago"
+    }
+}
+
+fun JsonElement?.display(): String = when (this) {
+    null, JsonNull -> "Not set"
+    is JsonPrimitive -> content.ifEmpty { "Not set" }
+    else -> toString()
+}
+
+@Composable
+fun appState() = LocalHub.current.state.collectAsState()

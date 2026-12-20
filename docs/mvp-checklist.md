@@ -115,7 +115,7 @@ The full MVP spec as a checklist. Ticked items are done and tested.
 
 - [x] Kotlin, Gradle wrapper checked in
 - [ ] Jetpack Compose UI
-- [ ] minSdk and targetSdk 36; application id `com.johnbillion.confidence`
+- [ ] minSdk and targetSdk 37 (Android 17; the owner changed this from 36); application id `com.johnbillion.confidence`
 - [ ] Offline first: every action written to a local Room database with client ids, then sent
 - [ ] Items show queued, sending, sent or failed
 - [ ] A thread started offline is a local draft with its first message queued

@@ -16,6 +16,7 @@ import com.johnbillion.confidence.protocol.ProjectsListOutput
 import com.johnbillion.confidence.protocol.ProtocolJson
 import com.johnbillion.confidence.protocol.ResultMessage
 import com.johnbillion.confidence.protocol.ServerMessage
+import com.johnbillion.confidence.protocol.Session
 import com.johnbillion.confidence.protocol.SessionEventMessage
 import com.johnbillion.confidence.protocol.SessionsListOutput
 import com.johnbillion.confidence.protocol.SnapshotMessage
@@ -69,6 +70,8 @@ interface SyncListener {
     fun onUndoOffer(offer: UndoOffer) {}
     fun onTerminal(message: ServerMessage) {}
     fun onWelcome(welcome: WelcomeMessage) {}
+    /** The server said a list changed (`settings`, `undo`, `terminals`, ...). */
+    fun onTopicChanged(topic: String) {}
 }
 
 /**
@@ -346,7 +349,10 @@ class SyncEngine(
                 cache.replaceEvents(serverKey, m.session.id, m.events, m.upToSequence)
                 changed()
             }
-            is ChangedMessage -> refresh()
+            is ChangedMessage -> {
+                refresh()
+                listeners.toList().forEach { it.onTopicChanged(m.topic) }
+            }
             is TerminalOutputMessage, is TerminalExitMessage -> listeners.toList().forEach { it.onTerminal(m) }
             is ErrorMessage -> Unit
         }
@@ -387,14 +393,14 @@ class SyncEngine(
         ((input as? JsonObject)?.get("sessionId") as? JsonPrimitive)?.contentOrNull ?: GLOBAL_LANE
 
     /** Runs an operation, asking first for permanent ones. Returns the command id, or null if it waits for confirmation. */
-    fun perform(op: String, input: JsonElement): String? {
+    fun perform(op: String, input: JsonElement, commandId: String = idFactory()): String? {
         val spec = Operations.all[op] ?: error("Unknown operation $op")
         if (spec.kind == OperationKind.Permanent) {
             pendingConfirmation = PendingConfirmation(op, input, spec.confirm ?: "Are you sure?")
             changed()
             return null
         }
-        return submit(op, input)
+        return submit(op, input, commandId)
     }
 
     /** The answer to a permanent operation's prompt. Cancelling changes nothing. */
@@ -521,6 +527,10 @@ class SyncEngine(
             undo = r.undo,
         )
         outbox.put(done)
+        // Show the new state at once instead of waiting for the next list refresh.
+        (r.output as? JsonObject)?.get("session")?.let { s ->
+            runCatching { ProtocolJson.decodeFromJsonElement(Session.serializer(), s) }.getOrNull()?.let { cache.putSession(serverKey, it) }
+        }
         if (r.ok && r.undo != null) {
             if (item.undoRequested) submit("undo.run", buildJsonObject { put("undoId", r.undo!!.undoId) })
             else listeners.toList().forEach { it.onUndoOffer(UndoOffer(item.commandId, r.undo!!)) }
@@ -557,11 +567,15 @@ class SyncEngine(
                 changed()
             }
         }
+        val lists = mutableMapOf<String, List<Session>>()
         for (view in listOf("all", "trash")) {
             sendRequest("sessions.list", buildJsonObject { put("view", view) }) { r ->
                 if (!r.ok) return@sendRequest
-                ProtocolJson.decodeFromJsonElement(SessionsListOutput.serializer(), r.output!!).sessions.forEach { cache.putSession(serverKey, it) }
-                changed()
+                lists[view] = ProtocolJson.decodeFromJsonElement(SessionsListOutput.serializer(), r.output!!).sessions
+                if (lists.size == 2) {
+                    cache.putSessions(serverKey, lists.values.flatten())
+                    changed()
+                }
             }
         }
     }

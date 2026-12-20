@@ -43,6 +43,7 @@ interface CacheStore {
     fun projects(serverKey: String): List<Project>
     fun putProjects(serverKey: String, projects: List<Project>)
     fun sessions(serverKey: String): List<Session>
+    /** Replaces the whole list, so sessions gone from the server (purged) are dropped. */
     fun putSessions(serverKey: String, sessions: List<Session>)
     fun putSession(serverKey: String, session: Session)
     fun events(serverKey: String, sessionId: String): List<StoredEvent>

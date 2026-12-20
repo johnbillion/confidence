@@ -376,6 +376,27 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                     putJsonArray("missing") { ids.filter { it !in receipts }.forEach { add(JsonPrimitive(it)) } }
                 } to null
             }
+            "agents.list" -> ProtocolJson.parseToJsonElement(
+                """{"agents":[
+                  {"id":"claude","name":"Claude","available":true,"models":[{"id":"opus","name":"Opus"},{"id":"sonnet","name":"Sonnet"}],"efforts":["low","medium","high"],"canSteer":true,"canFork":true},
+                  {"id":"codex","name":"Codex","available":true,"models":[{"id":"gpt-5","name":"GPT-5"}],"efforts":["low","medium","high"],"canSteer":true,"canFork":true}
+                ]}""",
+            ) to null
+            "settings.list" -> buildJsonObject {
+                put("settings", JsonArray(listOf(
+                    buildJsonObject { put("key", "defaults.agent"); put("scope", "server"); put("type", "enum"); putJsonArray("allowed") { add(JsonPrimitive("claude")); add(JsonPrimitive("codex")) }; put("description", "Agent used for new sessions."); put("changeableBy", "userOrAgent"); put("value", settings["server:defaults.agent"] ?: JsonPrimitive("claude")) },
+                    buildJsonObject { put("key", "push.enabled"); put("scope", "server"); put("type", "boolean"); put("description", "Send push notifications when a session needs you or finishes."); put("changeableBy", "userOrAgent"); put("value", settings["server:push.enabled"] ?: JsonPrimitive(true)) },
+                    buildJsonObject { put("key", "notifications.enabled"); put("scope", "device:device-1"); put("type", "boolean"); put("description", "Notifications are allowed on this device."); put("changeableBy", "user"); put("value", true); put("actual", false); put("systemScreen", "appNotificationSettings") },
+                )))
+            } to null
+            "fs.list" -> {
+                val path = i.str("path") ?: "/home/me"
+                buildJsonObject {
+                    put("path", path); put("home", "/home/me")
+                    if (path != "/") put("parent", path.substringBeforeLast('/').ifEmpty { "/" })
+                    putJsonArray("entries") { listOf("code", "notes").forEach { n -> add(buildJsonObject { put("name", n); put("path", "$path/$n"); put("isDir", true) }) } }
+                } to null
+            }
             "devices.report", "push.register" -> buildJsonObject { if (op == "push.register") put("registered", true) else put("settings", JsonArray(emptyList())) } to null
             else -> throw OpFail("unknown_operation", "The fake server does not implement $op")
         }

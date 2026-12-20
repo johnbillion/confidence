@@ -1,0 +1,222 @@
+package com.johnbillion.confidence.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.johnbillion.confidence.ServerState
+import com.johnbillion.confidence.protocol.Operations
+import com.johnbillion.confidence.protocol.ProjectKind
+import com.johnbillion.confidence.protocol.Session
+import com.johnbillion.confidence.protocol.SessionStatus
+import com.johnbillion.confidence.sync.OutboxStatus
+
+sealed interface Screen {
+    data object Home : Screen
+    data class NewSession(val projectId: String?) : Screen
+    data class Session(val sessionId: String) : Screen
+    data class Project(val projectId: String) : Screen
+    data object NewProject : Screen
+    data object Trash : Screen
+    data object Settings : Screen
+    data object UndoHistory : Screen
+    data class Terminal(val sessionId: String) : Screen
+    data object AddServer : Screen
+}
+
+interface Nav {
+    fun go(screen: Screen)
+    fun replace(screen: Screen)
+    fun back()
+}
+
+/** Sessions that need attention: running, waiting for you and unsettled, newest activity first. */
+fun activeSessions(server: ServerState): List<Session> =
+    server.sessions.filter { it.trashedAt == null && it.status != SessionStatus.Settled }.sortedByDescending { it.lastActivityAt }
+
+fun sessionStatusLabel(s: Session, draft: Boolean) = when {
+    draft -> "Not sent yet"
+    else -> when (s.status) {
+        SessionStatus.Idle -> "Unsettled"
+        SessionStatus.Running -> "Running"
+        SessionStatus.Waiting -> "Waiting for you"
+        SessionStatus.Settled -> "Settled"
+        SessionStatus.Error -> "Stopped with an error"
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BackBar(title: String, nav: Nav, actions: @Composable () -> Unit = {}) {
+    TopAppBar(
+        title = { Text(title, maxLines = 1) },
+        navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+        actions = { actions() },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
+    val state by appState()
+    val hub = LocalHub.current
+    val server = state.current ?: return
+    var serverMenu by remember { mutableStateOf(false) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    // Only with more than one server does the UI mention servers at all.
+                    if (state.servers.size > 1) {
+                        Box {
+                            TextButton(onClick = { serverMenu = true }) { Text(server.name, style = MaterialTheme.typography.titleLarge) }
+                            DropdownMenu(serverMenu, { serverMenu = false }) {
+                                state.servers.forEach { s ->
+                                    DropdownMenuItem(text = { Text(s.name) }, onClick = { hub.setCurrentServer(s.key); serverMenu = false })
+                                }
+                            }
+                        }
+                    } else {
+                        Text("Confidence")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { nav.go(Screen.Trash) }, modifier = Modifier.testTag("open-trash")) { Icon(Icons.Default.Delete, "Trash") }
+                    IconButton(onClick = { nav.go(Screen.Settings) }) { Icon(Icons.Default.Settings, "Settings") }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { nav.go(Screen.NewSession(null)) },
+                icon = { Icon(Icons.Default.Add, null) },
+                text = { Text("New session") },
+                modifier = Modifier.testTag("new-session"),
+            )
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            ConnectionBanner(server)
+            FailedActions(server)
+            val active = activeSessions(server)
+            val projects = server.projects.filter { it.trashedAt == null }.sortedWith(compareBy({ it.kind != ProjectKind.Home }, { it.name.lowercase() }))
+            LazyColumn(Modifier.fillMaxSize()) {
+                item { SectionTitle("Active") }
+                if (active.isEmpty()) item { Text("Nothing running or waiting.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium) }
+                items(active, key = { "s:" + it.id }) { s -> SessionRow(s, server, nav) }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        SectionTitle("Projects")
+                        TextButton(onClick = { nav.go(Screen.NewProject) }, modifier = Modifier.padding(end = 8.dp).testTag("add-project")) { Text("Add project") }
+                    }
+                }
+                items(projects, key = { "p:" + it.id }) { p ->
+                    val count = server.sessions.count { s -> s.trashedAt == null && (s.projectId == p.id || (p.kind == ProjectKind.Home && s.projectId == null)) }
+                    ListItem(
+                        headlineContent = { Text(p.name) },
+                        supportingContent = { Text(if (p.kind == ProjectKind.Home) "Sessions without a project" else p.path) },
+                        trailingContent = { Text("$count") },
+                        modifier = Modifier.clickable { nav.go(Screen.Project(p.id)) },
+                    )
+                }
+                item { Box(Modifier.padding(40.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+fun SectionTitle(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+fun SessionRow(s: Session, server: ServerState, nav: Nav, trailing: @Composable (() -> Unit)? = null) {
+    val project = server.projects.firstOrNull { it.id == s.projectId }?.name ?: "No project"
+    val draft = s.id in server.draftIds
+    ListItem(
+        headlineContent = { Text(s.title, maxLines = 1) },
+        supportingContent = { Text("$project · ${sessionStatusLabel(s, draft)} · ${ago(s.lastActivityAt)}") },
+        trailingContent = trailing,
+        modifier = Modifier.clickable { nav.go(Screen.Session(s.id)) }.testTag("session-row"),
+    )
+}
+
+/** Actions the server refused (for example adding a folder that is already a project), with Retry and Dismiss. */
+@Composable
+fun FailedActions(server: ServerState) {
+    val hub = LocalHub.current
+    val failed = server.outbox.filter { it.status == OutboxStatus.Failed && it.op != Operations.SESSIONS_SEND }
+    for (f in failed) {
+        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            Column(Modifier.padding(12.dp)) {
+                Text("${opLabel(f.op)} failed: ${f.error?.message ?: "unknown error"}", style = MaterialTheme.typography.bodyMedium)
+                Row {
+                    TextButton(onClick = { hub.retry(f.commandId, server.key) }) { Text("Retry") }
+                    TextButton(onClick = { hub.dismiss(f.commandId, server.key) }) { Text("Dismiss") }
+                }
+            }
+        }
+    }
+    if (failed.isNotEmpty()) HorizontalDivider()
+}
+
+fun opLabel(op: String) = when (op) {
+    "projects.create" -> "Creating the project"
+    "projects.clone" -> "Cloning"
+    "projects.add" -> "Adding the folder"
+    "projects.rename" -> "Renaming the project"
+    "projects.remove" -> "Removing the project"
+    "projects.restore" -> "Restoring the project"
+    "sessions.create" -> "Starting the session"
+    "sessions.send" -> "Sending"
+    "sessions.configure" -> "Changing agent settings"
+    "sessions.rename" -> "Renaming"
+    "sessions.settle" -> "Settling"
+    "sessions.delete" -> "Deleting"
+    "sessions.restore" -> "Restoring"
+    "sessions.purge" -> "Deleting for good"
+    "sessions.fork" -> "Forking"
+    "sessions.stop" -> "Stopping"
+    "approvals.answer" -> "Answering"
+    "settings.set" -> "Changing the setting"
+    "undo.run" -> "Undo"
+    else -> op
+}
