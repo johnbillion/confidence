@@ -456,6 +456,12 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 To be added from the owner’s list.
 
+**Status**
+
+- [ ] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule
+- [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
+- [ ] Markdown rendering of chat messages
+
 ## Delivery
 
 **Status**
