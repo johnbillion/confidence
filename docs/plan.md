@@ -331,6 +331,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] No duplicate projects
 - [x] Server folder picker starting in the home folder (server side: `fs.list`)
 - [x] Folder picker in the Android app for new and cloned projects
+- [ ] Project icon: the server detects a favicon or app icon in the project folder and the apps show it next to the project name
 
 **Sessions and agents**
 
@@ -394,6 +395,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
 - [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
 - [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
+- [ ] App: a session's menu has New session, which opens the start screen with that session's project preselected
 
 **Fork a session**
 
@@ -437,6 +439,9 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 - [x] Plain terminal per session (PTY on the server)
 - [x] Shell keeps running across disconnects; scrollback replayed on reconnect
 - [x] Terminal screen in the app
+- [ ] Chat scrolling while a response streams: follow it only until the top of the latest response reaches the top of the screen, so a reply taller than the screen can be read from its start, instead of always scrolling to the bottom
+- [ ] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
+- [ ] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
 
 **Notifications**
 
