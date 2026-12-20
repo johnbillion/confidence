@@ -283,7 +283,7 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                         DropdownMenuItem(text = { Text("Terminal") }, onClick = { menu = false; nav.go(Screen.Terminal(sessionId)) })
                         DropdownMenuItem(text = { Text("Settle") }, modifier = Modifier.testTag("settle"), onClick = {
                             menu = false
-                            hub.perform("sessions.settle", json("sessionId" to sessionId), server.key)
+                            actions.run("sessions.settle", json("sessionId" to sessionId), "Settled")
                         })
                         DropdownMenuItem(text = { Text("Delete") }, onClick = {
                             menu = false

@@ -62,6 +62,9 @@
   "SessionsSettleInput": [{"sessionId": "s-1"}],
   "SessionsSettleOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4}}],
 
+  "SessionsReopenInput": [{"sessionId": "s-1"}],
+  "SessionsReopenOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 5}}],
+
   "SessionsDeleteInput": [{"sessionId": "s-1"}],
   "SessionsDeleteOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4, "trashedAt": 5, "purgeAt": 6}}],
 

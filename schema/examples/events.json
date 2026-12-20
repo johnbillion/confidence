@@ -73,6 +73,9 @@
   "SettledEvent": [
     {"type": "settled"}
   ],
+  "ReopenedEvent": [
+    {"type": "reopened"}
+  ],
   "StoredEvent": [
     {"sessionId": "s-1", "sequence": 1, "at": 1766188800000, "body": {"type": "userMessage", "messageId": "c-1", "text": "Hello"}},
     {"sessionId": "s-1", "sequence": 2, "at": 1766188800050, "body": {"type": "textDelta", "itemId": "m-1", "delta": "Hi"}}

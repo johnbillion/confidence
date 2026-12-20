@@ -16,6 +16,7 @@ import com.johnbillion.confidence.protocol.PlanEvent
 import com.johnbillion.confidence.protocol.Question
 import com.johnbillion.confidence.protocol.ReasoningDeltaEvent
 import com.johnbillion.confidence.protocol.ReasoningEvent
+import com.johnbillion.confidence.protocol.ReopenedEvent
 import com.johnbillion.confidence.protocol.SettledEvent
 import com.johnbillion.confidence.protocol.StoredEvent
 import com.johnbillion.confidence.protocol.TextDeltaEvent
@@ -129,6 +130,7 @@ fun buildSessionView(events: List<StoredEvent>, outbox: List<OutboxItem>, sessio
                 settled = true
                 running = false
             }
+            is ReopenedEvent -> settled = false
             is TitleChangedEvent -> title = b.title
             is ConfigChangedEvent -> if (!b.pending) upsert("n:$seq", ChatItem.Notice("n:$seq", "Now using ${b.config.agent}${b.config.model?.let { " · $it" } ?: ""}", NoticeLevel.Info, seq))
         }

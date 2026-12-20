@@ -21,7 +21,7 @@ given:
   server:
     reachable: true          # default true
     projects: [{id: p1, name: Old, trashed: false}]
-    sessions: [{id: s1, title: Hello, projectId: p1, trashed: false}]
+    sessions: [{id: s1, title: Hello, projectId: p1, trashed: false, status: idle}]
     settings: {"server:server.name": fake}
 ```
 
@@ -75,7 +75,7 @@ Server state:
 server:
   projects: {p1: {name: Old, trashed: false}}
   activeProjects: [No project, Old]        # names of projects not in the trash, in order
-  sessions: {s1: {title: Hello, trashed: false, model: null, nextModel: null}}
+  sessions: {s1: {title: Hello, trashed: false, status: idle, model: null, nextModel: null}}
   activeSessions: [s1]                     # ids of sessions not in the trash, in order
   settings: {"server:server.name": fake}
 ```

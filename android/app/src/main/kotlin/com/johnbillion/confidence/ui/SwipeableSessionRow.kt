@@ -42,7 +42,7 @@ fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav, showProject: 
         enableDismissFromStartToEnd = canSettle,
         enableDismissFromEndToStart = true,
         onDismiss = { value ->
-            if (value == SwipeToDismissBoxValue.StartToEnd) actions.run("sessions.settle", json("sessionId" to s.id))
+            if (value == SwipeToDismissBoxValue.StartToEnd) actions.run("sessions.settle", json("sessionId" to s.id), "Settled")
             // The row stays in lists that show settled sessions, so put it back in place.
             scope.launch { state.reset() }
         },

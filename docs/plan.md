@@ -356,7 +356,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - **Title:** generated from the first prompt; editable.
 - **No project:** a session can start without choosing a project. It runs in one fixed hidden folder in the home folder on the server, shared by every session without a project. That folder holds its own AGENTS.md (read by Claude, Codex and ACP agents), skills and memory files, so those sessions keep what they learn. It is a git repository with a commit after each turn, so changes to memory and instructions can be undone. It shows in the session list as “No project” and can’t be removed.
 - **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s toolbar, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
-- **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it. On Android, swiping a session left to right in a session list settles it. Swiping right to left is recognised but has no action yet.
+- **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it. Settling has Undo, which reopens the session (`sessions.reopen`) without starting the agent; the closed terminals stay closed. On Android, swiping a session left to right in a session list settles it. Swiping right to left is recognised but has no action yet.
 - **Delete:** a separate action from the list (context menu on macOS; on Android, still to decide, possibly the right-to-left swipe). It moves the session to the trash, with Undo; deleting it for good from the trash asks first.
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
 - **Session rows:** each row shows its status as an icon with a short label in a column on the left. The project name shows under the title, except in a project's own session list.
@@ -375,6 +375,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
 - [x] Changing agent mid-session continues on the new agent by replaying history
 - [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
+- [x] Settle is reversible with Undo: `sessions.reopen` puts a settled session back in the active list and emits a `reopened` event; settling an already settled session offers no Undo
 - [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
 - [x] Active list screen in the app
 - [x] App: swipe a session left to right in a session list to settle it; right to left has no action yet
