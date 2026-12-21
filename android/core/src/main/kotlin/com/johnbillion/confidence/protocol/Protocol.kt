@@ -815,6 +815,8 @@ data class SessionsSendInput(
     val messageId: String,
     val text: String,
     val attachments: List<AttachmentInput>? = null,
+    /** Queue the message for after the running turn instead of steering it. Has no effect when no turn is running. */
+    val queue: Boolean? = null,
 )
 
 @Serializable
@@ -911,6 +913,9 @@ data class SessionsForkInput(
     val sessionId: String,
     val atSequence: Long,
     val newSessionId: String,
+    val messageId: String? = null,
+    val text: String? = null,
+    val attachments: List<AttachmentInput>? = null,
 )
 
 @Serializable
@@ -1130,7 +1135,7 @@ object Operations {
         OperationSpec("sessions.delete", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.restore", null, null, "Move a session to the trash. The trash empties after 30 days.", SessionsDeleteInput.serializer(), SessionsDeleteOutput.serializer()),
         OperationSpec("sessions.restore", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.delete", null, null, "Bring a session back from the trash.", SessionsRestoreInput.serializer(), SessionsRestoreOutput.serializer()),
         OperationSpec("sessions.purge", OperationKind.Permanent, AgentPolicy.Ask, false, null, null, "Are you sure? This deletes the session and its history for good.", "Delete a trashed session for good.", SessionsPurgeInput.serializer(), SessionsPurgeOutput.serializer()),
-        OperationSpec("sessions.fork", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.", SessionsForkInput.serializer(), SessionsForkOutput.serializer()),
+        OperationSpec("sessions.fork", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history. With text or attachments, sends them as the fork's first message.", SessionsForkInput.serializer(), SessionsForkOutput.serializer()),
         OperationSpec("approvals.answer", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Answer an approval request or question.", ApprovalsAnswerInput.serializer(), ApprovalsAnswerOutput.serializer()),
         OperationSpec("terminal.open", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Open the session's terminal, or return it if it is already running.", TerminalOpenInput.serializer(), TerminalOpenOutput.serializer()),
         OperationSpec("terminal.close", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Close a terminal and end its shell.", TerminalCloseInput.serializer(), TerminalCloseOutput.serializer()),

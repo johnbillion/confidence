@@ -622,6 +622,8 @@ export type SessionsSendInput = {
   messageId: string;
   text: string;
   attachments?: AttachmentInput[];
+  /** Queue the message for after the running turn instead of steering it. Has no effect when no turn is running. */
+  queue?: boolean;
 };
 
 export type SessionsSendOutput = {
@@ -700,6 +702,9 @@ export type SessionsForkInput = {
   sessionId: string;
   atSequence: number;
   newSessionId: string;
+  messageId?: string;
+  text?: string;
+  attachments?: AttachmentInput[];
 };
 
 export type SessionsForkOutput = {
@@ -895,7 +900,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.delete": {"name":"sessions.delete","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.restore","description":"Move a session to the trash. The trash empties after 30 days.","inputType":"SessionsDeleteInput","outputType":"SessionsDeleteOutput"},
   "sessions.restore": {"name":"sessions.restore","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.delete","description":"Bring a session back from the trash.","inputType":"SessionsRestoreInput","outputType":"SessionsRestoreOutput"},
   "sessions.purge": {"name":"sessions.purge","kind":"permanent","agent":"ask","setting":false,"confirm":"Are you sure? This deletes the session and its history for good.","description":"Delete a trashed session for good.","inputType":"SessionsPurgeInput","outputType":"SessionsPurgeOutput"},
-  "sessions.fork": {"name":"sessions.fork","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.","inputType":"SessionsForkInput","outputType":"SessionsForkOutput"},
+  "sessions.fork": {"name":"sessions.fork","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history. With text or attachments, sends them as the fork's first message.","inputType":"SessionsForkInput","outputType":"SessionsForkOutput"},
   "approvals.answer": {"name":"approvals.answer","kind":"change","agent":"deny","setting":false,"description":"Answer an approval request or question.","inputType":"ApprovalsAnswerInput","outputType":"ApprovalsAnswerOutput"},
   "terminal.open": {"name":"terminal.open","kind":"change","agent":"deny","setting":false,"description":"Open the session's terminal, or return it if it is already running.","inputType":"TerminalOpenInput","outputType":"TerminalOpenOutput"},
   "terminal.close": {"name":"terminal.close","kind":"change","agent":"deny","setting":false,"description":"Close a terminal and end its shell.","inputType":"TerminalCloseInput","outputType":"TerminalCloseOutput"},
@@ -2921,6 +2926,10 @@ export const schemaTypes: Record<string, unknown> = {
         "items": {
           "$ref": "#/$defs/AttachmentInput"
         }
+      },
+      "queue": {
+        "type": "boolean",
+        "description": "Queue the message for after the running turn instead of steering it. Has no effect when no turn is running."
       }
     },
     "required": [
@@ -3139,6 +3148,18 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "newSessionId": {
         "type": "string"
+      },
+      "messageId": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AttachmentInput"
+        }
       }
     },
     "required": [

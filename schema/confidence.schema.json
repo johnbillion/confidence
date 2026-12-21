@@ -2101,6 +2101,10 @@
             "items": {
               "$ref": "#/$defs/AttachmentInput"
             }
+          },
+          "queue": {
+            "type": "boolean",
+            "description": "Queue the message for after the running turn instead of steering it. Has no effect when no turn is running."
           }
         },
         "required": [
@@ -2361,7 +2365,7 @@
       "kind": "create",
       "removedBy": "sessions.delete",
       "agent": "allow",
-      "description": "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.",
+      "description": "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history. With text or attachments, sends them as the fork's first message.",
       "input": {
         "type": "object",
         "properties": {
@@ -2373,6 +2377,18 @@
           },
           "newSessionId": {
             "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/AttachmentInput"
+            }
           }
         },
         "required": [

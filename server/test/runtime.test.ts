@@ -93,6 +93,14 @@ test('a message sent during a turn steers when the agent can', async () => {
   assert.equal(types(id).filter((t) => t === 'turnStarted').length, 1);
 });
 
+test('a message sent during a turn with queue set is queued even when the agent can steer', async () => {
+  const id = await create(script([{ sleep: 150 }, { text: 'first done' }]), { agent: 'fake-steer' });
+  const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'after', queue: true });
+  assert.equal(r.delivery, 'queued');
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: after');
+  assert.equal(types(id).filter((t) => t === 'turnStarted').length, 2);
+});
+
 test('stop interrupts the turn', async () => {
   const id = await create(script([{ hang: true }]));
   await waitUntil(() => server.app.runtime.isTurnActive(id));

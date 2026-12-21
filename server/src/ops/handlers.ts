@@ -221,12 +221,12 @@ export const handlers: Handlers = {
     return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
 
-  'sessions.send': async ({ sessionId, messageId, text, attachments }, { app }) => {
+  'sessions.send': async ({ sessionId, messageId, text, attachments, queue }, { app }) => {
     requireSession(app, sessionId);
     const files = decodeAttachments(attachments);
     if (!text.trim() && !files.length) throw invalid('The message is empty');
     const saved = saveAttachments(app.attachmentsPath, sessionId, files);
-    const delivery = await app.runtime.send(sessionId, text, messageId, saved);
+    const delivery = await app.runtime.send(sessionId, text, messageId, saved, queue ?? false);
     return { output: { delivery } };
   },
 
@@ -293,8 +293,9 @@ export const handlers: Handlers = {
     return { output: { sessionId } };
   },
 
-  'sessions.fork': async ({ sessionId, atSequence, newSessionId }, { app }) => {
+  'sessions.fork': async ({ sessionId, atSequence, newSessionId, messageId, text, attachments }, { app, commandId }) => {
     const source = requireSession(app, sessionId);
+    const files = decodeAttachments(attachments);
     if (app.runtime.isTurnActive(sessionId)) throw new OpError('busy', 'The agent is still working. Fork once the turn has finished, or stop it first.');
     if (app.store.getSession(newSessionId)) throw new OpError('duplicate', `Session ${newSessionId} already exists`);
     const last = app.events.currentSequence(sessionId);
@@ -326,6 +327,10 @@ export const handlers: Handlers = {
     });
     app.events.sync(newSessionId);
     app.changed('sessions', newSessionId);
+    if (text?.trim() || files.length) {
+      const saved = saveAttachments(app.attachmentsPath, newSessionId, files);
+      await app.runtime.send(newSessionId, text ?? '', messageId ?? commandId, saved);
+    }
     return { output: { session: app.sessionView(requireSession(app, newSessionId)) } };
   },
 

@@ -4,10 +4,12 @@ import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -225,6 +227,24 @@ class FlowsTest {
             compose.onNodeWithTag("session-swipe").performTouchInput { swipeLeft() }
             compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
             assertTrue(t.onServer { sessions.values.single().trashedAt != null })
+        }
+    }
+
+    @Test
+    fun longPressSendToSendTheMessageInAFork() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("before the fork")
+            compose.waitUntilAtLeastOneExists(hasText("You said: before the fork"), 10_000)
+            compose.onNodeWithTag("fork").assertDoesNotExist()
+            compose.onNodeWithTag("message-input").performTextInput("after the fork")
+            compose.onNodeWithTag("send").performTouchInput { longClick() }
+            compose.onNodeWithTag("send-queue").assertIsNotEnabled()
+            compose.onNodeWithTag("send-fork").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("You said: after the fork"), 10_000)
+            val fork = t.onServer { received.last { it.op == "sessions.fork" }.input.jsonObject }
+            assertEquals("after the fork", fork["text"]!!.jsonPrimitive.content)
+            assertEquals(2, t.onServer { sessions.size })
         }
     }
 

@@ -355,7 +355,12 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 val id = i.str("newSessionId")!!
                 val f = s.copy(id = id, title = "${s.title} (fork)", status = SessionStatus.Idle, createdAt = now, lastActivityAt = now, lastSequence = 0, forkedFrom = ForkInfo(s.id, i["atSequence"]!!.jsonPrimitive.content.toLong(), ForkMethod.Native))
                 sessions[id] = f
-                sessionOut(f) to null
+                val text = i.str("text")
+                if (!text.isNullOrBlank()) {
+                    sessions[id] = f.copy(status = SessionStatus.Running)
+                    turn(id, i.str("messageId") ?: id, text, i)
+                }
+                sessionOut(sessions[id]!!) to null
             }
             "approvals.answer" -> {
                 val sid = i.str("sessionId")!!

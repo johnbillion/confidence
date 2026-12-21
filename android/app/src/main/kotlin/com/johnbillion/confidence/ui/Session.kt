@@ -3,6 +3,7 @@ package com.johnbillion.confidence.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -40,6 +42,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -60,6 +64,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -220,6 +226,7 @@ fun MessageBox(
     text: TextFieldState,
     files: MutableState<List<DraftAttachment>>,
     onSend: () -> Unit,
+    sendOptions: List<SendOption> = emptyList(),
     trailing: @Composable () -> Unit = {},
 ) {
     val picker = rememberAttachmentPicker(files)
@@ -233,11 +240,48 @@ fun MessageBox(
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
             )
             trailing()
-            IconButton(
-                onClick = onSend,
-                enabled = text.text.isNotBlank() || files.value.isNotEmpty(),
-                modifier = Modifier.testTag("send"),
-            ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+            SendButton(text.text.isNotBlank() || files.value.isNotEmpty(), onSend, sendOptions)
+        }
+    }
+}
+
+class SendOption(val label: String, val tag: String, val enabled: Boolean, val onClick: () -> Unit)
+
+/**
+ * Tap sends. A long press opens [options], and works with an empty message box too, so an option
+ * like Fork can run without a message.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SendButton(canSend: Boolean, onSend: () -> Unit, options: List<SendOption>) {
+    var menu by remember { mutableStateOf(false) }
+    val tint = LocalContentColor.current.let { if (canSend) it else it.copy(alpha = 0.38f) }
+    Box {
+        Box(
+            Modifier
+                .minimumInteractiveComponentSize()
+                .size(40.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    enabled = canSend || options.isNotEmpty(),
+                    role = Role.Button,
+                    onClickLabel = "Send",
+                    onLongClickLabel = if (options.isNotEmpty()) "More ways to send" else null,
+                    onLongClick = if (options.isNotEmpty()) ({ menu = true }) else null,
+                    onClick = { if (canSend) onSend() },
+                )
+                .testTag("send"),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = tint) }
+        DropdownMenu(menu, { menu = false }) {
+            options.forEach { o ->
+                DropdownMenuItem(
+                    text = { Text(o.label) },
+                    enabled = o.enabled,
+                    modifier = Modifier.testTag(o.tag),
+                    onClick = { menu = false; o.onClick() },
+                )
+            }
         }
     }
 }
@@ -303,34 +347,61 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
         return
     }
 
-    fun send() {
-        if (text.isBlank() && files.value.isEmpty()) return
+    val hasMessage = text.isNotBlank() || files.value.isNotEmpty()
+    val attachmentInputs = files.value.takeIf { it.isNotEmpty() }?.let { f -> JsonArray(f.map { it.toInput() }) }
+
+    fun clearMessage() {
+        input.clearText()
+        files.value = emptyList()
+    }
+
+    // During a turn the server steers when the agent can; `queue` asks it to wait for the turn to end.
+    fun send(queue: Boolean = false) {
+        if (!hasMessage) return
         hub.perform(
             "sessions.send",
             json(
                 "sessionId" to sessionId,
                 "messageId" to UUID.randomUUID().toString(),
                 "text" to text.trim(),
-                "attachments" to files.value.takeIf { it.isNotEmpty() }?.let { f -> JsonArray(f.map { it.toInput() }) },
+                "attachments" to attachmentInputs,
+                "queue" to (if (queue) true else null),
             ),
             server.key,
         )
-        input.clearText()
-        files.value = emptyList()
+        clearMessage()
     }
 
-    fun fork(item: ChatItem) {
-        val seq = item.sequence
+    /** Forks from the end of the session, sending the message box's contents as the fork's first message. */
+    fun fork() {
+        val seq = server.events[sessionId]?.lastOrNull()?.sequence
         when {
             view.turnRunning -> actions.tell("Can't fork while the agent is working. Stop the turn or wait for it to finish.")
-            draft || seq == null -> actions.tell("Can't fork from a message the server hasn't received yet.")
+            draft || seq == null -> actions.tell("Can't fork until the server has this session.")
             else -> {
                 val newId = UUID.randomUUID().toString()
-                actions.run("sessions.fork", json("sessionId" to sessionId, "atSequence" to seq, "newSessionId" to newId))
+                actions.run(
+                    "sessions.fork",
+                    json(
+                        "sessionId" to sessionId,
+                        "atSequence" to seq,
+                        "newSessionId" to newId,
+                        "messageId" to (if (hasMessage) UUID.randomUUID().toString() else null),
+                        "text" to text.trim().ifEmpty { null },
+                        "attachments" to attachmentInputs,
+                    ),
+                )
+                clearMessage()
                 nav.replace(Screen.Session(newId))
             }
         }
     }
+
+    // Fork is never disabled, so it can say why it can't run.
+    val sendOptions = listOf(
+        SendOption("Queue after this turn", "send-queue", view.turnRunning && hasMessage) { send(queue = true) },
+        SendOption(if (hasMessage) "Send in a fork" else "Fork", "send-fork", true) { fork() },
+    )
 
     Scaffold(
         topBar = {
@@ -371,12 +442,12 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
             ConnectionBanner(server)
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
                 forkNote?.let { item(key = "note:fork") { Note(it) } }
-                items(view.items, key = { it.key }) { item -> ChatRow(item, sessionId, server, ::fork) }
+                items(view.items, key = { it.key }) { item -> ChatRow(item, sessionId, server) }
                 statusNote?.let { (text, tag) ->
                     item(key = "note:status") { Note(text, if (tag != null) Modifier.testTag(tag) else Modifier) }
                 }
             }
-            MessageBox(input, files, ::send) {
+            MessageBox(input, files, { send() }, sendOptions) {
                 if (view.turnRunning) {
                     // An icon, not a text button, so switching to it doesn't narrow the text field.
                     if (forceStop) {
@@ -423,7 +494,7 @@ fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Uni
 }
 
 @Composable
-private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFork: (ChatItem) -> Unit) {
+private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
     val hub = LocalHub.current
     val pad = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
     when (item) {
@@ -467,13 +538,10 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFo
                     "steered" -> Text("Steered the running turn", style = MaterialTheme.typography.labelSmall)
                     "queued" -> Text("Queued for the next turn", style = MaterialTheme.typography.labelSmall)
                 }
-                ForkButton { onFork(item) }
             }
         }
         is ChatItem.Assistant -> Column(pad.fillMaxWidth()) {
             Text(item.text, Modifier.testTag("assistant-message"))
-            // Shown while streaming too, so the message doesn't grow when it finishes. Forking then says why it can't.
-            ForkButton { onFork(item) }
         }
         is ChatItem.Reasoning -> {
             var open by remember { mutableStateOf(false) }
@@ -530,12 +598,6 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFo
             color = if (item.level == NoticeLevel.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-/** Shown on every message. When forking can't run yet, tapping it says why instead of hiding it. */
-@Composable
-private fun ForkButton(onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.testTag("fork")) { Text("Fork", style = MaterialTheme.typography.labelSmall) }
 }
 
 @Composable

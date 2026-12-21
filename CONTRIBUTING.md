@@ -87,7 +87,7 @@ has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
-an approval, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, cancelling a permanent delete, and keeping unsent text as a draft
+an approval, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
 (a new session and a message in an existing one), keeping an attached file in a draft and sending
 it with the message, and the status column and project name in
 session lists. `PairingTest` covers the

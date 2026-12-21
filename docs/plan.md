@@ -348,7 +348,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 **Status**
 
 - [x] Send during a turn: steer if supported, otherwise queue
-- [ ] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead
+- [x] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead (`sessions.send` takes `queue`)
 - [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
 - [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts
 - [x] App: label, icon and colour for the `background` status
@@ -406,7 +406,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 
 **Fork a session**
 
-Any message in a chat has “Fork from here”. It makes a new session with the history up to that message; the original is untouched. Fork is always available: when an agent can’t fork natively, the server falls back to replaying the history.
+A long press on the send button offers Fork. It makes a new session with the history so far, and sends whatever is in the message box as the fork's first message; the original is untouched. The server can fork from any earlier message, but the app no longer offers that. Fork is always available: when an agent can’t fork natively, the server falls back to replaying the history.
 
 - **Native fork first:** Claude and Codex can both fork from any earlier point. Claude: the Agent SDK’s `forkSession` with `upToMessageId`. Codex: app-server `thread/fork` with `lastTurnId`. ACP fork is still an unstable draft, so it is used only when an agent advertises it in `initialize`. Fork refuses while a turn is running; the button says why instead of disappearing.
 - **Replay fallback:** the server starts a fresh agent session and gives it the history up to the fork point as context. Slower and less exact (no prompt cache, tool details summarised), so the UI notes “forked by replay”.
@@ -422,7 +422,8 @@ Any message in a chat has “Fork from here”. It makes a new session with the 
 - [x] Fork stays in the same project and shares the working folder
 - [x] Fork during a running turn says why it cannot run
 - [x] App never hides the fork action and shows why when it cannot run
-- [ ] App: fork moves to the send button's long press menu (alongside queueing a message)
+- [x] App: fork moves to the send button's long press menu (alongside queueing a message), and messages no longer have their own Fork button
+- [x] `sessions.fork` takes an optional first message (text and attachments) for the new session
 
 **Server**
 

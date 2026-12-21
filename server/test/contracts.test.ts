@@ -262,6 +262,16 @@ const contracts: Contracts = {
       },
     },
     {
+      name: 'sends a first message in the fork',
+      input: async (c) => {
+        const sessionId = await c.session('fork and send');
+        return { sessionId, atSequence: c.server.app.events.currentSequence(sessionId), newSessionId: newId('s-'), messageId: newId('c-'), text: 'in the fork' };
+      },
+      expect: async (o, c) => {
+        await waitForEvent(c.server.app, o.session.id, (b) => b.type === 'message' && b.text.includes('in the fork'));
+      },
+    },
+    {
       name: 'replays when there is no agent message at the fork point yet',
       input: async (c) => ({ sessionId: await c.session('fork early'), atSequence: 1, newSessionId: newId('s-') }),
       expect: (o) => assert.equal(o.session.forkedFrom?.method, 'replay'),

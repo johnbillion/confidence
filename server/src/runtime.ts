@@ -196,17 +196,17 @@ export class Runtime {
   }
 
   /**
-   * Sends a message: starts a turn, steers the running one, or queues it. The event keeps the
-   * user's text; the agent also gets the paths of any attached files.
+   * Sends a message: starts a turn, steers the running one, or queues it. `queue` skips steering.
+   * The event keeps the user's text; the agent also gets the paths of any attached files.
    */
-  async send(sessionId: string, text: string, messageId: string, attachments: Attachment[] = []): Promise<'started' | 'steered' | 'queued'> {
+  async send(sessionId: string, text: string, messageId: string, attachments: Attachment[] = [], queue = false): Promise<'started' | 'steered' | 'queued'> {
     const session = this.session(sessionId);
     if (session.trashedAt) throw new OpError('invalid_input', 'This session is in the trash. Restore it first.');
     const run = this.run(sessionId);
     const files = attachments.length ? { attachments } : {};
     const prompt = promptWithAttachments(text, attachments);
     if (run.turnActive) {
-      if (run.adapter?.canSteer && !session.nextConfig) {
+      if (!queue && run.adapter?.canSteer && !session.nextConfig) {
         this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered', ...files });
         await run.adapter.steer(prompt, messageId);
         return 'steered';
