@@ -4,9 +4,18 @@ import assert from 'node:assert/strict';
 import { autolinks } from '../src/app/ui/markdown.tsx';
 import { daysLeft, mcpToolLabel } from '../src/app/ui/common.tsx';
 import { plainTerminalText } from '../src/app/ui/terminal.tsx';
+import { restoredChoice, type ScheduleChoice } from '../src/app/ui/schedule.tsx';
 import { rewriteImports } from '../scripts/build.ts';
 
 const day = 24 * 60 * 60 * 1000;
+
+test('a restored schedule never runs at a past time', () => {
+  const once: ScheduleChoice = { runAt: 1_000, every: 1, weekdays: [], repeat: 'newSession', timeZone: 'UTC' };
+  assert.equal(restoredChoice(once, 1_000), once);
+  assert.equal(restoredChoice(once, 1_001), null);
+  const repeat: ScheduleChoice = { ...once, unit: 'day' };
+  assert.deepEqual(restoredChoice(repeat, 2_000), { ...repeat, startNow: true });
+});
 
 test('autolinks link bare URLs and leave the rest', () => {
   assert.deepEqual(autolinks('See https://example.com/a?b=1 now'), [

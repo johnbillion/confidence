@@ -21,6 +21,7 @@ import type {
 import type { OutboxItem } from '../core/stores.ts';
 import { RequestError, SyncEngine, type ConnectionState, type PendingConfirmation, type UndoOffer, type UndoResult } from '../core/sync-engine.ts';
 import { PersistentCache, PersistentOutbox, type Persistence, type ServerRow } from './persist.ts';
+import type { ScheduleChoice } from './ui/schedule.tsx';
 
 export interface ServerState {
   key: string;
@@ -72,6 +73,7 @@ export interface SessionDraft {
   config: AgentConfigPatch;
   updatedAt: number;
   attachments: DraftAttachment[];
+  schedule?: ScheduleChoice;
 }
 
 export const MAX_ATTACHMENTS = 10;

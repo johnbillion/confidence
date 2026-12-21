@@ -170,12 +170,13 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
     val agentList = agents(server.key)
     val config = defaultConfig(server).apply(patch)
     var projectMenu by remember { mutableStateOf(false) }
-    var schedule by remember { mutableStateOf<ScheduleChoice?>(null) }
+    val scheduleState = remember { mutableStateOf(saved?.schedule?.restored()) }
+    var schedule by scheduleState
     var scheduling by remember { mutableStateOf(false) }
 
     // Read through the state objects so the save on leaving sees the latest values.
-    fun draft() = SessionDraft(sessionId, pickedState.value, input.text.toString(), patchState.value, System.currentTimeMillis(), files.value)
-    LaunchedEffect(text, files.value, picked, patch) {
+    fun draft() = SessionDraft(sessionId, pickedState.value, input.text.toString(), patchState.value, System.currentTimeMillis(), files.value, scheduleState.value)
+    LaunchedEffect(text, files.value, picked, patch, schedule) {
         delay(DRAFT_SAVE_DELAY_MS)
         hub.saveSessionDraft(server.key, draft())
     }

@@ -1,5 +1,6 @@
 package com.johnbillion.confidence
 
+import com.johnbillion.confidence.protocol.ProtocolJson
 import com.johnbillion.confidence.protocol.Recurrence
 import com.johnbillion.confidence.protocol.RecurrenceUnit
 import com.johnbillion.confidence.protocol.ScheduleRepeat
@@ -50,5 +51,25 @@ class ScheduleTextTest {
         assertEquals(5L, c.copy(startNow = false).toInput().runAt)
         // A single run always has a time.
         assertEquals(5L, c.copy(unit = null).toInput().runAt)
+    }
+
+    @Test
+    fun aDraftKeepsItsSchedule() {
+        val c = ScheduleChoice(runAt = 1_000, unit = RecurrenceUnit.Week, every = 2, weekdays = setOf(1, 5), repeat = ScheduleRepeat.SameSession, timeZone = "Europe/London")
+        val draft = SessionDraft("s1", text = "hi", schedule = c)
+        val json = ProtocolJson.encodeToString(SessionDraft.serializer(), draft)
+        assertEquals(draft, ProtocolJson.decodeFromString(SessionDraft.serializer(), json))
+        // Drafts saved before schedules were kept still load.
+        assertNull(ProtocolJson.decodeFromString(SessionDraft.serializer(), """{"id":"s1","text":"hi"}""").schedule)
+    }
+
+    @Test
+    fun aRestoredScheduleNeverRunsAtAPastTime() {
+        val once = ScheduleChoice(runAt = 1_000, timeZone = "UTC")
+        assertEquals(once, once.restored(now = 1_000))
+        assertNull(once.restored(now = 1_001))
+        val repeat = once.copy(unit = RecurrenceUnit.Day)
+        assertEquals(repeat.copy(startNow = true), repeat.restored(now = 2_000))
+        assertEquals(repeat.copy(startNow = true), repeat.copy(startNow = true).restored(now = 2_000))
     }
 }

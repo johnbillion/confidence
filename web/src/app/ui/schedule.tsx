@@ -55,6 +55,12 @@ export function choiceInput(c: ScheduleChoice): ScheduleInput {
   return { ...(startsNow(c) ? {} : { runAt: c.runAt }), ...(recurrence ? { recurrence } : {}), repeat: c.repeat };
 }
 
+/** For a restored draft: a single run whose time has passed is dropped, and a repeat whose start has passed starts now. */
+export function restoredChoice(c: ScheduleChoice, now = Date.now()): ScheduleChoice | null {
+  if (startsNow(c) || c.runAt >= now) return c;
+  return c.unit ? { ...c, startNow: true } : null;
+}
+
 const unitName = (u: RecurrenceUnit, plural: boolean) => (plural ? `${u}s` : u);
 
 /** 1 January 2023 was a Sunday, so day `d` of that week has server weekday `d`. */
