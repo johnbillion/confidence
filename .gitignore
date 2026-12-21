@@ -9,3 +9,7 @@ android/local.properties
 android/.idea/
 android/.kotlin/
 *.iml
+
+# Web
+web/dist/
+web/build/

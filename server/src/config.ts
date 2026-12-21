@@ -28,6 +28,8 @@ export interface Config {
   trashDays: number;
   /** Run agents in their own detached processes so they outlive a server restart. */
   agentHosts: boolean;
+  /** The built web app, served at `/`. */
+  webDir: string;
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -48,6 +50,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     acpAgents,
     trashDays: 30,
     agentHosts: env.CONFIDENCE_AGENT_HOSTS !== '0',
+    webDir: join(serverRoot, '../web/dist'),
     ...overrides,
   };
 }

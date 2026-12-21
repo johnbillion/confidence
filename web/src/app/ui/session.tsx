@@ -1,0 +1,808 @@
+import type { ComponentChildren } from 'preact';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { sessionLinkText } from '../../core/links.ts';
+import type { AgentConfigPatch, Question } from '../../core/protocol.ts';
+import { buildSessionView, type ChatItem } from '../../core/session-view.ts';
+import {
+  cachedAgents,
+  currentServer,
+  decodeFiles,
+  defaultConfig,
+  messageDraftFilesKey,
+  messageDraftKey,
+  toInput,
+  type DraftAttachment,
+  type ServerState,
+} from '../hub.ts';
+import { AgentMenu, applyPatch, mergePatch } from './agent-menu.tsx';
+import { DraftAttachmentRow, FileIcon, useAttachmentPicker } from './attachments.tsx';
+import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameDialog, statusLabel, TopBar } from './common.tsx';
+import { useActions, useAppState, useHub, useNav } from './context.ts';
+import { Icon } from './icons.tsx';
+import { Markdown } from './markdown.tsx';
+import { ProjectIcon } from './project-icon.tsx';
+
+/** Typed text is saved this long after the last keystroke, and again when the screen closes. */
+const DRAFT_SAVE_DELAY_MS = 400;
+
+const newId = () => crypto.randomUUID();
+
+/** Saves `save()` a moment after `deps` change, and once more when the screen closes. */
+function useDraftSaver(save: () => void, deps: unknown[]) {
+  const latest = useRef(save);
+  latest.current = save;
+  useEffect(() => {
+    const t = setTimeout(() => latest.current(), DRAFT_SAVE_DELAY_MS);
+    return () => clearTimeout(t);
+  }, deps);
+  useEffect(() => () => latest.current(), []);
+}
+
+export function NewSessionScreen({ projectId, draftId }: { projectId?: string; draftId?: string }) {
+  const state = useAppState();
+  const hub = useHub();
+  const actions = useActions();
+  const nav = useNav();
+  const server = currentServer(state)!;
+  const projects = server.projects.filter((p) => p.trashedAt === undefined);
+  const home = projects.find((p) => p.kind === 'home');
+  // The draft id becomes the session id when sent.
+  const [sessionId] = useState(() => draftId ?? newId());
+  const [saved] = useState(() => server.sessionDrafts.get(sessionId));
+  // The last used project is preselected: this device's last pick, else the server's most recent.
+  const lastPick = state.prefs.get(`lastProject:${server.key}`);
+  const lastUsed =
+    (lastPick && projects.some((p) => p.id === lastPick) ? lastPick : undefined) ??
+    projects.filter((p) => p.kind === 'project').sort((a, b) => (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0))[0]?.id ??
+    home?.id;
+  const wanted = projectId ?? saved?.projectId;
+  const [picked, setPicked] = useState<string | undefined>(() => (wanted && projects.some((p) => p.id === wanted) ? wanted : lastUsed));
+  const [text, setText] = useState(saved?.text ?? '');
+  const [files, setFiles] = useState<DraftAttachment[]>(saved?.attachments ?? []);
+  const [patch, setPatch] = useState<AgentConfigPatch>(saved?.config ?? {});
+  const sent = useRef(false);
+  const config = applyPatch(defaultConfig(state, server.key), patch);
+
+  useDraftSaver(() => {
+    if (sent.current) return;
+    hub.saveSessionDraft(server.key, { id: sessionId, ...(picked ? { projectId: picked } : {}), text, config: patch, updatedAt: Date.now(), attachments: files });
+  }, [text, files, picked, patch]);
+
+  const send = () => {
+    if (!text.trim() && !files.length) return;
+    const project = projects.find((p) => p.id === picked);
+    if (picked) hub.setPref(`lastProject:${server.key}`, picked);
+    actions.run('sessions.create', {
+      sessionId,
+      ...(project?.kind === 'project' ? { projectId: project.id } : {}),
+      prompt: text.trim(),
+      messageId: newId(),
+      ...(Object.keys(patch).length ? { config: patch } : {}),
+      ...(files.length ? { attachments: files.map(toInput) } : {}),
+    });
+    sent.current = true;
+    hub.discardSessionDraft(server.key, sessionId);
+    nav.replace({ name: 'session', sessionId });
+  };
+
+  const sorted = [...projects].sort((a, b) => Number(a.kind !== 'home') - Number(b.kind !== 'home') || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  const current = projects.find((p) => p.id === picked);
+  return (
+    <div class="screen">
+      <TopBar title="New session" back>
+        {saved && (
+          <IconButton
+            icon="delete"
+            label="Discard draft"
+            testid="discard-draft"
+            onClick={() => {
+              sent.current = true;
+              hub.discardSessionDraft(server.key, sessionId);
+              nav.back();
+            }}
+          />
+        )}
+        <AgentMenu config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
+      </TopBar>
+      <ConnectionBanner server={server} />
+      <main class="content new-session">
+        <Menu
+          align="left"
+          items={sorted.map((p) => ({ label: p.name, selected: p.id === picked, icon: <ProjectIcon project={p} size={20} />, onClick: () => setPicked(p.id) }))}
+          trigger={(open) => (
+            <button type="button" class="outlined-button" data-testid="project-picker" onClick={open}>
+              {current?.icon && <ProjectIcon project={current} size={18} fallback={false} />}
+              {current?.name ?? 'No project'}
+            </button>
+          )}
+        />
+      </main>
+      <MessageBox text={text} setText={setText} files={files} setFiles={setFiles} onSend={send} autoFocus />
+    </div>
+  );
+}
+
+export interface SendOption {
+  label: string;
+  testid: string;
+  enabled: boolean;
+  onClick: () => void;
+}
+
+/**
+ * The message box, with files picked with the attach button, pasted, or dropped on it. Nothing
+ * about the agent's configuration is in or attached to it.
+ */
+export function MessageBox(props: {
+  text: string;
+  setText: (t: string) => void;
+  files: DraftAttachment[];
+  setFiles: (f: (old: DraftAttachment[]) => DraftAttachment[]) => void;
+  onSend: () => void;
+  onQueue?: () => void;
+  sendOptions?: SendOption[];
+  trailing?: ComponentChildren;
+  autoFocus?: boolean;
+}) {
+  const picker = useAttachmentPicker(props.files, props.setFiles);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const canSend = !!props.text.trim() || props.files.length > 0;
+  const [over, setOver] = useState(false);
+  useLayoutEffect(() => {
+    // Grows with its text up to about six lines.
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [props.text]);
+  useEffect(() => {
+    if (props.autoFocus) ref.current?.focus();
+  }, []);
+  return (
+    <div
+      class={`message-box${over ? ' drop-over' : ''}`}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types.includes('Files')) {
+          e.preventDefault();
+          setOver(true);
+        }
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        picker.onDrop(e);
+      }}
+    >
+      {picker.fileInput}
+      <DraftAttachmentRow files={props.files} onRemove={(f) => props.setFiles((old) => old.filter((x) => x.id !== f.id))} />
+      <div class="message-row">
+        <IconButton icon="attach" label="Attach a file" testid="attach" onClick={picker.pick} />
+        <textarea
+          ref={ref}
+          class="message-input"
+          data-testid="message-input"
+          rows={1}
+          value={props.text}
+          onInput={(e) => props.setText(e.currentTarget.value)}
+          onPaste={picker.onPaste}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              if (e.shiftKey && props.onQueue) props.onQueue();
+              else if (canSend) props.onSend();
+            }
+          }}
+        />
+        {props.trailing}
+        <button type="button" class="icon-button send" aria-label="Send" title="Send (Ctrl+Enter)" data-testid="send" disabled={!canSend} onClick={() => canSend && props.onSend()}>
+          <Icon name="send" />
+        </button>
+        {!!props.sendOptions?.length && (
+          <Menu
+            up
+            items={props.sendOptions.map((o) => ({ label: o.label, testid: o.testid, disabled: !o.enabled, onClick: o.onClick }))}
+            trigger={(open) => (
+              <button
+                type="button"
+                class="icon-button send-more"
+                aria-label="More ways to send"
+                data-testid="send-more"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={open}
+              >
+                <Icon name="dropDown" size={20} />
+              </button>
+            )}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Automatic scrolling for the chat. While following, the chat follows the bottom. Only the user
+ * scrolling up pauses it, until they are back at the bottom, tap jump to bottom, or send a message.
+ * When a turn ends on an agent message taller than the screen, the chat scrolls back once to the
+ * message's top so the answer can be read from its start.
+ */
+function useChatScroll(lastUserKey: string | undefined, answerKey: string | undefined, turnActive: boolean, loaded: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const userScrolled = useRef(false);
+  const seenUser = useRef<string | undefined>(undefined);
+  const seenLoaded = useRef(false);
+  const wasActive = useRef<boolean | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+
+  if (seenLoaded.current && lastUserKey !== seenUser.current) following.current = true;
+  seenUser.current = lastUserKey;
+  if (loaded) seenLoaded.current = true;
+
+  const measure = () => {
+    const el = ref.current;
+    if (!el) return true;
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 4;
+    setAtBottom(bottom);
+    return bottom;
+  };
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const isActive = loaded ? turnActive : null;
+    const ended = wasActive.current === true && isActive === false;
+    wasActive.current = isActive;
+    if (ended && following.current && answerKey) {
+      const item = el.querySelector<HTMLElement>(`[data-key="${CSS.escape(answerKey)}"]`);
+      if (item && item.offsetHeight > el.clientHeight) {
+        following.current = false;
+        el.scrollTop = item.offsetTop - el.offsetTop;
+        measure();
+        return;
+      }
+    }
+    if (following.current) el.scrollTop = el.scrollHeight;
+    measure();
+  });
+
+  const markUser = () => {
+    userScrolled.current = true;
+  };
+  return {
+    ref,
+    atBottom,
+    onScroll: () => {
+      const bottom = measure();
+      if (!userScrolled.current) return;
+      userScrolled.current = false;
+      following.current = bottom;
+    },
+    onWheel: (e: WheelEvent) => {
+      if (e.deltaY < 0) following.current = false;
+      markUser();
+    },
+    onTouchMove: markUser,
+    onKeyDown: markUser,
+    onPointerDown: markUser,
+    jumpToBottom: () => {
+      following.current = true;
+      const el = ref.current;
+      if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    },
+  };
+}
+
+export function SessionScreen({ sessionId }: { sessionId: string }) {
+  const state = useAppState();
+  const hub = useHub();
+  const actions = useActions();
+  const nav = useNav();
+  const server = currentServer(state)!;
+  useEffect(() => {
+    hub.openSession(sessionId, server.key);
+    return () => hub.closeSession(sessionId, server.key);
+  }, [sessionId, server.key]);
+  const session = server.sessions.find((s) => s.id === sessionId);
+  const draft = server.draftIds.has(sessionId);
+  const events = server.events.get(sessionId);
+  const view = useMemo(() => buildSessionView(events ?? [], server.outbox, sessionId), [events, server.outbox, sessionId]);
+  const [text, setText] = useState(() => state.prefs.get(messageDraftKey(server.key, sessionId)) ?? '');
+  const [files, setFiles] = useState<DraftAttachment[]>(() => decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, sessionId))));
+  useDraftSaver(() => hub.saveMessageDraft(server.key, sessionId, text, files), [text, files]);
+  const [renaming, setRenaming] = useState(false);
+  const [stopAt, setStopAt] = useState<number | null>(null);
+  const [forceStop, setForceStop] = useState(false);
+  const isSettled = !!session && (view.settled || session.status === 'settled');
+  const statusNote: [string, string | undefined] | null = !session
+    ? null
+    : isSettled
+      ? ['Settled. Send a message to reopen it.', 'settled-note']
+      : view.agentStopped
+        ? ['The agent stopped. Send a message to start it again.', undefined]
+        : view.waitingForYou
+          ? ['Waiting for you.', undefined]
+          : null;
+  const forkNote = session?.forkedFrom
+    ? session.forkedFrom.method === 'replay'
+      ? 'Forked by replay: the agent was given the history up to the fork.'
+      : 'Forked from another session.'
+    : null;
+  const lastUserKey = [...view.items].reverse().find((i) => i.kind === 'user')?.key;
+  const lastItem = view.items.at(-1);
+  const turnActive = view.turnRunning && !view.waitingForYou;
+  const scroll = useChatScroll(lastUserKey, lastItem?.kind === 'assistant' ? lastItem.key : undefined, turnActive, view.items.length > 0);
+
+  useEffect(() => {
+    setForceStop(false);
+    if (!view.turnRunning) {
+      setStopAt(null);
+      return;
+    }
+    if (stopAt === null) return;
+    const t = setTimeout(() => setForceStop(true), 2_000);
+    return () => clearTimeout(t);
+  }, [view.turnRunning, stopAt]);
+
+  if (!session) {
+    // A fork opens before the server has made it; its session arrives with the command's result.
+    const forking = [...server.outbox].reverse().find((o) => o.op === 'sessions.fork' && o.input.newSessionId === sessionId);
+    return (
+      <div class="screen">
+        <TopBar title={forking ? 'Fork' : 'Session'} back />
+        <ConnectionBanner server={server} />
+        <main class="content">
+          {!forking ? (
+            <p class="empty">This session is gone.</p>
+          ) : forking.status === 'failed' ? (
+            <p class="empty error-text" data-testid="fork-failed">
+              Could not make the fork: {forking.error?.message ?? 'the server refused it'}
+            </p>
+          ) : (
+            <p class="empty forking" data-testid="forking">
+              <span class="spinner" /> Making the fork…
+            </p>
+          )}
+        </main>
+      </div>
+    );
+  }
+
+  const hasMessage = !!text.trim() || files.length > 0;
+  const clearMessage = () => {
+    setText('');
+    setFiles(() => []);
+  };
+
+  // During a turn the server steers when the agent can; `queue` asks it to wait for the turn to end.
+  const send = (queue = false) => {
+    if (!hasMessage) return;
+    hub.perform(
+      'sessions.send',
+      { sessionId, messageId: newId(), text: text.trim(), ...(files.length ? { attachments: files.map(toInput) } : {}), ...(queue ? { queue: true } : {}) },
+      server.key,
+    );
+    clearMessage();
+  };
+
+  /** Forks from the end of the session, sending the message box's contents as the fork's first message. */
+  const fork = () => {
+    const seq = events?.at(-1)?.sequence;
+    if (view.turnRunning) return actions.tell("Can't fork while the agent is working. Stop the turn or wait for it to finish.");
+    if (draft || seq === undefined) return actions.tell("Can't fork until the server has this session.");
+    const id = newId();
+    actions.run('sessions.fork', {
+      sessionId,
+      atSequence: seq,
+      newSessionId: id,
+      ...(hasMessage ? { messageId: newId() } : {}),
+      ...(text.trim() ? { text: text.trim() } : {}),
+      ...(files.length ? { attachments: files.map(toInput) } : {}),
+    });
+    clearMessage();
+    nav.replace({ name: 'session', sessionId: id });
+  };
+
+  const home = server.projects.find((p) => p.kind === 'home')?.id;
+  const menu = [
+    { label: 'New session', testid: 'new-session-here', onClick: () => nav.go({ name: 'newSession', ...((session.projectId ?? home) ? { projectId: session.projectId ?? home! } : {}) }) },
+    { label: 'Rename', testid: 'rename', onClick: () => setRenaming(true) },
+    {
+      label: 'Copy link',
+      testid: 'copy-link',
+      onClick: () => void copyText(sessionLinkText({ serverId: server.key, sessionId })).then((ok) => actions.tell(ok ? 'Link copied' : "Couldn't copy the link")),
+    },
+    { label: 'Terminal', testid: 'open-terminal', onClick: () => nav.go({ name: 'terminal', sessionId }) },
+    isSettled
+      ? {
+          label: 'Unsettle',
+          testid: 'unsettle',
+          onClick: () => {
+            actions.run('sessions.reopen', { sessionId }, 'Unsettled', server.key);
+            actions.setRowMotion(sessionId, 'expand');
+          },
+        }
+      : {
+          label: 'Settle',
+          testid: 'settle',
+          onClick: () => {
+            actions.runAfterCollapse(sessionId, 'sessions.settle', { sessionId }, 'Settled');
+            nav.home();
+          },
+        },
+    {
+      label: 'Delete',
+      testid: 'delete',
+      onClick: () => {
+        actions.run('sessions.delete', { sessionId }, 'Moved to the trash', server.key);
+        nav.back();
+      },
+    },
+  ];
+
+  return (
+    <div class="screen">
+      <TopBar title={view.title ?? session.title} back>
+        <AgentMenu
+          config={session.nextConfig ?? session.config}
+          pending={!!session.nextConfig}
+          agents={cachedAgents(state, server.key)}
+          onPatch={(p) => actions.run('sessions.configure', { sessionId, config: p }, 'Applies from the next turn', server.key)}
+        />
+        <Menu items={menu} trigger={(open) => <IconButton icon="moreVert" label="More" testid="session-menu" onClick={open} />} />
+      </TopBar>
+      <ConnectionBanner server={server} />
+      <div class="chat-wrap">
+        <div
+          class="chat"
+          data-testid="chat"
+          ref={scroll.ref}
+          onScroll={scroll.onScroll}
+          onWheel={scroll.onWheel}
+          onTouchMove={scroll.onTouchMove}
+          onKeyDown={scroll.onKeyDown}
+          onPointerDown={scroll.onPointerDown}
+          tabIndex={-1}
+        >
+          {forkNote && <Note text={forkNote} />}
+          {view.items.map((item) => (
+            <ChatRow key={item.key} item={item} sessionId={sessionId} server={server} />
+          ))}
+          {statusNote && <Note text={statusNote[0]} testid={statusNote[1]} />}
+        </div>
+        {!scroll.atBottom && (
+          <button type="button" class="jump" aria-label="Jump to bottom" data-testid="jump-to-bottom" onClick={scroll.jumpToBottom}>
+            <Icon name="arrowDown" />
+          </button>
+        )}
+      </div>
+      <MessageBox
+        text={text}
+        setText={setText}
+        files={files}
+        setFiles={setFiles}
+        onSend={() => send()}
+        onQueue={() => view.turnRunning && send(true)}
+        sendOptions={[
+          { label: 'Queue after this turn', testid: 'send-queue', enabled: view.turnRunning && hasMessage, onClick: () => send(true) },
+          // Fork is never disabled, so it can say why it can't run.
+          { label: hasMessage ? 'Send in a fork' : 'Fork', testid: 'send-fork', enabled: true, onClick: fork },
+        ]}
+        trailing={
+          view.turnRunning &&
+          (forceStop ? (
+            <IconButton
+              icon="cancel"
+              label="Force stop"
+              testid="force-stop"
+              class="danger"
+              onClick={() => hub.perform('sessions.stop', { sessionId, force: true }, server.key)}
+            />
+          ) : (
+            <IconButton
+              icon="stop"
+              label="Stop"
+              testid="stop"
+              onClick={() => {
+                setStopAt(Date.now());
+                hub.perform('sessions.stop', { sessionId }, server.key);
+              }}
+            />
+          ))
+        }
+      />
+      {renaming && (
+        <RenameDialog current={session.title} onDismiss={() => setRenaming(false)} onSave={(t) => actions.run('sessions.rename', { sessionId, title: t }, 'Renamed', server.key)} />
+      )}
+    </div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const actions = useActions();
+  return (
+    <IconButton
+      icon="copy"
+      label="Copy"
+      testid="copy-message"
+      size={16}
+      class="copy-button"
+      onClick={() => void copyText(text).then((ok) => actions.tell(ok ? 'Copied' : "Couldn't copy"))}
+    />
+  );
+}
+
+function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: string; server: ServerState }) {
+  const hub = useHub();
+  const [open, setOpen] = useState(false);
+  switch (item.kind) {
+    case 'user': {
+      const outboxItem = server.outbox.find((o) => o.lane === sessionId && o.input.messageId === item.key.slice(2));
+      return (
+        <div class="row row-user" data-key={item.key}>
+          {item.text.trim() && (
+            <>
+              <div class="bubble" data-testid="user-message">
+                {item.text}
+              </div>
+              <CopyButton text={item.text} />
+            </>
+          )}
+          {item.attachments.map((f) => (
+            <div class="attachment" data-testid="message-attachment">
+              <FileIcon mimeType={f.mimeType} />
+              {f.name}
+              {f.size !== undefined && ` · ${formatSize(f.size)}`}
+            </div>
+          ))}
+          {item.error && (
+            <div class="error-text small" data-testid="message-error">
+              {item.error}
+            </div>
+          )}
+          <div class="message-meta">
+            {item.status !== 'sent' && <span data-testid="message-status">{statusLabel(item.status)}</span>}
+            {item.status === 'failed' && outboxItem && (
+              <>
+                <button type="button" class="text-button" onClick={() => hub.retry(outboxItem.commandId, server.key)}>
+                  Retry
+                </button>
+                <button type="button" class="text-button" data-testid="discard-message" onClick={() => hub.dismiss(outboxItem.commandId, server.key)}>
+                  Discard
+                </button>
+              </>
+            )}
+            {item.delivery === 'steered' && <span>Steered the running turn</span>}
+            {item.delivery === 'queued' && <span>Queued for the next turn</span>}
+          </div>
+        </div>
+      );
+    }
+    case 'assistant':
+      return (
+        <div class="row row-assistant" data-key={item.key}>
+          <Markdown text={item.text} testid="assistant-message" />
+          <CopyButton text={item.text} />
+        </div>
+      );
+    case 'reasoning':
+      return (
+        <button type="button" class="row reasoning" data-key={item.key} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? item.text : 'Thinking…'}
+        </button>
+      );
+    case 'tool':
+      return (
+        <div class="row" data-key={item.key}>
+          <button type="button" class="card tool" data-testid="tool" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <span class="tool-head">
+              {/* A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes. */}
+              <span class="tool-state">{!item.done ? <span class="spinner" /> : item.isError ? <Icon name="error" size={16} class="error-text" /> : <Icon name="check" size={16} class="muted" />}</span>
+              <span class={item.isError ? 'error-text' : undefined}>{item.title ?? item.name}</span>
+            </span>
+            {open && item.output !== undefined && <pre class="tool-output">{item.output.slice(0, 4000)}</pre>}
+          </button>
+        </div>
+      );
+    case 'files':
+      return (
+        <div class="row" data-key={item.key}>
+          <div class="card mono small">
+            {item.changes.map((c) => (
+              <div>
+                {c.kind} {c.path}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    case 'plan':
+      return (
+        <div class="row" data-key={item.key}>
+          <div class="card small">
+            <strong>Plan</strong>
+            {item.entries.map((e) => (
+              <div>
+                {e.status === 'completed' ? '✓' : e.status === 'inProgress' ? '▸' : '○'} {e.text}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    case 'approval':
+      return <ApprovalCard item={item} sessionId={sessionId} server={server} />;
+    case 'notice':
+      return (
+        <div class={`row notice${item.level === 'error' ? ' error-text' : ''}`} data-key={item.key}>
+          {item.text}
+        </div>
+      );
+  }
+}
+
+function ApprovalCard({ item, sessionId, server }: { item: Extract<ChatItem, { kind: 'approval' }>; sessionId: string; server: ServerState }) {
+  const hub = useHub();
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  // Kept as sets so labels that contain ", " still toggle correctly; joined into `answers` on each change.
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  // An answer still in the outbox counts as answered here, so it isn't sent twice.
+  const sentAnswer = server.outbox.find((o) => o.op === 'approvals.answer' && o.input.requestId === item.requestId);
+  const answered = item.resolvedWith ?? (sentAnswer?.input.optionId as string | undefined);
+  const given: Record<string, string> = item.answers ?? (sentAnswer?.input.answers as Record<string, string> | undefined) ?? {};
+  const enabled = answered === undefined;
+
+  const input = (q: Question, onPicked: () => void) => (
+    <QuestionInput
+      q={q}
+      answer={answers[q.id] ?? given[q.id] ?? ''}
+      picked={picked[q.id] ?? given[q.id]?.split(', ') ?? []}
+      enabled={enabled}
+      onAnswer={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))}
+      onChoose={(v) => {
+        setAnswers((a) => ({ ...a, [q.id]: v }));
+        onPicked();
+      }}
+      onToggle={(c) => {
+        const before = picked[q.id] ?? [];
+        const now = before.includes(c) ? before.filter((x) => x !== c) : [...before, c];
+        setPicked((p) => ({ ...p, [q.id]: now }));
+        setAnswers((a) => ({ ...a, [q.id]: (q.choices ?? []).filter((x) => now.includes(x)).join(', ') }));
+      }}
+    />
+  );
+
+  let answeredLabel = '';
+  if (answered !== undefined) {
+    // For questions, the option is always "Send", so show what was chosen.
+    const chosen = item.questions.map((q) => given[q.id]).filter((v): v is string => !!v?.trim());
+    answeredLabel = chosen.join(', ') || (item.options.find((o) => o.id === answered)?.label ?? answered);
+    if (item.resolvedWith === undefined && sentAnswer) answeredLabel += ` (${statusLabel(sentAnswer.status).toLowerCase()})`;
+  }
+
+  return (
+    <div class="row" data-key={item.key}>
+      <div class="card approval" data-testid="approval">
+        <strong>{item.title}</strong>
+        {item.detail && <pre class="mono small">{item.detail}</pre>}
+        {item.questions.length > 1 ? (
+          <QuestionCarousel questions={item.questions} answered={(q) => !!(answers[q.id] ?? given[q.id])?.trim()} input={input} />
+        ) : (
+          item.questions.map((q) => input(q, () => {}))
+        )}
+        {answered !== undefined ? (
+          <div class="answered" data-testid="answered">
+            Answered: {answeredLabel}
+          </div>
+        ) : (
+          <div class="button-row">
+            {item.options.map((o) => (
+              <button
+                type="button"
+                class={o.kind === 'deny' ? 'outlined-button' : 'filled-button'}
+                data-testid={`option-${o.id}`}
+                onClick={() =>
+                  hub.perform(
+                    'approvals.answer',
+                    { sessionId, requestId: item.requestId, optionId: o.id, ...(Object.keys(answers).length ? { answers } : {}) },
+                    server.key,
+                  )
+                }
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function QuestionInput(props: {
+  q: Question;
+  answer: string;
+  picked: string[];
+  enabled: boolean;
+  onAnswer: (v: string) => void;
+  onChoose: (v: string) => void;
+  onToggle: (v: string) => void;
+}) {
+  const { q } = props;
+  const multi = q.multiSelect === true;
+  return (
+    <div class="question">
+      <p>{q.prompt}</p>
+      {!q.choices?.length ? (
+        <input class="text-field" data-testid={`answer-${q.id}`} value={props.answer} disabled={!props.enabled} onInput={(e) => props.onAnswer(e.currentTarget.value)} />
+      ) : (
+        <>
+          {multi && <small class="muted">Pick any</small>}
+          <div class="chips">
+            {q.choices.map((c) => {
+              const selected = multi ? props.picked.includes(c) : props.answer === c;
+              return (
+                <button
+                  type="button"
+                  class={`chip filter${selected ? ' selected' : ''}`}
+                  aria-pressed={selected}
+                  disabled={!props.enabled}
+                  data-testid={`choice-${q.id}-${c}`}
+                  onClick={() => (multi ? props.onToggle(c) : props.onChoose(c))}
+                >
+                  {multi && selected && <Icon name="check" size={16} />}
+                  {c}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** One question at a time, with tabs and Back/Next, so several questions don't stack into a long card. */
+function QuestionCarousel(props: { questions: Question[]; answered: (q: Question) => boolean; input: (q: Question, onPicked: () => void) => ComponentChildren }) {
+  const { questions } = props;
+  const [page, setPage] = useState(0);
+  const start = useRef<number | null>(null);
+  const q = questions[page]!;
+  return (
+    <div class="carousel">
+      <div class="chips tabs">
+        {questions.map((x, i) => (
+          <button type="button" class={`chip filter${page === i ? ' selected' : ''}`} data-testid={`question-tab-${i}`} onClick={() => setPage(i)}>
+            {props.answered(x) && <Icon name="check" size={16} />}
+            {x.header ?? `${i + 1}`}
+          </button>
+        ))}
+      </div>
+      <div
+        class="carousel-page"
+        onPointerDown={(e) => (start.current = e.clientX)}
+        onPointerUp={(e) => {
+          if (start.current === null) return;
+          const d = e.clientX - start.current;
+          start.current = null;
+          // A swipe moves between questions, as on Android.
+          if (d < -60 && page < questions.length - 1) setPage(page + 1);
+          if (d > 60 && page > 0) setPage(page - 1);
+        }}
+      >
+        {/* A single choice moves on to the next question. */}
+        {props.input(q, () => page < questions.length - 1 && setPage(page + 1))}
+      </div>
+      <div class="carousel-nav">
+        <button type="button" class="text-button" disabled={page === 0} onClick={() => setPage(page - 1)}>
+          Back
+        </button>
+        <span class="small muted">
+          {page + 1} of {questions.length}
+        </span>
+        <button type="button" class="text-button" data-testid="question-next" disabled={page === questions.length - 1} onClick={() => setPage(page + 1)}>
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}

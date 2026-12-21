@@ -10,7 +10,7 @@ in the same commit.
 A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu server, and native macOS and Android apps drive them over Tailscale.
 
 - **Server:** Linux only (Ubuntu), Node. Runs the agents and does most of the work.
-- **Clients:** native macOS (Swift) and native Android (Kotlin), supporting only the latest versions: macOS 26 and Android 17. They are interfaces to the server and must cope with dropped connections. Both have the same features; nothing is desktop-only.
+- **Clients:** native macOS (Swift) and native Android (Kotlin), supporting only the latest versions: macOS 26 and Android 17, plus a web app served by the server (see Web app). They are interfaces to the server and must cope with dropped connections. All have the same features; nothing is desktop-only.
 - **Agents:** Claude and Codex directly; other agents through ACP.
 - **Network:** Tailscale only. No relay, no public exposure.
 - **Users:** one person. No accounts, sharing or multi-user features.
@@ -508,7 +508,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 - Agents run as terminal apps.
 - File browser or editor.
-- Sharing, multiple users, relay, web client.
+- Sharing, multiple users, relay.
 
 ## Further features
 
@@ -525,6 +525,64 @@ To be added from the owner’s list.
 - [x] Fix Claude session titles never being applied: the SDK reports Claude's ai-title as `customTitle`, which the adapter skipped as a user rename
 - [ ] Android: actions in the long press menu on the app icon (app shortcuts)
 - [ ] macOS: actions in the right click menu of the Dock icon
+
+## Web app
+
+The web app has the same features and behaviour as the Android app. This section covers only what differs in a browser and how it is built. Where it says nothing, the Android behaviour described elsewhere in this plan applies.
+
+**Decisions**
+
+| Area | Decision |
+| --- | --- |
+| Hosting | The Confidence server serves the built app at `/` on its own port, so it is reached at the server's `tailscale serve` HTTPS address. Only tailnet devices owned by the same user get the page: the same Tailscale check as the WebSocket runs on every HTTP request. |
+| Browsers | The latest Chrome, Firefox and Safari. |
+| Stack | Preact with hooks and JSX, compiled by the repo's own TypeScript (no bundler). The build rewrites `preact` imports to point at its ES module files, copied into `web/dist` and served by the server. (An import map would be an inline script, which the server's CSP forbids.) Protocol types come straight from `server/src/generated/protocol.ts`. |
+| Code layout | `web/` as an npm workspace. `web/src/core` is the sync core (generated protocol types, sync engine, store interfaces, fake clock and fake server), with no DOM use, like `android/core`. `web/src/app` is the Preact app. |
+| Storage | IndexedDB behind the core's store interfaces, for the outbox, the cache, drafts and attachments. |
+| Device | A browser is a device of its own: it connects to `/ws?client=web`, and the server gives it the device id `<Tailscale node id>:web`, so its settings never mix with the macOS or Android app on the same machine. Every browser on one machine shares that device. |
+| Pairing | The app pairs itself with the server that serves it on first start, with no pairing screen. Adding another server from Settings: paste the `confidence://pair` link, or pick or paste a QR image (decoded with jsQR). No camera scan or address entry. |
+| Other servers | A web app from one server connects to another server's WebSocket directly. The server accepts WebSocket and HTTP requests only from its own origin or another `https://*.ts.net` origin on the same tailnet (same MagicDNS suffix), so a web page from anywhere else can't use your tailnet identity to reach it. Connections with no `Origin` header (the native apps, the CLI) are unaffected. |
+| Links | `confidence://session` links can't open a browser tab. The web app's own address for a session is `/#/session/<server id>/<session id>`, and a pasted `confidence://session` link opens there. Copy link copies the `confidence://` form, as on Android. |
+| Connection states | No network (`navigator.onLine`), server unreachable and agent stopped. A browser can't see the VPN or resolve names, so "Tailscale down" is not shown separately. |
+| Background | The outbox flushes while a tab is open, including after the computer wakes (`visibilitychange`, `online`). No service worker or background sync. |
+| Notifications | Browser notifications (Notification API) for turn finished, approval needed, question asked and error, while a tab is open. No Web Push. |
+| Device settings | `notifications.enabled` only. Its actual value comes from the browser's notification permission; when it is `default` the app asks for permission, and when it is `denied` the app says how to allow it in the browser's site settings. Android's `notifications.importance` and `battery.unrestricted` do not apply. |
+| Session actions | Session rows have a menu (Settle or Unsettle, Delete, New session, Copy link). Swipes as on Android with touch or a trackpad. A small menu arrow beside Send offers Queue and Fork in place of the long press. Keyboard shortcuts: Ctrl/Cmd-Enter sends, Shift-Ctrl/Cmd-Enter queues. |
+| Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
+| Chat scrolling | Same as Android. |
+| Attachments | Same limits as Android (10 files, 10 MB): file picker, paste, and drag and drop. |
+| Tests | Node's test runner. The sync core plays every file in `scenarios/`; the screens are tested with happy-dom and `@testing-library/preact`, covering the same flows as `FlowsTest` and `PairingTest`. All of it runs in CI. |
+
+**Status**
+
+- [x] `web/` workspace builds with `tsc`, `npm run build -w web`; CI builds it and runs its tests
+- [x] Server serves the built app at `/`, with the Tailscale check on every HTTP request
+- [x] Server accepts WebSocket and HTTP requests only from its own origin or another `*.ts.net` origin on the same tailnet; requests with no `Origin` are unaffected
+- [x] `/ws?client=web` gives the browser the device id `<node id>:web`
+- [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
+- [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
+- [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+- [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline
+- [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
+- [ ] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
+- [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
+- [x] Home: Active sessions, Settled sessions, projects
+- [x] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
+- [x] Session options dropdown in the session toolbar
+- [x] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions (carousel, multiple choice), chat scrolling, jump to bottom
+- [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
+- [x] Session rows: status column, project icon and name, menu, swipe actions, collapse on settle
+- [x] Attachments from the file picker, paste and drag and drop
+- [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+- [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
+- [x] Settings: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one
+- [ ] Browser notifications while a tab is open
+- [x] Terminal, opened from the session menu, same as Android
+- [x] `/#/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
+- [x] Warning when the server's API version is newer
+- [x] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows (chat scrolling needs real layout, so it is checked by hand)
+- [x] README and CONTRIBUTING: use, build and test the web app
+- [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
 
 ## Delivery
 
