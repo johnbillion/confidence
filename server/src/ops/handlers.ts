@@ -10,7 +10,8 @@ import { compactEvents } from '../protocol/compact.ts';
 import { invalid, newId, notFound, OpError, titleFromPrompt } from '../util.ts';
 import { decodeAttachments, saveAttachments, sessionAttachmentsDir } from '../attachments.ts';
 import { SERVER_VERSION } from '../config.ts';
-import { pairing } from '../pairing.ts';
+import { pairing, sessionLink } from '../pairing.ts';
+import { findProjectIcon, readProjectIcon } from '../project-icon.ts';
 import { qrText } from '../qr.ts';
 import type { App } from '../app.ts';
 
@@ -64,7 +65,7 @@ function addProject(app: App, path: string, name: string): Project {
   const project: Project = { id: newId('p-'), name, path, kind: 'project', createdAt: now, lastUsedAt: now };
   app.store.insertProject(project);
   app.changed('projects', project.id);
-  return project;
+  return app.store.getProject(project.id)!;
 }
 
 /** Applies a patch; an empty string for model or effort means the agent's default. */
@@ -122,6 +123,14 @@ export const handlers: Handlers = {
   },
 
   'projects.list': ({ includeTrashed }, { app }) => ({ output: { projects: app.store.listProjects(!!includeTrashed) } }),
+
+  'projects.icon': ({ projectId }, { app }) => {
+    const p = app.store.getProject(projectId);
+    if (!p) throw notFound('project', projectId);
+    const icon = p.kind === 'project' ? findProjectIcon(p.path) : null;
+    if (!icon) throw new OpError('not_found', `${p.name} has no icon`);
+    return { output: { hash: icon.hash, mimeType: icon.mimeType, data: readProjectIcon(icon) } };
+  },
 
   'projects.create': async ({ parentPath, name, gitInit }, { app }) => {
     const parent = requireDir(parentPath);
@@ -183,7 +192,7 @@ export const handlers: Handlers = {
     output: { sessions: app.store.listSessions({ view, projectId, noProject }).map((s) => app.sessionView(s)) },
   }),
 
-  'sessions.get': ({ sessionId }, { app }) => ({ output: { session: app.sessionView(requireSession(app, sessionId)) } }),
+  'sessions.get': ({ sessionId }, { app }) => ({ output: { session: app.sessionView(requireSession(app, sessionId)), link: sessionLink(app.serverId, sessionId) } }),
 
   'sessions.events': ({ sessionId, afterSequence, limit }, { app }) => {
     requireSession(app, sessionId);
@@ -205,6 +214,7 @@ export const handlers: Handlers = {
       id: sessionId,
       ...(project.kind === 'project' ? { projectId: project.id } : {}),
       title: titleFromPrompt(prompt.trim() ? prompt : files.map((f) => f.input.name).join(', ')),
+      titleSource: 'prompt',
       status: 'idle',
       config: effective,
       createdAt: now,
@@ -221,12 +231,12 @@ export const handlers: Handlers = {
     return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
 
-  'sessions.send': async ({ sessionId, messageId, text, attachments }, { app }) => {
+  'sessions.send': async ({ sessionId, messageId, text, attachments, queue }, { app }) => {
     requireSession(app, sessionId);
     const files = decodeAttachments(attachments);
     if (!text.trim() && !files.length) throw invalid('The message is empty');
     const saved = saveAttachments(app.attachmentsPath, sessionId, files);
-    const delivery = await app.runtime.send(sessionId, text, messageId, saved);
+    const delivery = await app.runtime.send(sessionId, text, messageId, saved, queue ?? false);
     return { output: { delivery } };
   },
 
@@ -245,7 +255,7 @@ export const handlers: Handlers = {
     const s = requireSession(app, sessionId);
     const t = title.trim();
     if (!t) throw invalid('Give a title');
-    app.store.updateSession(sessionId, { title: t });
+    app.store.updateSession(sessionId, { title: t, titleSource: 'user' });
     app.runtime.emit(sessionId, { type: 'titleChanged', title: t });
     app.changed('sessions', sessionId);
     return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: { sessionId, title: s.title }, description: `Renamed "${s.title}" to "${t}"` } };
@@ -293,8 +303,9 @@ export const handlers: Handlers = {
     return { output: { sessionId } };
   },
 
-  'sessions.fork': async ({ sessionId, atSequence, newSessionId }, { app }) => {
+  'sessions.fork': async ({ sessionId, atSequence, newSessionId, messageId, text, attachments }, { app, commandId }) => {
     const source = requireSession(app, sessionId);
+    const files = decodeAttachments(attachments);
     if (app.runtime.isTurnActive(sessionId)) throw new OpError('busy', 'The agent is still working. Fork once the turn has finished, or stop it first.');
     if (app.store.getSession(newSessionId)) throw new OpError('duplicate', `Session ${newSessionId} already exists`);
     const last = app.events.currentSequence(sessionId);
@@ -304,6 +315,7 @@ export const handlers: Handlers = {
       id: newSessionId,
       ...(source.projectId ? { projectId: source.projectId } : {}),
       title: `${source.title} (fork)`,
+      titleSource: source.titleSource,
       status: 'idle',
       config: source.config,
       createdAt: now,
@@ -326,6 +338,10 @@ export const handlers: Handlers = {
     });
     app.events.sync(newSessionId);
     app.changed('sessions', newSessionId);
+    if (text?.trim() || files.length) {
+      const saved = saveAttachments(app.attachmentsPath, newSessionId, files);
+      await app.runtime.send(newSessionId, text ?? '', messageId ?? commandId, saved);
+    }
     return { output: { session: app.sessionView(requireSession(app, newSessionId)) } };
   },
 

@@ -15,6 +15,7 @@ import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.Project
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
+import com.johnbillion.confidence.protocol.ErrorInfo
 import com.johnbillion.confidence.protocol.ResultMessage
 import com.johnbillion.confidence.protocol.ServerMessage
 import com.johnbillion.confidence.protocol.Session
@@ -414,8 +415,10 @@ class Hub(
 
     /** A read. The callback runs on the main thread. */
     fun request(op: String, input: JsonElement, server: String? = null, callback: (ResultMessage) -> Unit) = sync.post {
-        val e = engine(server) ?: return@post
-        e.request(op, input) { r -> scope.launch(Dispatchers.Main) { callback(r) } }
+        val e = engine(server)
+        // Before the server's engine exists, answer as the engine does when offline, so callers can retry.
+        if (e == null) scope.launch(Dispatchers.Main) { callback(ResultMessage(commandId = "", op = op, ok = false, error = ErrorInfo("offline", "Not connected"))) }
+        else e.request(op, input) { r -> scope.launch(Dispatchers.Main) { callback(r) } }
     }
 
     /** Fetches settings into prefs (`settings:<serverKey>`), so they read offline too. */

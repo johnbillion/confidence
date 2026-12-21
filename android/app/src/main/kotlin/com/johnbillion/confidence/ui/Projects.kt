@@ -63,7 +63,7 @@ fun ProjectScreen(projectId: String, nav: Nav, snackbar: SnackbarHostState) {
     val sessions = server.sessions.filter { it.trashedAt == null && if (isHome) it.projectId == null else it.projectId == projectId }
     Scaffold(
         topBar = {
-            BackBar(project.name, nav) {
+            BackBar(project.name, nav, icon = if (project.icon != null) ({ ProjectIcon(project, 28.dp, fallback = false) }) else null) {
                 // "No project" can't be renamed or removed.
                 if (!isHome) Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }

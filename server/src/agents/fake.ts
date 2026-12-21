@@ -20,6 +20,8 @@ export type FakeStep =
   | { hang: true; ignoreInterrupt?: boolean }
   /** Report whether background work is running, as Claude does for background shells and watchers. */
   | { background: boolean }
+  /** Name the session, as Claude and ACP agents do. */
+  | { title: string }
   /** After this turn ends, wait `afterMs` and run `steps` as a turn the agent starts by itself. */
   | { later: FakeStep[]; afterMs?: number };
 
@@ -33,6 +35,8 @@ export interface FakeOptions {
   canFork: boolean;
   /** Milliseconds between streamed chunks. */
   chunkDelayMs?: number;
+  /** Has no session id until its first turn starts, as with Claude. */
+  lateId?: boolean;
 }
 
 export function parseScript(prompt: string): FakeStep[] {
@@ -59,11 +63,12 @@ export class FakeAgent implements AgentAdapter {
 
   async start(o: AgentStartOptions): Promise<void> {
     this.config = o.config;
-    this.id = o.resume ?? newId('fake-');
+    this.id = o.resume ?? (this.options.lateId ? undefined : newId('fake-'));
     this.host.emit({ type: 'agentState', state: 'ready' });
   }
 
   async startTurn(text: string): Promise<void> {
+    this.id ??= newId('fake-');
     fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config });
     const abort = new AbortController();
     this.abort = abort;
@@ -111,7 +116,7 @@ export class FakeAgent implements AgentAdapter {
         } else if ('question' in step) {
           const answer = await this.host.requestApproval({
             kind: 'question',
-            title: step.question,
+            title: 'The agent has a question',
             options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
             questions: [{ id: 'q1', prompt: step.question, ...(step.choices ? { choices: step.choices } : {}) }],
           });
@@ -123,6 +128,8 @@ export class FakeAgent implements AgentAdapter {
           return;
         } else if ('background' in step) {
           this.host.backgroundWork(step.background);
+        } else if ('title' in step) {
+          this.host.titled(step.title);
         } else if ('hang' in step) {
           this.ignoreInterrupt = !!step.ignoreInterrupt;
           await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));

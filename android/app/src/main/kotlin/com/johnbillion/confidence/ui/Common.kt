@@ -1,5 +1,6 @@
 package com.johnbillion.confidence.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -58,6 +59,7 @@ import com.johnbillion.confidence.protocol.Operations
 import com.johnbillion.confidence.sync.ConnectionStatus
 import com.johnbillion.confidence.sync.OutboxStatus
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -87,15 +89,29 @@ fun json(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(
 class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, private val scope: CoroutineScope) {
     /** Runs an operation. Only reversible ones get an Undo snackbar, with [done] as its text. */
     fun run(op: String, input: JsonObject, done: String? = null): String {
+        dismiss()
         val id = hub.perform(op, input)
         val spec = Operations.all[op]
         if (spec?.kind == OperationKind.Reversible) {
-            scope.launch {
+            show {
                 val r = snackbar.showSnackbar(UndoSnackbarVisuals(done ?: "Done"))
                 if (r == SnackbarResult.ActionPerformed) hub.undo(id)
             }
         }
         return id
+    }
+
+    // SnackbarHostState queues calls to showSnackbar; cancelling the caller removes its snackbar instead.
+    private var shown: Job? = null
+
+    private fun show(block: suspend () -> Unit) {
+        shown?.cancel()
+        shown = scope.launch { block() }
+    }
+
+    fun dismiss() {
+        shown?.cancel()
+        shown = null
     }
 
     /** Session rows the Active list animates the next time it shows them, keyed by session id. */
@@ -109,6 +125,7 @@ class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, pri
      * the collapse, it runs anyway after two seconds.
      */
     fun runAfterCollapse(sessionId: String, op: String, input: JsonObject, done: String) {
+        dismiss()
         rowMotions[sessionId] = RowMotion.Collapse
         afterCollapse[sessionId] = { run(op, input, done) }
         scope.launch {
@@ -125,20 +142,23 @@ class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, pri
     }
 
     fun tell(message: String) {
-        scope.launch { snackbar.showSnackbar(message) }
+        show { snackbar.showSnackbar(message) }
     }
 }
 
 /** Set by the session menu: Settle collapses the row out of the Active list, Unsettle grows it in. */
 enum class RowMotion { Collapse, Expand }
 
-const val UNDO_SNACKBAR_MS = 4_000
+const val UNDO_SNACKBAR_MS = 3_000
 
 /** Indefinite because [AppSnackbarHost] times it out itself, in step with the countdown ring. */
 class UndoSnackbarVisuals(override val message: String) : SnackbarVisuals {
     override val actionLabel = "Undo"
     override val withDismissAction = false
     override val duration = SnackbarDuration.Indefinite
+
+    /** Kept here because each screen has its own host, so the snackbar is recomposed from scratch on navigation. */
+    var shownAt: Long? = null
 }
 
 @Composable
@@ -150,11 +170,17 @@ fun AppSnackbarHost(state: SnackbarHostState) {
 
 @Composable
 private fun UndoSnackbar(data: SnackbarData) {
-    val progress = remember(data) { Animatable(1f) }
+    val remaining = remember(data) {
+        val visuals = data.visuals as UndoSnackbarVisuals
+        val now = SystemClock.uptimeMillis()
+        val shownAt = visuals.shownAt ?: now.also { visuals.shownAt = it }
+        (UNDO_SNACKBAR_MS - (now - shownAt)).coerceIn(0, UNDO_SNACKBAR_MS.toLong()).toInt()
+    }
+    val progress = remember(data) { Animatable(remaining.toFloat() / UNDO_SNACKBAR_MS) }
     LaunchedEffect(data) {
-        launch { progress.animateTo(0f, tween(UNDO_SNACKBAR_MS, easing = LinearEasing)) }
+        launch { progress.animateTo(0f, tween(remaining, easing = LinearEasing)) }
         // Timed separately from the ring, which finishes at once when system animations are off.
-        delay(UNDO_SNACKBAR_MS.toLong())
+        delay(remaining.toLong())
         data.dismiss()
     }
     val actionColor = SnackbarDefaults.actionColor

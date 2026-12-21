@@ -158,6 +158,9 @@
         },
         "purgeAt": {
           "type": "integer"
+        },
+        "icon": {
+          "$ref": "#/$defs/ProjectIconInfo"
         }
       },
       "required": [
@@ -166,6 +169,22 @@
         "path",
         "kind",
         "createdAt"
+      ]
+    },
+    "ProjectIconInfo": {
+      "type": "object",
+      "description": "An icon found in the project folder (a favicon, app icon or logo). Fetch it with projects.icon; `hash` changes when the file does.",
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hash",
+        "mimeType"
       ]
     },
     "FsEntry": {
@@ -1737,6 +1756,43 @@
         ]
       }
     },
+    "projects.icon": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "Get a project's icon, base64 encoded. Fails with not_found when the project has none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "hash": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string",
+            "description": "The file's bytes",
+            "base64 encoded.": null
+          }
+        },
+        "required": [
+          "hash",
+          "mimeType",
+          "data"
+        ]
+      }
+    },
     "projects.create": {
       "kind": "create",
       "removedBy": "projects.remove",
@@ -1966,7 +2022,7 @@
     "sessions.get": {
       "kind": "read",
       "agent": "allow",
-      "description": "Get one session.",
+      "description": "Get one session, with a link that opens it in the app.",
       "input": {
         "type": "object",
         "properties": {
@@ -1983,10 +2039,15 @@
         "properties": {
           "session": {
             "$ref": "#/$defs/Session"
+          },
+          "link": {
+            "type": "string",
+            "description": "A confidence://session link that opens this session in the app, for example confidence://session?server=srv-abc&id=s-1."
           }
         },
         "required": [
-          "session"
+          "session",
+          "link"
         ]
       }
     },
@@ -2101,6 +2162,10 @@
             "items": {
               "$ref": "#/$defs/AttachmentInput"
             }
+          },
+          "queue": {
+            "type": "boolean",
+            "description": "Queue the message for after the running turn instead of steering it. Has no effect when no turn is running."
           }
         },
         "required": [
@@ -2361,7 +2426,7 @@
       "kind": "create",
       "removedBy": "sessions.delete",
       "agent": "allow",
-      "description": "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.",
+      "description": "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history. With text or attachments, sends them as the fork's first message.",
       "input": {
         "type": "object",
         "properties": {
@@ -2373,6 +2438,18 @@
           },
           "newSessionId": {
             "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/AttachmentInput"
+            }
           }
         },
         "required": [

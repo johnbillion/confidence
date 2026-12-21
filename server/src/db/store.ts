@@ -1,4 +1,5 @@
 import type { Db } from './db.ts';
+import { findProjectIcon } from '../project-icon.ts';
 import type { AgentConfig, AuditEntry, ForkInfo, Project, Receipt, ResultMessage, Session, SessionStatus, UndoEntry, Actor } from '../generated/protocol.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -27,6 +28,7 @@ interface SessionRow {
   trashed_at: number | null;
   native: string | null;
   needs_replay: number;
+  title_source: TitleSource;
 }
 
 /** What an agent adapter needs to pick a session up again. */
@@ -35,8 +37,12 @@ export interface NativeState {
   id: string;
 }
 
+/** Where a session's title came from. An agent's title replaces only one made from the prompt. */
+export type TitleSource = 'prompt' | 'agent' | 'user';
+
 export interface SessionRecord extends Session {
   native?: NativeState;
+  titleSource: TitleSource;
   needsReplay: boolean;
 }
 
@@ -54,6 +60,8 @@ export class Store {
   private project(r: ProjectRow): Project {
     const p: Project = { id: r.id, name: r.name, path: r.path, kind: r.kind, createdAt: r.created_at };
     if (r.last_used_at != null) p.lastUsedAt = r.last_used_at;
+    const icon = r.kind === 'project' ? findProjectIcon(r.path) : null;
+    if (icon) p.icon = { hash: icon.hash, mimeType: icon.mimeType };
     if (r.trashed_at != null) {
       p.trashedAt = r.trashed_at;
       p.purgeAt = r.trashed_at + this.trashDays * DAY;
@@ -106,6 +114,7 @@ export class Store {
       lastActivityAt: r.last_activity_at,
       lastSequence: r.last_sequence,
       needsReplay: r.needs_replay === 1,
+      titleSource: r.title_source,
     };
     if (r.project_id) s.projectId = r.project_id;
     if (r.next_config) s.nextConfig = JSON.parse(r.next_config) as AgentConfig;
@@ -143,7 +152,7 @@ export class Store {
   insertSession(s: SessionRecord): void {
     this.db
       .prepare(
-        'INSERT INTO sessions (id, project_id, title, status, config, next_config, created_at, last_activity_at, last_sequence, forked_from, trashed_at, native, needs_replay) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO sessions (id, project_id, title, status, config, next_config, created_at, last_activity_at, last_sequence, forked_from, trashed_at, native, needs_replay, title_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         s.id,
@@ -159,6 +168,7 @@ export class Store {
         s.trashedAt ?? null,
         s.native ? JSON.stringify(s.native) : null,
         s.needsReplay ? 1 : 0,
+        s.titleSource,
       );
   }
 
@@ -166,6 +176,7 @@ export class Store {
     id: string,
     f: {
       title?: string;
+      titleSource?: TitleSource;
       status?: SessionStatus;
       config?: AgentConfig;
       nextConfig?: AgentConfig | null;
@@ -183,6 +194,7 @@ export class Store {
       args.push(v);
     };
     if (f.title !== undefined) put('title', f.title);
+    if (f.titleSource !== undefined) put('title_source', f.titleSource);
     if (f.status !== undefined) put('status', f.status);
     if (f.config !== undefined) put('config', JSON.stringify(f.config));
     if (f.nextConfig !== undefined) put('next_config', f.nextConfig ? JSON.stringify(f.nextConfig) : null);
@@ -324,6 +336,6 @@ export class Store {
 }
 
 export function publicSession(s: SessionRecord): Session {
-  const { native: _native, needsReplay: _needsReplay, ...rest } = s;
+  const { native: _native, needsReplay: _needsReplay, titleSource: _titleSource, ...rest } = s;
   return rest;
 }

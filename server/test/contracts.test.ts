@@ -3,7 +3,7 @@
 // The cases double as the unit tests for each operation's behaviour.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { operations, type OperationMap, type OperationName } from '../src/generated/protocol.ts';
@@ -14,6 +14,8 @@ import { PHONE_ID, script, startServer, turnEnded, waitForEvent, type TestServer
 
 let server: TestServer;
 let phone: Client;
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63f8cfc0f01f00050001ff89993d1d0000000049454e44ae426082', 'hex');
 
 before(async () => {
   server = await startServer();
@@ -79,6 +81,28 @@ const contracts: Contracts = {
     { name: 'refuses a missing folder', input: () => ({ path: '/does/not/exist' }), error: 'invalid_input' },
   ],
   'projects.list': [{ name: 'always includes No project', input: () => ({}), expect: (o) => assert.ok(o.projects.some((p) => p.kind === 'home' && p.name === 'No project')) }],
+  'projects.icon': [
+    {
+      name: 'returns the favicon found in the project folder',
+      input: async (c) => {
+        const p = c.folder('iconic');
+        mkdirSync(join(p, 'public'));
+        writeFileSync(join(p, 'public', 'favicon.png'), PNG);
+        const { project } = await c.run('projects.add', { path: p });
+        assert.deepEqual(Object.keys(project.icon ?? {}).sort(), ['hash', 'mimeType']);
+        return { projectId: project.id };
+      },
+      expect: (o) => {
+        assert.equal(o.mimeType, 'image/png');
+        assert.deepEqual(Buffer.from(o.data, 'base64'), PNG);
+      },
+    },
+    {
+      name: 'reports a project with no icon',
+      input: async (c) => ({ projectId: (await c.run('projects.add', { path: c.folder('plain') })).project.id }),
+      error: 'not_found',
+    },
+  ],
   'projects.create': [
     { name: 'creates an empty folder with git init', input: (c) => ({ parentPath: c.folder(''), name: 'fresh', gitInit: true }), expect: (o) => assert.ok(existsSync(join(o.project.path, '.git'))) },
     { name: 'refuses an existing folder', input: (c) => ({ parentPath: c.folder(''), name: 'fresh' }), error: 'duplicate' },
@@ -139,7 +163,18 @@ const contracts: Contracts = {
     { name: 'filters sessions with no project', input: () => ({ view: 'all', noProject: true }), expect: (o) => assert.ok(o.sessions.every((s) => !s.projectId)) },
   ],
   'sessions.get': [
-    { name: 'gets a session', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => assert.equal(o.session.title, 'hello') },
+    {
+      name: 'gets a session and its link',
+      input: async (c) => ({ sessionId: await c.session() }),
+      expect: (o) => {
+        assert.equal(o.session.title, 'hello');
+        const u = new URL(o.link);
+        assert.equal(u.protocol, 'confidence:');
+        assert.equal(u.host, 'session');
+        assert.equal(u.searchParams.get('id'), o.session.id);
+        assert.ok(u.searchParams.get('server')?.startsWith('srv-'));
+      },
+    },
     { name: 'reports a missing session', input: () => ({ sessionId: 'nope' }), error: 'not_found' },
   ],
   'sessions.events': [
@@ -259,6 +294,16 @@ const contracts: Contracts = {
       expect: (o) => {
         assert.equal(o.session.forkedFrom?.method, 'native');
         assert.match(o.session.title, /\(fork\)$/);
+      },
+    },
+    {
+      name: 'sends a first message in the fork',
+      input: async (c) => {
+        const sessionId = await c.session('fork and send');
+        return { sessionId, atSequence: c.server.app.events.currentSequence(sessionId), newSessionId: newId('s-'), messageId: newId('c-'), text: 'in the fork' };
+      },
+      expect: async (o, c) => {
+        await waitForEvent(c.server.app, o.session.id, (b) => b.type === 'message' && b.text.includes('in the fork'));
       },
     },
     {

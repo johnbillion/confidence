@@ -54,6 +54,13 @@ export type Project = {
   lastUsedAt?: number;
   trashedAt?: number;
   purgeAt?: number;
+  icon?: ProjectIconInfo;
+};
+
+/** An icon found in the project folder (a favicon, app icon or logo). Fetch it with projects.icon; `hash` changes when the file does. */
+export type ProjectIconInfo = {
+  hash: string;
+  mimeType: string;
 };
 
 export type FsEntry = {
@@ -518,6 +525,17 @@ export type ProjectsListOutput = {
   projects: Project[];
 };
 
+export type ProjectsIconInput = {
+  projectId: string;
+};
+
+export type ProjectsIconOutput = {
+  hash: string;
+  mimeType: string;
+  /** The file's bytes */
+  data: string;
+};
+
 export type ProjectsCreateInput = {
   parentPath: string;
   name: string;
@@ -589,6 +607,8 @@ export type SessionsGetInput = {
 
 export type SessionsGetOutput = {
   session: Session;
+  /** A confidence://session link that opens this session in the app, for example confidence://session?server=srv-abc&id=s-1. */
+  link: string;
 };
 
 export type SessionsEventsInput = {
@@ -622,6 +642,8 @@ export type SessionsSendInput = {
   messageId: string;
   text: string;
   attachments?: AttachmentInput[];
+  /** Queue the message for after the running turn instead of steering it. Has no effect when no turn is running. */
+  queue?: boolean;
 };
 
 export type SessionsSendOutput = {
@@ -700,6 +722,9 @@ export type SessionsForkInput = {
   sessionId: string;
   atSequence: number;
   newSessionId: string;
+  messageId?: string;
+  text?: string;
+  attachments?: AttachmentInput[];
 };
 
 export type SessionsForkOutput = {
@@ -822,6 +847,7 @@ export interface OperationMap {
   "agents.list": { input: AgentsListInput; output: AgentsListOutput };
   "fs.list": { input: FsListInput; output: FsListOutput };
   "projects.list": { input: ProjectsListInput; output: ProjectsListOutput };
+  "projects.icon": { input: ProjectsIconInput; output: ProjectsIconOutput };
   "projects.create": { input: ProjectsCreateInput; output: ProjectsCreateOutput };
   "projects.clone": { input: ProjectsCloneInput; output: ProjectsCloneOutput };
   "projects.add": { input: ProjectsAddInput; output: ProjectsAddOutput };
@@ -876,6 +902,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "agents.list": {"name":"agents.list","kind":"read","agent":"allow","setting":false,"description":"Agents this server can run, with their models and effort levels.","inputType":"AgentsListInput","outputType":"AgentsListOutput"},
   "fs.list": {"name":"fs.list","kind":"read","agent":"allow","setting":false,"description":"List folders on the server, for the folder picker. Starts in the home folder.","inputType":"FsListInput","outputType":"FsListOutput"},
   "projects.list": {"name":"projects.list","kind":"read","agent":"allow","setting":false,"description":"List projects, including \"No project\". Trashed projects are listed only when asked.","inputType":"ProjectsListInput","outputType":"ProjectsListOutput"},
+  "projects.icon": {"name":"projects.icon","kind":"read","agent":"allow","setting":false,"description":"Get a project's icon, base64 encoded. Fails with not_found when the project has none.","inputType":"ProjectsIconInput","outputType":"ProjectsIconOutput"},
   "projects.create": {"name":"projects.create","kind":"create","agent":"allow","setting":false,"removedBy":"projects.remove","description":"Make a new empty folder inside parentPath and add it as a project, optionally running git init.","inputType":"ProjectsCreateInput","outputType":"ProjectsCreateOutput"},
   "projects.clone": {"name":"projects.clone","kind":"create","agent":"allow","setting":false,"removedBy":"projects.remove","description":"Clone a git repository into parentPath and add it as a project.","inputType":"ProjectsCloneInput","outputType":"ProjectsCloneOutput"},
   "projects.add": {"name":"projects.add","kind":"create","agent":"allow","setting":false,"removedBy":"projects.remove","description":"Add an existing folder as a project. A folder can only be added once.","inputType":"ProjectsAddInput","outputType":"ProjectsAddOutput"},
@@ -883,7 +910,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "projects.remove": {"name":"projects.remove","kind":"reversible","agent":"allow","setting":false,"undo":"projects.restore","description":"Move a project to the trash. Its folder is not touched. \"No project\" cannot be removed.","inputType":"ProjectsRemoveInput","outputType":"ProjectsRemoveOutput"},
   "projects.restore": {"name":"projects.restore","kind":"reversible","agent":"allow","setting":false,"undo":"projects.remove","description":"Bring a project back from the trash.","inputType":"ProjectsRestoreInput","outputType":"ProjectsRestoreOutput"},
   "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest activity first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
-  "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
+  "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session, with a link that opens it in the app.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
   "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
   "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
@@ -895,7 +922,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.delete": {"name":"sessions.delete","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.restore","description":"Move a session to the trash. The trash empties after 30 days.","inputType":"SessionsDeleteInput","outputType":"SessionsDeleteOutput"},
   "sessions.restore": {"name":"sessions.restore","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.delete","description":"Bring a session back from the trash.","inputType":"SessionsRestoreInput","outputType":"SessionsRestoreOutput"},
   "sessions.purge": {"name":"sessions.purge","kind":"permanent","agent":"ask","setting":false,"confirm":"Are you sure? This deletes the session and its history for good.","description":"Delete a trashed session for good.","inputType":"SessionsPurgeInput","outputType":"SessionsPurgeOutput"},
-  "sessions.fork": {"name":"sessions.fork","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.","inputType":"SessionsForkInput","outputType":"SessionsForkOutput"},
+  "sessions.fork": {"name":"sessions.fork","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history. With text or attachments, sends them as the fork's first message.","inputType":"SessionsForkInput","outputType":"SessionsForkOutput"},
   "approvals.answer": {"name":"approvals.answer","kind":"change","agent":"deny","setting":false,"description":"Answer an approval request or question.","inputType":"ApprovalsAnswerInput","outputType":"ApprovalsAnswerOutput"},
   "terminal.open": {"name":"terminal.open","kind":"change","agent":"deny","setting":false,"description":"Open the session's terminal, or return it if it is already running.","inputType":"TerminalOpenInput","outputType":"TerminalOpenOutput"},
   "terminal.close": {"name":"terminal.close","kind":"change","agent":"deny","setting":false,"description":"Close a terminal and end its shell.","inputType":"TerminalCloseInput","outputType":"TerminalCloseOutput"},
@@ -1066,6 +1093,9 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "purgeAt": {
         "type": "integer"
+      },
+      "icon": {
+        "$ref": "#/$defs/ProjectIconInfo"
       }
     },
     "required": [
@@ -1074,6 +1104,22 @@ export const schemaTypes: Record<string, unknown> = {
       "path",
       "kind",
       "createdAt"
+    ]
+  },
+  "ProjectIconInfo": {
+    "type": "object",
+    "description": "An icon found in the project folder (a favicon, app icon or logo). Fetch it with projects.icon; `hash` changes when the file does.",
+    "properties": {
+      "hash": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "hash",
+      "mimeType"
     ]
   },
   "FsEntry": {
@@ -2618,6 +2664,38 @@ export const schemaTypes: Record<string, unknown> = {
       "projects"
     ]
   },
+  "ProjectsIconInput": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "projectId"
+    ]
+  },
+  "ProjectsIconOutput": {
+    "type": "object",
+    "properties": {
+      "hash": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      },
+      "data": {
+        "type": "string",
+        "description": "The file's bytes",
+        "base64 encoded.": null
+      }
+    },
+    "required": [
+      "hash",
+      "mimeType",
+      "data"
+    ]
+  },
   "ProjectsCreateInput": {
     "type": "object",
     "properties": {
@@ -2819,10 +2897,15 @@ export const schemaTypes: Record<string, unknown> = {
     "properties": {
       "session": {
         "$ref": "#/$defs/Session"
+      },
+      "link": {
+        "type": "string",
+        "description": "A confidence://session link that opens this session in the app, for example confidence://session?server=srv-abc&id=s-1."
       }
     },
     "required": [
-      "session"
+      "session",
+      "link"
     ]
   },
   "SessionsEventsInput": {
@@ -2921,6 +3004,10 @@ export const schemaTypes: Record<string, unknown> = {
         "items": {
           "$ref": "#/$defs/AttachmentInput"
         }
+      },
+      "queue": {
+        "type": "boolean",
+        "description": "Queue the message for after the running turn instead of steering it. Has no effect when no turn is running."
       }
     },
     "required": [
@@ -3139,6 +3226,18 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "newSessionId": {
         "type": "string"
+      },
+      "messageId": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AttachmentInput"
+        }
       }
     },
     "required": [

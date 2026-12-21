@@ -19,8 +19,9 @@ Environment=CONFIDENCE_PORT=${port}
 Environment=PATH=${process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin'}
 Restart=on-failure
 RestartSec=2
-# Agent processes are children of the server; stop them with it.
-KillMode=control-group
+# Agents run in their own detached processes so sessions keep going through a restart. Stop only
+# the server; idle agents stop by themselves when no server comes back.
+KillMode=process
 
 [Install]
 WantedBy=default.target

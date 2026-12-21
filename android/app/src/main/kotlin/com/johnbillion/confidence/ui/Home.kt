@@ -1,5 +1,9 @@
 package com.johnbillion.confidence.ui
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +27,7 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -48,6 +52,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -105,7 +112,7 @@ fun sessionStatusIcon(s: Session, draft: Boolean, unsent: Boolean = false): Imag
     unsent -> Icons.Outlined.EditNote
     draft -> Icons.Outlined.CloudUpload
     else -> when (s.status) {
-        SessionStatus.Idle -> Icons.Outlined.PauseCircle
+        SessionStatus.Idle -> Icons.Outlined.CheckCircle
         SessionStatus.Running -> Icons.Filled.PlayCircle
         SessionStatus.Waiting -> Icons.Filled.NotificationsActive
         SessionStatus.Background -> Icons.Filled.HourglassTop
@@ -122,19 +129,53 @@ fun SessionStatusColumn(s: Session, draft: Boolean, unsent: Boolean) {
         s.status == SessionStatus.Running || s.status == SessionStatus.Background -> colors.primary
         s.status == SessionStatus.Waiting -> colors.tertiary
         s.status == SessionStatus.Error -> colors.error
+        s.status == SessionStatus.Idle -> Color(0xFF43A047)
         else -> colors.onSurfaceVariant
     }
     Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(sessionStatusIcon(s, draft, unsent), null, tint = tint)
+        val shake = if (!unsent && !draft && s.status == SessionStatus.Waiting) Modifier.shake() else Modifier
+        Icon(sessionStatusIcon(s, draft, unsent), null, shake, tint = tint)
         Text(sessionStatusLabel(s, draft, unsent), style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+    }
+}
+
+/** A short bell-style wobble every few seconds. */
+@Composable
+private fun Modifier.shake(): Modifier {
+    val angle by rememberInfiniteTransition(label = "shake").animateFloat(
+        initialValue = 0f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            keyframes {
+                durationMillis = 6000
+                0f at 0
+                -15f at 60
+                15f at 160
+                -12f at 260
+                10f at 360
+                -6f at 460
+                0f at 560
+            },
+        ),
+        label = "shake-angle",
+    )
+    return graphicsLayer {
+        rotationZ = angle
+        // Swing from the top, like a bell.
+        transformOrigin = TransformOrigin(0.5f, 0.1f)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackBar(title: String, nav: Nav, actions: @Composable () -> Unit = {}) {
+fun BackBar(title: String, nav: Nav, icon: (@Composable () -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     TopAppBar(
-        title = { Text(title, maxLines = 1) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                icon?.invoke()
+                Text(title, maxLines = 1)
+            }
+        },
         navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         actions = { actions() },
     )
@@ -205,6 +246,7 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
                 items(projects, key = { "p:" + it.id }) { p ->
                     val count = server.sessions.count { s -> s.trashedAt == null && (s.projectId == p.id || (p.kind == ProjectKind.Home && s.projectId == null)) }
                     ListItem(
+                        leadingContent = { ProjectIcon(p, 32.dp) },
                         supportingContent = { Text(if (p.kind == ProjectKind.Home) "Sessions without a project" else p.path) },
                         trailingContent = { Text("$count") },
                         modifier = Modifier.clickable { nav.go(Screen.Project(p.id)) },
@@ -240,12 +282,22 @@ fun SectionTitle(text: String) {
 
 @Composable
 fun SessionRow(s: Session, server: ServerState, nav: Nav, showProject: Boolean = true, trailing: @Composable (() -> Unit)? = null) {
-    val project = server.projects.firstOrNull { it.id == s.projectId }?.name ?: "No project"
+    val p = server.projects.firstOrNull { it.id == s.projectId }
+    val project = p?.name ?: "No project"
     val draft = s.id in server.draftIds
     val unsent = server.sessionDrafts[s.id]
     ListItem(
         leadingContent = { SessionStatusColumn(s, draft, unsent != null) },
-        supportingContent = { Text(if (showProject) "$project · ${ago(s.lastActivityAt)}" else ago(s.lastActivityAt)) },
+        supportingContent = {
+            if (showProject) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ProjectIcon(p, 14.dp, fallback = false)
+                    Text("$project · ${ago(s.lastActivityAt)}")
+                }
+            } else {
+                Text(ago(s.lastActivityAt))
+            }
+        },
         trailingContent = trailing,
         modifier = Modifier.clickable {
             nav.go(if (unsent != null) Screen.NewSession(unsent.projectId, unsent.id) else Screen.Session(s.id))

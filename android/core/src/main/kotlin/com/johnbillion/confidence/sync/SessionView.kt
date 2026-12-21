@@ -60,6 +60,7 @@ sealed interface ChatItem {
         val questions: List<Question>,
         val resolvedWith: String?,
         override val sequence: Long,
+        val answers: Map<String, String>? = null,
     ) : ChatItem
     data class Notice(override val key: String, val text: String, val level: NoticeLevel, override val sequence: Long) : ChatItem
 }
@@ -131,7 +132,7 @@ fun buildSessionView(events: List<StoredEvent>, outbox: List<OutboxItem>, sessio
             is ApprovalResolvedEvent -> {
                 pendingApprovals -= b.requestId
                 val prev = items.getOrNull(index["ap:${b.requestId}"] ?: -1) as? ChatItem.Approval
-                if (prev != null) upsert(prev.key, prev.copy(resolvedWith = b.optionId))
+                if (prev != null) upsert(prev.key, prev.copy(resolvedWith = b.optionId, answers = b.answers))
             }
             is TurnStartedEvent -> {
                 running = true

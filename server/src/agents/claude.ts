@@ -1,11 +1,15 @@
-import { query, forkSession, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionMode as ClaudeMode, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
+import { query, forkSession, getSessionInfo, createSdkMcpServer, tool, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionMode as ClaudeMode, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
+import { z } from 'zod';
 import type { AgentConfig, AgentInfo, PermissionMode, PlanEntry } from '../generated/protocol.ts';
 import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 
 const modes: Record<PermissionMode, ClaudeMode> = { ask: 'default', acceptEdits: 'acceptEdits', full: 'bypassPermissions' };
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/** In-process tools for the session itself, as opposed to the `confidence` server's operations. */
+export const SESSION_TOOLS = 'confidence_session';
 
 /** A push-driven async iterable of user messages for the SDK's streaming input. */
 class Inbox implements AsyncIterable<SDKUserMessage> {
@@ -46,11 +50,22 @@ export class ClaudeAgent implements AgentAdapter {
   private interrupted = false;
   private inTurn = false;
   private background = false;
+  /** Live non-ambient background tasks, id to description. */
+  private liveTasks = new Map<string, string>();
+  /** Tasks the agent said it is waiting on. Only these make the session `background`. */
+  private awaited = new Set<string>();
   // Streamed blocks are matched to finished blocks by their order within an API message.
   private streamCounters = new Map<string, number>();
   private finalCounters = new Map<string, number>();
   private streamIndex = new Map<number, string>();
   private currentMessageId = '';
+  private cwd = '';
+  private titled = false;
+  private titleChecks = 0;
+  /** How long to wait before each look for Claude's title after a turn; it is written in the background. */
+  titleWaits = [0, 3000, 10000];
+  /** Where the title comes from. Replaced in tests. */
+  sessionInfo = (id: string) => getSessionInfo(id, { dir: this.cwd });
 
   constructor(host: AgentHost) {
     this.host = host;
@@ -59,7 +74,10 @@ export class ClaudeAgent implements AgentAdapter {
   async start(o: AgentStartOptions): Promise<void> {
     this.config = o.config;
     this.sessionId = o.resume;
+    this.cwd = o.cwd;
     // The SDK sends the background task set only on change, never at process start.
+    this.liveTasks.clear();
+    this.awaited.clear();
     this.setBackground(false);
     this.inbox = new Inbox();
     const canUseTool: CanUseTool = (name, input, opts) => this.canUseTool(name, input, opts.suggestions);
@@ -76,13 +94,40 @@ export class ClaudeAgent implements AgentAdapter {
         resume: o.resume,
         canUseTool,
         settingSources: ['user', 'project', 'local'],
-        mcpServers: { confidence: { type: 'stdio', command: o.mcp.command, args: o.mcp.args, env: o.mcp.env } },
+        mcpServers: { confidence: { type: 'stdio', command: o.mcp.command, args: o.mcp.args, env: o.mcp.env }, [SESSION_TOOLS]: this.sessionTools() },
         env: { ...process.env, ...o.env } as Record<string, string>,
         ...(o.instructions ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const, append: o.instructions } } : {}),
       },
     });
     void this.pump(this.q);
     this.host.emit({ type: 'agentState', state: 'ready' });
+  }
+
+  private sessionTools() {
+    return createSdkMcpServer({
+      name: SESSION_TOOLS,
+      alwaysLoad: true,
+      tools: [
+        tool(
+          'wait_for_tasks',
+          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as waiting instead of idle. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Waiting ends by itself when a task finishes or is stopped.',
+          { taskIds: z.array(z.string()).min(1).describe('Ids of running background tasks, as given when each was started.') },
+          async ({ taskIds }) => this.waitFor(taskIds),
+        ),
+      ],
+    });
+  }
+
+  /** Exposed for tests; the agent reaches it through the `wait_for_tasks` tool. */
+  waitFor(taskIds: string[]) {
+    const unknown = taskIds.filter((id) => !this.liveTasks.has(id));
+    if (unknown.length) {
+      const live = [...this.liveTasks].map(([id, d]) => `${id} (${d})`).join(', ') || 'none';
+      return { isError: true, content: [{ type: 'text' as const, text: `Not running background tasks: ${unknown.join(', ')}. Running: ${live}.` }] };
+    }
+    for (const id of taskIds) this.awaited.add(id);
+    this.setBackground(true);
+    return { content: [{ type: 'text' as const, text: `Waiting on ${taskIds.join(', ')}.` }] };
   }
 
   private send(text: string) {
@@ -121,6 +166,8 @@ export class ClaudeAgent implements AgentAdapter {
     const { sessionId } = await forkSession(sourceId, { dir: o.cwd, ...(upTo ? { upToMessageId: upTo } : {}) });
     await this.start({ ...o, resume: sessionId });
     this.sessionId = sessionId;
+    // A fork's summary is its parent's title; the fork keeps its own "(fork)" title.
+    this.titled = true;
     return true;
   }
 
@@ -132,12 +179,12 @@ export class ClaudeAgent implements AgentAdapter {
 
   private async canUseTool(name: string, input: Record<string, unknown>, suggestions: unknown) {
     // Confidence's own tools are checked by the server's guard rails when they run.
-    if (name.startsWith('mcp__confidence__')) return { behavior: 'allow' as const, updatedInput: input };
+    if (name.startsWith('mcp__confidence__') || name.startsWith(`mcp__${SESSION_TOOLS}__`)) return { behavior: 'allow' as const, updatedInput: input };
     if (name === 'AskUserQuestion') {
       const qs = (input.questions as { question: string; options?: { label: string }[] }[] | undefined) ?? [];
       const answer = await this.host.requestApproval({
         kind: 'question',
-        title: qs[0]?.question ?? 'The agent has a question',
+        title: 'Claude has a question',
         options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
         questions: qs.map((q, i) => ({ id: String(i), prompt: q.question, ...(q.options?.length ? { choices: q.options.map((o) => o.label) } : {}) })),
       });
@@ -171,6 +218,28 @@ export class ClaudeAgent implements AgentAdapter {
         this.inTurn = false;
         this.host.exited((e as Error).message);
       }
+    }
+  }
+
+  /**
+   * Claude Code titles a session in the background after its first turn. The SDK has no event for
+   * it, so look at the session's summary a few times after each of the first turns.
+   */
+  private async lookForTitle() {
+    if (this.titled || this.titleChecks >= 3 || !this.cwd) return;
+    this.titleChecks++;
+    const id = this.sessionId;
+    if (!id) return;
+    for (const wait of this.titleWaits) {
+      if (wait) await new Promise((r) => setTimeout(r, wait).unref());
+      if (this.titled || this.sessionId !== id) return;
+      const info = await this.sessionInfo(id).catch(() => undefined);
+      const summary = info?.summary.trim();
+      // The summary falls back to the first prompt when there is no title yet.
+      if (!info || info.customTitle || !summary || summary === info.firstPrompt?.trim()) continue;
+      this.titled = true;
+      this.host.titled(summary);
+      return;
     }
   }
 
@@ -232,7 +301,11 @@ export class ClaudeAgent implements AgentAdapter {
         return;
       }
       case 'system': {
-        if (m.subtype === 'background_tasks_changed') this.setBackground(m.tasks.some((t) => !t.ambient));
+        if (m.subtype === 'background_tasks_changed') {
+          this.liveTasks = new Map(m.tasks.filter((t) => !t.ambient).map((t) => [t.task_id, t.description]));
+          for (const id of this.awaited) if (!this.liveTasks.has(id)) this.awaited.delete(id);
+          this.setBackground(this.awaited.size > 0);
+        }
         return;
       }
       case 'result': {
@@ -242,6 +315,7 @@ export class ClaudeAgent implements AgentAdapter {
         const outcome = this.interrupted ? 'interrupted' : m.subtype === 'success' ? 'completed' : 'failed';
         this.host.turnEnded(outcome, m.subtype === 'success' || this.interrupted ? undefined : m.subtype);
         this.interrupted = false;
+        void this.lookForTitle();
         return;
       }
     }

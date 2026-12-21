@@ -3,8 +3,14 @@ package com.johnbillion.confidence.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.contentReceiver
+import android.content.ClipData
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.layout.Arrangement
@@ -18,13 +24,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
@@ -40,6 +49,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +58,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,13 +69,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import com.johnbillion.confidence.DraftAttachment
 import com.johnbillion.confidence.Hub
 import com.johnbillion.confidence.ServerState
@@ -77,12 +93,14 @@ import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.PlanStatus
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
+import com.johnbillion.confidence.protocol.SessionLink
 import com.johnbillion.confidence.protocol.SettingsListOutput
 import com.johnbillion.confidence.sync.ChatItem
 import com.johnbillion.confidence.sync.OutboxStatus
 import com.johnbillion.confidence.sync.buildSessionView
 import com.johnbillion.confidence.sync.stringField
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -185,11 +203,16 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
             ConnectionBanner(server)
             Box(Modifier.padding(16.dp)) {
                 OutlinedButton(onClick = { projectMenu = true }, modifier = Modifier.testTag("project-picker")) {
-                    Text(projects.firstOrNull { it.id == picked }?.name ?: "No project")
+                    val p = projects.firstOrNull { it.id == picked }
+                    if (p?.icon != null) {
+                        ProjectIcon(p, 18.dp, fallback = false)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(p?.name ?: "No project")
                 }
                 DropdownMenu(projectMenu, { projectMenu = false }) {
                     projects.sortedWith(compareBy({ it.kind != ProjectKind.Home }, { it.name.lowercase() })).forEach { p ->
-                        DropdownMenuItem(text = { Text(p.name) }, onClick = { picked = p.id; projectMenu = false })
+                        DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { ProjectIcon(p, 20.dp) }, onClick = { picked = p.id; projectMenu = false })
                     }
                 }
             }
@@ -220,6 +243,7 @@ fun MessageBox(
     text: TextFieldState,
     files: MutableState<List<DraftAttachment>>,
     onSend: () -> Unit,
+    sendOptions: List<SendOption> = emptyList(),
     trailing: @Composable () -> Unit = {},
 ) {
     val picker = rememberAttachmentPicker(files)
@@ -233,11 +257,49 @@ fun MessageBox(
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
             )
             trailing()
-            IconButton(
-                onClick = onSend,
-                enabled = text.text.isNotBlank() || files.value.isNotEmpty(),
-                modifier = Modifier.testTag("send"),
-            ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+            SendButton(text.text.isNotBlank() || files.value.isNotEmpty(), onSend, sendOptions)
+        }
+    }
+}
+
+class SendOption(val label: String, val tag: String, val enabled: Boolean, val onClick: () -> Unit)
+
+/**
+ * Tap sends. A long press opens [options], and works with an empty message box too, so an option
+ * like Fork can run without a message.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SendButton(canSend: Boolean, onSend: () -> Unit, options: List<SendOption>) {
+    var menu by remember { mutableStateOf(false) }
+    val tint = LocalContentColor.current.let { if (canSend) it else it.copy(alpha = 0.38f) }
+    Box {
+        Box(
+            Modifier
+                .minimumInteractiveComponentSize()
+                .size(40.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    enabled = canSend || options.isNotEmpty(),
+                    role = Role.Button,
+                    onClickLabel = "Send",
+                    onLongClickLabel = if (options.isNotEmpty()) "More ways to send" else null,
+                    onLongClick = if (options.isNotEmpty()) ({ menu = true }) else null,
+                    onClick = { if (canSend) onSend() },
+                )
+                .testTag("send"),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = tint) }
+        // Not focusable, so the message box keeps focus and the keyboard stays up instead of the layout jumping.
+        DropdownMenu(menu, { menu = false }, properties = PopupProperties(focusable = false)) {
+            options.forEach { o ->
+                DropdownMenuItem(
+                    text = { Text(o.label) },
+                    enabled = o.enabled,
+                    modifier = Modifier.testTag(o.tag),
+                    onClick = { menu = false; o.onClick() },
+                )
+            }
         }
     }
 }
@@ -282,13 +344,14 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     }
     // The fork note and status note are list items, so they scroll with the chat instead of pushing it down.
     val rowCount = view.items.size + (if (forkNote != null) 1 else 0) + (if (statusNote != null) 1 else 0)
-    var scrolledOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(rowCount) {
-        if (rowCount == 0) return@LaunchedEffect
-        // Opening a session jumps to the end; only later additions animate.
-        if (scrolledOnce) listState.animateScrollToItem(rowCount - 1) else listState.scrollToItem(rowCount - 1)
-        scrolledOnce = true
-    }
+    // Following stops at the top of the latest agent message in this turn, so only a message taller
+    // than the screen pauses it, and the next message picks it up again.
+    val lastUser = view.items.indexOfLast { it is ChatItem.User }
+    val lastReply = view.items.indexOfLast { it is ChatItem.Assistant }.takeIf { it > lastUser }
+    val replyRow = lastReply?.plus(if (forkNote != null) 1 else 0)
+    val chatScroll = rememberChatScroll(listState, replyRow, lastReply?.let { view.items[it].key }, rowCount > 0)
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
     LaunchedEffect(view.turnRunning, stopAt) {
         forceStop = false
         if (view.turnRunning && stopAt != null) {
@@ -299,38 +362,83 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     }
 
     if (session == null) {
-        Scaffold(topBar = { BackBar("Session", nav) }) { p -> Text("This session is gone.", Modifier.padding(p).padding(16.dp)) }
+        // A fork opens before the server has made it; its session arrives with the command's result.
+        val forking = server.outbox.lastOrNull { it.op == "sessions.fork" && it.input.stringField("newSessionId") == sessionId }
+        Scaffold(topBar = { BackBar(if (forking != null) "Fork" else "Session", nav) }) { p ->
+            Column(Modifier.padding(p).fillMaxSize()) {
+                ConnectionBanner(server)
+                when {
+                    forking == null -> Text("This session is gone.", Modifier.padding(16.dp))
+                    forking.status == OutboxStatus.Failed -> Text(
+                        "Could not make the fork: ${forking.error?.message ?: "the server refused it"}",
+                        Modifier.padding(16.dp).testTag("fork-failed"),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    else -> Row(Modifier.padding(16.dp).testTag("forking"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("Making the fork…")
+                    }
+                }
+            }
+        }
         return
     }
 
-    fun send() {
-        if (text.isBlank() && files.value.isEmpty()) return
+    val hasMessage = text.isNotBlank() || files.value.isNotEmpty()
+    val attachmentInputs = files.value.takeIf { it.isNotEmpty() }?.let { f -> JsonArray(f.map { it.toInput() }) }
+
+    fun clearMessage() {
+        input.clearText()
+        files.value = emptyList()
+    }
+
+    // During a turn the server steers when the agent can; `queue` asks it to wait for the turn to end.
+    fun send(queue: Boolean = false) {
+        if (!hasMessage) return
         hub.perform(
             "sessions.send",
             json(
                 "sessionId" to sessionId,
                 "messageId" to UUID.randomUUID().toString(),
                 "text" to text.trim(),
-                "attachments" to files.value.takeIf { it.isNotEmpty() }?.let { f -> JsonArray(f.map { it.toInput() }) },
+                "attachments" to attachmentInputs,
+                "queue" to (if (queue) true else null),
             ),
             server.key,
         )
-        input.clearText()
-        files.value = emptyList()
+        clearMessage()
     }
 
-    fun fork(item: ChatItem) {
-        val seq = item.sequence
+    /** Forks from the end of the session, sending the message box's contents as the fork's first message. */
+    fun fork() {
+        val seq = server.events[sessionId]?.lastOrNull()?.sequence
         when {
             view.turnRunning -> actions.tell("Can't fork while the agent is working. Stop the turn or wait for it to finish.")
-            draft || seq == null -> actions.tell("Can't fork from a message the server hasn't received yet.")
+            draft || seq == null -> actions.tell("Can't fork until the server has this session.")
             else -> {
                 val newId = UUID.randomUUID().toString()
-                actions.run("sessions.fork", json("sessionId" to sessionId, "atSequence" to seq, "newSessionId" to newId))
+                actions.run(
+                    "sessions.fork",
+                    json(
+                        "sessionId" to sessionId,
+                        "atSequence" to seq,
+                        "newSessionId" to newId,
+                        "messageId" to (if (hasMessage) UUID.randomUUID().toString() else null),
+                        "text" to text.trim().ifEmpty { null },
+                        "attachments" to attachmentInputs,
+                    ),
+                )
+                clearMessage()
                 nav.replace(Screen.Session(newId))
             }
         }
     }
+
+    // Fork is never disabled, so it can say why it can't run.
+    val sendOptions = listOf(
+        SendOption("Queue after this turn", "send-queue", view.turnRunning && hasMessage) { send(queue = true) },
+        SendOption(if (hasMessage) "Send in a fork" else "Fork", "send-fork", true) { fork() },
+    )
 
     Scaffold(
         topBar = {
@@ -341,7 +449,15 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                 Box {
                     IconButton(onClick = { menu = true }, modifier = Modifier.testTag("session-menu")) { Icon(Icons.Default.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text("New session") }, modifier = Modifier.testTag("new-session-here"), onClick = {
+                            menu = false
+                            nav.go(Screen.NewSession(session.projectId ?: server.projects.firstOrNull { it.kind == ProjectKind.Home }?.id))
+                        })
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                        DropdownMenuItem(text = { Text("Copy link") }, modifier = Modifier.testTag("copy-link"), onClick = {
+                            menu = false
+                            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Session link", SessionLink(server.key, sessionId).toString()))) }
+                        })
                         DropdownMenuItem(text = { Text("Terminal") }, onClick = { menu = false; nav.go(Screen.Terminal(sessionId)) })
                         if (isSettled) {
                             DropdownMenuItem(text = { Text("Unsettle") }, modifier = Modifier.testTag("unsettle"), onClick = {
@@ -369,14 +485,27 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             ConnectionBanner(server)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
-                forkNote?.let { item(key = "note:fork") { Note(it) } }
-                items(view.items, key = { it.key }) { item -> ChatRow(item, sessionId, server, ::fork) }
-                statusNote?.let { (text, tag) ->
-                    item(key = "note:status") { Note(text, if (tag != null) Modifier.testTag(tag) else Modifier) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(Modifier.fillMaxSize().testTag("chat"), state = listState) {
+                    forkNote?.let { item(key = "note:fork") { Note(it) } }
+                    items(view.items, key = { it.key }) { item -> ChatRow(item, sessionId, server) }
+                    statusNote?.let { (text, tag) ->
+                        item(key = "note:status") { Note(text, if (tag != null) Modifier.testTag(tag) else Modifier) }
+                    }
+                }
+                if (listState.canScrollForward) {
+                    SmallFloatingActionButton(
+                        onClick = {
+                            scope.launch {
+                                listState.animateScrollToItem((rowCount - 1).coerceAtLeast(0))
+                                chatScroll.jumpedToBottom()
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).testTag("jump-to-bottom"),
+                    ) { Icon(Icons.Default.ArrowDownward, "Jump to bottom") }
                 }
             }
-            MessageBox(input, files, ::send) {
+            MessageBox(input, files, { send() }, sendOptions) {
                 if (view.turnRunning) {
                     // An icon, not a text button, so switching to it doesn't narrow the text field.
                     if (forceStop) {
@@ -423,16 +552,19 @@ fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Uni
 }
 
 @Composable
-private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFork: (ChatItem) -> Unit) {
+private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
     val hub = LocalHub.current
     val pad = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
     when (item) {
         is ChatItem.User -> Column(pad.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             if (item.text.isNotBlank()) {
-                Text(
-                    item.text,
-                    Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).testTag("user-message"),
-                )
+                SelectionContainer {
+                    Text(
+                        item.text,
+                        Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).testTag("user-message"),
+                    )
+                }
+                CopyButton(item.text)
             }
             item.attachments.forEach { f ->
                 Row(
@@ -467,13 +599,11 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFo
                     "steered" -> Text("Steered the running turn", style = MaterialTheme.typography.labelSmall)
                     "queued" -> Text("Queued for the next turn", style = MaterialTheme.typography.labelSmall)
                 }
-                ForkButton { onFork(item) }
             }
         }
         is ChatItem.Assistant -> Column(pad.fillMaxWidth()) {
-            Text(item.text, Modifier.testTag("assistant-message"))
-            // Shown while streaming too, so the message doesn't grow when it finishes. Forking then says why it can't.
-            ForkButton { onFork(item) }
+            SelectionContainer { Markdown(item.text, Modifier.testTag("assistant-message")) }
+            CopyButton(item.text)
         }
         is ChatItem.Reasoning -> {
             var open by remember { mutableStateOf(false) }
@@ -532,10 +662,15 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState, onFo
     }
 }
 
-/** Shown on every message. When forking can't run yet, tapping it says why instead of hiding it. */
 @Composable
-private fun ForkButton(onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.testTag("fork")) { Text("Fork", style = MaterialTheme.typography.labelSmall) }
+private fun CopyButton(text: String) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    // Android shows its own confirmation when something is copied.
+    IconButton(
+        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", text))) } },
+        modifier = Modifier.size(32.dp).testTag("copy-message"),
+    ) { Icon(Icons.Default.ContentCopy, "Copy", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 @Composable
@@ -545,6 +680,9 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
     // An answer still in the outbox counts as answered here, so it isn't sent twice.
     val sentAnswer = server.outbox.firstOrNull { it.op == "approvals.answer" && it.input.stringField("requestId") == item.requestId }
     val answered = item.resolvedWith ?: sentAnswer?.input?.stringField("optionId")
+    val given = item.answers
+        ?: ((sentAnswer?.input as? JsonObject)?.get("answers") as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }?.toMap()
+        ?: emptyMap()
     Card(modifier.fillMaxWidth().testTag("approval"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleSmall)
@@ -553,15 +691,17 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
                 Text(q.prompt, style = MaterialTheme.typography.bodyMedium)
                 val choices = q.choices
                 if (choices.isNullOrEmpty()) {
-                    OutlinedTextField(answers[q.id] ?: "", { answers[q.id] = it }, enabled = answered == null, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(answers[q.id] ?: given[q.id] ?: "", { answers[q.id] = it }, enabled = answered == null, modifier = Modifier.fillMaxWidth())
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        choices.forEach { c -> FilterChip(selected = answers[q.id] == c, onClick = { answers[q.id] = c }, label = { Text(c) }, enabled = answered == null) }
+                        choices.forEach { c -> FilterChip(selected = (answers[q.id] ?: given[q.id]) == c, onClick = { answers[q.id] = c }, label = { Text(c) }, enabled = answered == null) }
                     }
                 }
             }
             if (answered != null) {
-                val label = item.options.firstOrNull { it.id == answered }?.label ?: answered
+                // For questions, the option is always "Send", so show what was chosen.
+                val chosen = item.questions.mapNotNull { q -> given[q.id]?.takeIf { it.isNotBlank() } }
+                val label = chosen.joinToString(", ").ifEmpty { item.options.firstOrNull { it.id == answered }?.label ?: answered }
                 Text("Answered: $label" + if (item.resolvedWith == null) " (${statusLabel(sentAnswer!!.status).lowercase()})" else "", style = MaterialTheme.typography.labelLarge)
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -6,6 +6,8 @@ export interface ApprovalRequest {
   detail?: string;
   options: ApprovalOption[];
   questions?: Question[];
+  /** The request id to use. Set by agents running in their own process, which pick it themselves. */
+  id?: string;
 }
 
 export interface ApprovalAnswer {
@@ -23,6 +25,8 @@ export interface AgentHost {
   turnEnded(outcome: TurnOutcome, error?: string): void;
   /** Whether the agent has background work that may start a turn by itself. Send on every change. */
   backgroundWork(active: boolean): void;
+  /** The agent named the session. Replaces a title made from the prompt, never one the user set. */
+  titled(title: string): void;
   /** The agent process went away by itself. */
   exited(detail: string): void;
   log(message: string): void;

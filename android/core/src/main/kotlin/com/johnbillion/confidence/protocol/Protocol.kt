@@ -76,6 +76,14 @@ data class Project(
     val lastUsedAt: Long? = null,
     val trashedAt: Long? = null,
     val purgeAt: Long? = null,
+    val icon: ProjectIconInfo? = null,
+)
+
+/** An icon found in the project folder (a favicon, app icon or logo). Fetch it with projects.icon; `hash` changes when the file does. */
+@Serializable
+data class ProjectIconInfo(
+    val hash: String,
+    val mimeType: String,
 )
 
 @Serializable
@@ -691,6 +699,19 @@ data class ProjectsListOutput(
 )
 
 @Serializable
+data class ProjectsIconInput(
+    val projectId: String,
+)
+
+@Serializable
+data class ProjectsIconOutput(
+    val hash: String,
+    val mimeType: String,
+    /** The file's bytes */
+    val data: String,
+)
+
+@Serializable
 data class ProjectsCreateInput(
     val parentPath: String,
     val name: String,
@@ -777,6 +798,8 @@ data class SessionsGetInput(
 @Serializable
 data class SessionsGetOutput(
     val session: Session,
+    /** A confidence://session link that opens this session in the app, for example confidence://session?server=srv-abc&id=s-1. */
+    val link: String,
 )
 
 @Serializable
@@ -815,6 +838,8 @@ data class SessionsSendInput(
     val messageId: String,
     val text: String,
     val attachments: List<AttachmentInput>? = null,
+    /** Queue the message for after the running turn instead of steering it. Has no effect when no turn is running. */
+    val queue: Boolean? = null,
 )
 
 @Serializable
@@ -911,6 +936,9 @@ data class SessionsForkInput(
     val sessionId: String,
     val atSequence: Long,
     val newSessionId: String,
+    val messageId: String? = null,
+    val text: String? = null,
+    val attachments: List<AttachmentInput>? = null,
 )
 
 @Serializable
@@ -1072,6 +1100,7 @@ object Operations {
     const val AGENTS_LIST: String = "agents.list"
     const val FS_LIST: String = "fs.list"
     const val PROJECTS_LIST: String = "projects.list"
+    const val PROJECTS_ICON: String = "projects.icon"
     const val PROJECTS_CREATE: String = "projects.create"
     const val PROJECTS_CLONE: String = "projects.clone"
     const val PROJECTS_ADD: String = "projects.add"
@@ -1111,6 +1140,7 @@ object Operations {
         OperationSpec("agents.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Agents this server can run, with their models and effort levels.", AgentsListInput.serializer(), AgentsListOutput.serializer()),
         OperationSpec("fs.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List folders on the server, for the folder picker. Starts in the home folder.", FsListInput.serializer(), FsListOutput.serializer()),
         OperationSpec("projects.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List projects, including \"No project\". Trashed projects are listed only when asked.", ProjectsListInput.serializer(), ProjectsListOutput.serializer()),
+        OperationSpec("projects.icon", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get a project's icon, base64 encoded. Fails with not_found when the project has none.", ProjectsIconInput.serializer(), ProjectsIconOutput.serializer()),
         OperationSpec("projects.create", OperationKind.Create, AgentPolicy.Allow, false, null, "projects.remove", null, "Make a new empty folder inside parentPath and add it as a project, optionally running git init.", ProjectsCreateInput.serializer(), ProjectsCreateOutput.serializer()),
         OperationSpec("projects.clone", OperationKind.Create, AgentPolicy.Allow, false, null, "projects.remove", null, "Clone a git repository into parentPath and add it as a project.", ProjectsCloneInput.serializer(), ProjectsCloneOutput.serializer()),
         OperationSpec("projects.add", OperationKind.Create, AgentPolicy.Allow, false, null, "projects.remove", null, "Add an existing folder as a project. A folder can only be added once.", ProjectsAddInput.serializer(), ProjectsAddOutput.serializer()),
@@ -1118,7 +1148,7 @@ object Operations {
         OperationSpec("projects.remove", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.restore", null, null, "Move a project to the trash. Its folder is not touched. \"No project\" cannot be removed.", ProjectsRemoveInput.serializer(), ProjectsRemoveOutput.serializer()),
         OperationSpec("projects.restore", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.remove", null, null, "Bring a project back from the trash.", ProjectsRestoreInput.serializer(), ProjectsRestoreOutput.serializer()),
         OperationSpec("sessions.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.", SessionsListInput.serializer(), SessionsListOutput.serializer()),
-        OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get one session.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
+        OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get one session, with a link that opens it in the app.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
         OperationSpec("sessions.events", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", SessionsEventsInput.serializer(), SessionsEventsOutput.serializer()),
         OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
         OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),
@@ -1130,7 +1160,7 @@ object Operations {
         OperationSpec("sessions.delete", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.restore", null, null, "Move a session to the trash. The trash empties after 30 days.", SessionsDeleteInput.serializer(), SessionsDeleteOutput.serializer()),
         OperationSpec("sessions.restore", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.delete", null, null, "Bring a session back from the trash.", SessionsRestoreInput.serializer(), SessionsRestoreOutput.serializer()),
         OperationSpec("sessions.purge", OperationKind.Permanent, AgentPolicy.Ask, false, null, null, "Are you sure? This deletes the session and its history for good.", "Delete a trashed session for good.", SessionsPurgeInput.serializer(), SessionsPurgeOutput.serializer()),
-        OperationSpec("sessions.fork", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history.", SessionsForkInput.serializer(), SessionsForkOutput.serializer()),
+        OperationSpec("sessions.fork", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history. With text or attachments, sends them as the fork's first message.", SessionsForkInput.serializer(), SessionsForkOutput.serializer()),
         OperationSpec("approvals.answer", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Answer an approval request or question.", ApprovalsAnswerInput.serializer(), ApprovalsAnswerOutput.serializer()),
         OperationSpec("terminal.open", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Open the session's terminal, or return it if it is already running.", TerminalOpenInput.serializer(), TerminalOpenOutput.serializer()),
         OperationSpec("terminal.close", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Close a terminal and end its shell.", TerminalCloseInput.serializer(), TerminalCloseOutput.serializer()),
@@ -1156,6 +1186,7 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "AgentInfo" to AgentInfo.serializer(),
     "ProjectKind" to ProjectKind.serializer(),
     "Project" to Project.serializer(),
+    "ProjectIconInfo" to ProjectIconInfo.serializer(),
     "FsEntry" to FsEntry.serializer(),
     "SessionStatus" to SessionStatus.serializer(),
     "ForkMethod" to ForkMethod.serializer(),
@@ -1234,6 +1265,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "FsListOutput" to FsListOutput.serializer(),
     "ProjectsListInput" to ProjectsListInput.serializer(),
     "ProjectsListOutput" to ProjectsListOutput.serializer(),
+    "ProjectsIconInput" to ProjectsIconInput.serializer(),
+    "ProjectsIconOutput" to ProjectsIconOutput.serializer(),
     "ProjectsCreateInput" to ProjectsCreateInput.serializer(),
     "ProjectsCreateOutput" to ProjectsCreateOutput.serializer(),
     "ProjectsCloneInput" to ProjectsCloneInput.serializer(),

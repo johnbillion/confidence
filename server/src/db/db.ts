@@ -86,6 +86,7 @@ const migrations: string[] = [
     outcome TEXT NOT NULL
   );
   `,
+  `ALTER TABLE sessions ADD COLUMN title_source TEXT NOT NULL DEFAULT 'prompt';`,
 ];
 
 export type Db = DatabaseSync;

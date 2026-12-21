@@ -9,15 +9,17 @@ function fakeHost() {
   const events: EventBody[] = [];
   const ended: { outcome: TurnOutcome; error?: string }[] = [];
   const background: boolean[] = [];
+  const titles: string[] = [];
   const host: AgentHost = {
     emit: (body) => void events.push(body),
     requestApproval: () => Promise.reject(new Error('not used')),
     turnEnded: (outcome, error) => void ended.push({ outcome, ...(error ? { error } : {}) }),
     backgroundWork: (active) => void background.push(active),
+    titled: (title) => void titles.push(title),
     exited: () => {},
     log: () => {},
   };
-  return { host, events, ended, background };
+  return { host, events, ended, background, titles };
 }
 
 const feed = (agent: ClaudeAgent, m: unknown) => (agent as unknown as { handle(m: unknown): void }).handle(m);
@@ -64,12 +66,65 @@ const tasksChanged = (tasks: { task_id: string; ambient?: boolean }[]) => ({
   session_id: 'native-1',
 });
 
-test('background work is reported on change, and ambient tasks do not count', () => {
+// A live task alone is not waiting: the agent may have left an emulator or a dev server running.
+test('a running task does not count as background work until the agent waits on it', () => {
   const { host, background } = fakeHost();
   const agent = new ClaudeAgent(host);
-  feed(agent, tasksChanged([{ task_id: 'watch', ambient: true }]));
-  feed(agent, tasksChanged([{ task_id: 'watch', ambient: true }, { task_id: 'checks' }]));
-  feed(agent, tasksChanged([{ task_id: 'checks' }, { task_id: 'tests' }]));
+  feed(agent, tasksChanged([{ task_id: 'emulator' }, { task_id: 'checks' }]));
+  assert.deepEqual(background, []);
+  assert.equal(agent.waitFor(['checks']).isError, undefined);
+  assert.deepEqual(background, [true]);
+  feed(agent, tasksChanged([{ task_id: 'emulator' }]));
+  assert.deepEqual(background, [true, false]);
+});
+
+test('background work lasts until every awaited task ends', () => {
+  const { host, background } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'build' }, { task_id: 'tests' }]));
+  agent.waitFor(['build', 'tests']);
+  feed(agent, tasksChanged([{ task_id: 'tests' }]));
+  assert.deepEqual(background, [true]);
   feed(agent, tasksChanged([]));
   assert.deepEqual(background, [true, false]);
+});
+
+test('waiting on an ambient or unknown task is refused, listing the running ones', () => {
+  const { host, background } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'watch', ambient: true }, { task_id: 'checks' }]));
+  const r = agent.waitFor(['watch', 'nope']);
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /watch, nope.*checks/);
+  assert.deepEqual(background, []);
+});
+
+test("Claude's generated title is passed on once it appears, but not the first prompt it falls back to", async () => {
+  const { host, titles } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  Object.assign(agent, { cwd: '/code/x', titleWaits: [0, 1, 1] });
+  const infos = [
+    { sessionId: 'native-1', summary: 'fix the bug please', firstPrompt: 'fix the bug please', lastModified: 1 },
+    { sessionId: 'native-1', summary: 'Fix the login bug', firstPrompt: 'fix the bug please', lastModified: 2 },
+  ];
+  agent.sessionInfo = async () => infos.shift() ?? infos[0];
+  feed(agent, assistant('msg_1', 'Fixed.'));
+  feed(agent, result());
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(titles, ['Fix the login bug']);
+  // Once titled, later turns don't look again.
+  feed(agent, result());
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(titles, ['Fix the login bug']);
+});
+
+test('a title the user set in Claude Code is left alone', async () => {
+  const { host, titles } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  Object.assign(agent, { cwd: '/code/x', titleWaits: [0] });
+  agent.sessionInfo = async () => ({ sessionId: 'native-1', summary: 'My name', customTitle: 'My name', firstPrompt: 'hi', lastModified: 1 });
+  feed(agent, assistant('msg_1', 'Hi.'));
+  feed(agent, result());
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(titles, []);
 });

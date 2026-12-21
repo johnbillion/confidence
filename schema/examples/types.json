@@ -27,8 +27,9 @@
     }
   ],
   "ProjectKind": ["project", "home"],
+  "ProjectIconInfo": [{"hash": "3f2a9c01b7d4e865", "mimeType": "image/png"}],
   "Project": [
-    {"id": "p-1", "name": "confidence", "path": "/home/me/code/confidence", "kind": "project", "createdAt": 1766188800000, "lastUsedAt": 1766192400000},
+    {"id": "p-1", "name": "confidence", "path": "/home/me/code/confidence", "kind": "project", "createdAt": 1766188800000, "lastUsedAt": 1766192400000, "icon": {"hash": "3f2a9c01b7d4e865", "mimeType": "image/png"}},
     {"id": "home", "name": "No project", "path": "/home/me/.confidence/home", "kind": "home", "createdAt": 1766188800000},
     {"id": "p-2", "name": "old", "path": "/home/me/code/old", "kind": "project", "createdAt": 1766188800000, "trashedAt": 1766192400000, "purgeAt": 1768784400000}
   ],

@@ -3,6 +3,45 @@
 [docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
 commit: tick what is built, add new items, and note decisions next to the area they belong to.
 
+CI runs the server tests, the Android unit tests and shared scenarios, and the Android build. The
+Compose UI tests need an emulator, so they run locally only.
+
+## Repository layout
+
+- `server/`: Node and TypeScript server, CLI and MCP server.
+- `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
+  examples for every type. TypeScript and Kotlin types are generated from it.
+- `android/`: the Android app (Kotlin, Jetpack Compose).
+- `scenarios/`: client behaviour scenarios shared by the Android tests and future clients.
+
+## How it fits together
+
+```
+Android app ──HTTPS/WebSocket over Tailscale──▶ tailscale serve ──▶ 127.0.0.1:7420 Confidence server
+                                                                         │
+                         Claude (Agent SDK) ◀───────────────────────────┤
+                         Codex (codex app-server, JSON-RPC over stdio) ◀─┤
+                         ACP agents (JSON-RPC over stdio) ◀──────────────┘
+```
+
+- The server listens on localhost only. `tailscale serve` gives it an HTTPS address on the tailnet
+  and forwards to it.
+- Each connection is checked with Tailscale: the server reads the `Tailscale-User-Login` header
+  that `tailscale serve` adds, looks up the connecting address with the Tailscale LocalAPI
+  (`whois`), and accepts only devices owned by the same Tailscale user as the server.
+- Every feature is an operation in the registry in `schema/confidence.schema.yaml`, with a kind:
+  `read`, `change`, `create` (makes something new, has no undo, and names the operation that
+  deletes or archives what it made), `reversible` (names its undo operation) or `permanent`
+  (carries confirmation text). Creating a project or a session, or forking one, is a `create`: you
+  remove the result by deleting it, not with Undo. The WebSocket API, the `confidence` CLI and the
+  MCP server are generated from it.
+- Guard rails for agent-run operations follow the kind: `read` and `create` run freely,
+  `reversible` runs and shows Undo, `permanent` asks for confirmation. Settings marked
+  `changeableBy: user` are guard rails and agents can never change them.
+- Agent events are normalised into one event model (messages, reasoning, tool calls and results,
+  file changes, plans, approvals and questions, turn start and end) and kept in a SQLite event log
+  with per-session sequence numbers. Clients catch up from their last sequence number.
+
 ## Server
 
 Requirements: Node 24 and npm. The server runs TypeScript directly with Node's type stripping;
@@ -24,6 +63,8 @@ Run the server in the foreground with scripted fake agents and no real agent cos
 CONFIDENCE_TEST_MODE=1 CONFIDENCE_DATA_DIR=/tmp/confidence-dev node server/bin/confidence.js serve
 ```
 
+`CONFIDENCE_TEST_MODE=1` adds the scripted fake agents. It is off by default.
+
 The fake agent streams back what you send. A prompt that starts with `script:` followed by a JSON
 list of steps controls exactly what it does, for example
 `script:[{"text":"Hello","chunks":3},{"approval":"rm -rf build"},{"hang":true}]`. Steps are listed
@@ -38,9 +79,15 @@ in `server/src/agents/fake.ts`.
   must have at least one case; each runs over a real WebSocket and checks the output against the
   schema.
 - `test/runtime.test.ts`, `test/guardrails.test.ts`, `test/terminal.test.ts`: session behaviour
-  with the fake agent, guard rails for agent-run operations, terminals.
-- `test/claude.test.ts`: the Claude adapter's turn handling, fed SDK messages directly with no
-  Claude process.
+  with the fake agent, guard rails for agent-run operations, terminals. These run agents in the
+  test process.
+- `test/restart.test.ts`: agents in their own host processes (as the real server runs them), and
+  sessions that keep going through a server restart: a running turn, a pending approval, events
+  from while the server was down or stopping, and a host that died during the restart.
+- `test/claude.test.ts`: the Claude adapter's turn handling and session titles, fed SDK messages
+  directly with no Claude process.
+- `test/codex.test.ts`: the Codex adapter's thread titles, with a fake app-server.
+- `test/project-icon.test.ts`: finding a project's icon in its folder.
 - `test/cli.test.ts`: the CLI and MCP server against a test server, including large output
   written to a pipe.
 - `test/faults.test.ts`: integration tests through the fault-injection proxy
@@ -87,10 +134,12 @@ has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
-an approval, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, cancelling a permanent delete, and keeping unsent text as a draft
+an approval, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
 (a new session and a message in an existing one), keeping an attached file in a draft and sending
-it with the message, and the status column and project name in
-session lists. `PairingTest` covers the
+it with the message, the status column and project name in
+session lists, project icons, New session and Copy link in a session's menu, opening a
+`confidence://session` link, chat scrolling (following a long message only to its top, pausing on
+scroll up, jump to bottom), Markdown in replies, and copying a message. `PairingTest` covers the
 first-run pairing screen with a fake camera (scan, paste, the hidden address entry) and opening a
 `confidence://pair` link. They use an in-memory database and the fake server from `:core`, so no
 real server is needed.
@@ -124,6 +173,10 @@ adb shell am instrument -w -e class com.johnbillion.confidence.FlowsTest,com.joh
   com.johnbillion.confidence.test/androidx.test.runner.AndroidJUnitRunner
 adb emu kill
 ```
+
+Always stop the emulator when the tests finish (`adb -s emulator-5554 emu kill` if a phone is also
+connected). An emulator started from an agent session runs inside the Confidence service, and when
+the service stops, the emulator holds up the restart for up to 20 seconds while it shuts down.
 
 `Screenshots` is not a check. It saves screenshots of the main screens on the device. Run it with
 `-e class com.johnbillion.confidence.Screenshots`, then copy them off with

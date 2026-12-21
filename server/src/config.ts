@@ -26,6 +26,8 @@ export interface Config {
   testMode: boolean;
   acpAgents: AcpAgentConfig[];
   trashDays: number;
+  /** Run agents in their own detached processes so they outlive a server restart. */
+  agentHosts: boolean;
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -45,6 +47,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     testMode: env.CONFIDENCE_TEST_MODE === '1',
     acpAgents,
     trashDays: 30,
+    agentHosts: env.CONFIDENCE_AGENT_HOSTS !== '0',
     ...overrides,
   };
 }
@@ -55,4 +58,5 @@ export const paths = (config: Config) => ({
   homeProject: join(config.dataDir, 'home'),
   attachments: join(config.dataDir, 'attachments'),
   acpAgents: join(config.dataDir, 'acp-agents.json'),
+  agents: join(config.dataDir, 'agents'),
 });

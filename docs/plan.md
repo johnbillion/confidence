@@ -116,6 +116,7 @@ The client tells these apart and shows each plainly:
 - [x] A failed message stays where it was sent in the chat, with Retry and Discard; queued and sending ones stay at the end
 - [x] A failed message shows the server's error; receipts carry the error too, so it survives a lost result and reconnect
 - [x] A thread started offline is a local draft with its first message queued
+- [x] App: any other action the server refused (for example adding a folder that is already a project) shows on the home screen with Retry and Dismiss
 - [x] Every command carries a client-made id; receipts make a resent command run once (server)
 - [x] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
 - [x] Show no network
@@ -131,6 +132,7 @@ The client tells these apart and shows each plainly:
 - [x] Per-session cursor resume
 - [x] Clients catch up from `afterSequence`; snapshot when the gap is too big (server)
 - [x] Local cache readable offline
+- [x] App: settings and the server's agent list are cached on the device, so settings show and a session's agent options can be changed while offline
 - [x] WorkManager job with a network constraint flushes the outbox in the background
 
 ## Undo and confirmation
@@ -166,6 +168,9 @@ Every destructive action can be undone, and anything that destroys data for good
 - [x] App: undo history list
 - [x] App: the Undo toast lasts 4 s, with a ring around the Undo button that counts down (no numbers)
 - [x] App: the Undo ring fits inside the toast
+- [x] App: the Undo toast's countdown keeps running when you move to another screen, instead of starting again
+- [x] App: the Undo toast lasts 3 s instead of 4 s
+- [x] App: a new action dismisses any visible toast at once, instead of queueing its own toast behind it
 - [x] Undoing an action still in the outbox cancels it (reversible actions only; creates have no undo)
 - [x] Delete moves to trash (undo); trash empties after 30 days
 - [x] App shows days left in the trash
@@ -307,6 +312,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] Settings: typed, self-describing entries, scoped `server` or `device:<id>`, with type, allowed values, description, scope and who may change them
 - [x] Device settings store desired and actual values
 - [x] App reports actual OS state (notification permission, channel importance, battery optimisation)
+- [x] App: settings screen with this device's settings (wanted and actual values), the server's settings, a link to undo history, a "Waiting to send" list of the outbox with Retry, and the server list once there is more than one
 - [x] App offers to open the right system screen for what only the user can change
 
 ## Features
@@ -332,7 +338,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] No duplicate projects
 - [x] Server folder picker starting in the home folder (server side: `fs.list`)
 - [x] Folder picker in the Android app for new and cloned projects
-- [ ] Project icon: the server detects a favicon or app icon in the project folder and the apps show it next to the project name
+- [x] Project icon: the server detects a favicon or app icon in the project folder and the apps show it next to the project name. The server checks a fixed list of places (root `icon.png` and `logo.png`, `.github`, WordPress.org assets, `public/` and `static/` favicons and touch icons, Next.js `app/` icons, Flutter web, Android launcher icons, root favicons), bitmaps only and up to 512 KB. `Project.icon` holds its hash and type, and `projects.icon` returns the bytes. The app caches each icon by its hash and shows it in the project list, under session titles, on the project screen and in the new session project picker
 
 **Sessions and agents**
 
@@ -341,16 +347,23 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - Send a message; send during a turn (steer or queue); stop a turn; force stop.
 - Answer approvals and questions from any client.
 - Choose model, permission mode and working directory per session.
-- Background status: when a turn ends while the agent still has background work (a shell command or a watcher, for example one waiting on a pull request's checks), the session shows `background` instead of `idle`, and goes to `idle` when that work ends. Claude reports it through the SDK's `background_tasks_changed` message; tasks marked `ambient` don't count. Codex and ACP agents have no equivalent, so their sessions never show it. Decided against a `trashed` status: trash stays the separate `trashedAt` field.
+- Background status: when a turn ends while the agent is waiting on background work (a shell command or a watcher, for example one waiting on a pull request's checks), the session shows `background` instead of `idle`, and goes to `idle` when that work ends. A task the agent left running without waiting on it (an emulator, a dev server) doesn't count. Claude sessions get an in-process `wait_for_tasks` tool, and the agent calls it with the task ids it is waiting on. Those tasks count until they leave the SDK's `background_tasks_changed` set; tasks marked `ambient` can't be waited on. If the agent doesn't call the tool, the session shows `idle`. Codex and ACP agents have no equivalent, so their sessions never show it. Decided against a `trashed` status: trash stays the separate `trashedAt` field.
 
 **Status**
 
 - [x] Send during a turn: steer if supported, otherwise queue
-- [ ] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead
+- [x] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead (`sessions.send` takes `queue`)
 - [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
-- [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts
+- [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts and the agent did not survive it
+- [x] Sessions survive a server restart: a session that was running, waiting or in the background when the server stopped keeps going afterwards, instead of losing its Claude process and its turn and dropping to `idle`. Each agent adapter runs in its own detached host process (`server/src/agents/host-process.ts`, its own session via `setsid`), which the server talks to over a unix socket with JSON lines at `~/.confidence/agents/<hash of session id>.sock`. The host buffers what the agent reports until the server acknowledges it, and keeps unanswered approvals open. A normal stop detaches from the hosts and leaves each one the turn id, whether a turn is running and the queued messages; the next server reconnects to every live socket, restores that state and the pending approvals, and replays the buffered events into the log. If a host has gone, its open turn ends as `interrupted` with a notice and any open approval is resolved by the system. After a crash, the open turn is read from the event log instead. Settle, delete, force stop and agent switches still stop the host; a host with no server and nothing running stops by itself after 30 minutes. Per-session tokens are an HMAC of the local token and the session id, so they stay valid. The systemd unit uses `KillMode=process` so a restart stops only the server; re-run `confidence install` to pick it up. `CONFIDENCE_AGENT_HOSTS=0` runs agents in the server process as before; tests do that unless they ask for hosts.
+- [x] Sessions survive a restart: a stopping server ignores events a host sends after it detaches, instead of writing them to its closed database; the host resends them to the next server
+- [x] A session whose agent died in a server restart during its first turn continues with its history: the agent's own session id is saved as soon as the agent reports it, not only when a turn ends, and an agent started with no session to resume is given the history so far by replay, with a notice saying so
 - [x] App: label, icon and colour for the `background` status
 - [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
+- [x] App: the Unsettled status icon is a green check
+- [x] App: the Waiting status icon shakes every few seconds
+- [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
+- [x] CONTRIBUTING: stop the emulator after the UI tests, since one left running holds up a server restart
 - [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 - [x] Approvals and questions answered from the client (server side)
 - [x] App UI for approvals and questions
@@ -394,16 +407,18 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
 - [x] App: a settled session's menu has Unsettle (`sessions.reopen`) in place of Settle; in a session list, swipe a settled session left to right to unsettle it and right to left to delete it
 - [x] App: an unsent message in an existing session is saved and put back in the message box
+- [x] App: a new session's agent, model, effort and permissions start from the server's `defaults.*` settings (not yet the project's last choice, as Start above says)
 - [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
 - [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
 - [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
 - [x] App: the message box has no placeholder text
 - [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
-- [ ] App: a session's menu has New session, which opens the start screen with that session's project preselected
+- [x] App: a session's menu has New session, which opens the start screen with that session's project preselected
+- [x] Deep links to sessions: a `confidence://session?server=<server id>&id=<session id>` link opens a session in the app. `sessions.get` returns the link, so agents can hand it out, and a session's menu has Copy link. A link for a server the phone isn't paired with says so; with only one server paired, any link opens on it, since a server added by address may have a different key
 
 **Fork a session**
 
-Any message in a chat has “Fork from here”. It makes a new session with the history up to that message; the original is untouched. Fork is always available: when an agent can’t fork natively, the server falls back to replaying the history.
+A long press on the send button offers Fork. It makes a new session with the history so far, and sends whatever is in the message box as the fork's first message; the original is untouched. The server can fork from any earlier message, but the app no longer offers that. Fork is always available: when an agent can’t fork natively, the server falls back to replaying the history.
 
 - **Native fork first:** Claude and Codex can both fork from any earlier point. Claude: the Agent SDK’s `forkSession` with `upToMessageId`. Codex: app-server `thread/fork` with `lastTurnId`. ACP fork is still an unstable draft, so it is used only when an agent advertises it in `initialize`. Fork refuses while a turn is running; the button says why instead of disappearing.
 - **Replay fallback:** the server starts a fresh agent session and gives it the history up to the fork point as context. Slower and less exact (no prompt cache, tool details summarised), so the UI notes “forked by replay”.
@@ -419,7 +434,10 @@ Any message in a chat has “Fork from here”. It makes a new session with the 
 - [x] Fork stays in the same project and shares the working folder
 - [x] Fork during a running turn says why it cannot run
 - [x] App never hides the fork action and shows why when it cannot run
-- [ ] App: fork moves to the send button's long press menu (alongside queueing a message)
+- [x] App: fork moves to the send button's long press menu (alongside queueing a message), and messages no longer have their own Fork button
+- [x] `sessions.fork` takes an optional first message (text and attachments) for the new session
+- [x] App: opening the send button's long press menu keeps the keyboard up, so the layout doesn't jump
+- [x] App: a fork opens on "Making the fork…" until the server has made it, instead of "This session is gone"
 
 **Server**
 
@@ -443,11 +461,15 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 - [x] Plain terminal per session (PTY on the server)
 - [x] Shell keeps running across disconnects; scrollback replayed on reconnect
-- [x] Terminal screen in the app
-- [ ] Chat scrolling while a response streams: follow it only until the top of the latest response reaches the top of the screen, so a reply taller than the screen can be read from its start, instead of always scrolling to the bottom
-- [ ] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
-- [ ] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
-- [ ] Chat text can be selected, and messages have a copy button
+- [x] Terminal screen in the app, opened from the session menu: plain text with escape codes stripped (no terminal emulation), a fixed 80×40 size, a one-line command box, and Ctrl-C, Tab and ↑ buttons
+- [x] Chat scrolling while a response streams: follow it only until the top of the latest response reaches the top of the screen, so a reply taller than the screen can be read from its start, instead of always scrolling to the bottom. Opening a session still shows the end of a reply already under way, and once the user scrolls to the bottom or taps jump to bottom, the chat follows the bottom until the next message
+- [x] Chat scrolling: the stop is at the top of the latest agent message, not of everything since the user's message, so in a long turn with tool calls following only pauses while one message is taller than the screen, and the agent's next message picks it up again. A new agent message no longer overrides a pause from scrolling up
+- [x] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
+- [x] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
+- [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
+- [x] Question cards show the question text once, not as both the title and the prompt
+- [x] Answered question cards show the chosen answers, not "Send"
+- [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
 
 **Notifications**
 
@@ -484,9 +506,12 @@ To be added from the owner’s list.
 
 - [ ] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule
 - [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
-- [ ] Markdown rendering of chat messages
+- [x] Markdown rendering of chat messages
+- [x] Markdown: plain URLs (`https://…`, `http://…`, `www.…`) become links, leaving out trailing punctuation as GFM does
 - [ ] Suggested next prompt, offered in the composer after each turn. Claude: Agent SDK `promptSuggestions: true` sends a `prompt_suggestion` message after `result` (none on the first turn, in plan mode, or near the usage limit). ACP: unstable `clientCapabilities.session.promptSuggestions` with a `prompt_suggestions_update` notification. Codex: no native support yet (`thread/prediction/*` is declared but not implemented), so wait for it
-- [ ] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`
+- [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, skipping a summary that is only the first prompt or a title set in Claude Code. Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
+- [ ] Android: actions in the long press menu on the app icon (app shortcuts)
+- [ ] macOS: actions in the right click menu of the Dock icon
 
 ## Delivery
 
@@ -497,6 +522,7 @@ To be added from the owner’s list.
 - [x] Both PRs green, reviews answered, ready to merge (not merged)
 - [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
 - [x] README and CONTRIBUTING: build, run and test the Android app
+- [x] README holds end user information only; repository layout, architecture and test mode moved to CONTRIBUTING
 - [x] worker_done with what was built, test results, what was left out and why, and PR links
 
 ## Open questions

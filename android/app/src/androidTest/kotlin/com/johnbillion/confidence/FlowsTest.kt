@@ -1,21 +1,35 @@
 package com.johnbillion.confidence
 
+import android.content.ClipboardManager
+import android.content.Intent
 import android.net.Uri
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import com.johnbillion.confidence.protocol.EventBody
+import com.johnbillion.confidence.protocol.MessageEvent
+import com.johnbillion.confidence.protocol.Project
+import com.johnbillion.confidence.protocol.ProjectIconInfo
+import com.johnbillion.confidence.protocol.ProjectKind
+import com.johnbillion.confidence.protocol.ToolCallEvent
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
@@ -25,6 +39,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -168,6 +183,179 @@ class FlowsTest {
     }
 
     @Test
+    fun newSessionFromASessionsMenuKeepsItsProject() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("first one")
+            compose.waitUntilAtLeastOneExists(hasText("You said: first one"), 10_000)
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("new-session-here").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("project-picker"), 5_000)
+            compose.onNodeWithTag("project-picker").assertTextEquals("No project")
+            compose.onNodeWithTag("message-input").assertTextEquals("")
+        }
+    }
+
+    /** Sends [body] from the server and waits until the app has it and has settled. */
+    private fun agentSends(t: TestGraph, sessionId: String, body: EventBody) {
+        t.onServer { emit(sessionId, body) }
+        compose.waitUntil(10_000) { t.graph.hub.state.value.current!!.events[sessionId].orEmpty().any { it.body == body } }
+        compose.waitForIdle()
+    }
+
+    private fun longMessage(name: String) = MessageEvent(itemId = name, text = (1..80).joinToString("\n") { "$name line $it" })
+
+    private fun tool(title: String) = ToolCallEvent(itemId = title, name = "Bash", title = title)
+
+    /** Lazy rows off screen don't exist at all, so "not shown" covers both. */
+    private fun shown(text: String): Boolean =
+        compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() && runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess
+
+    @Test
+    fun aLongMessageIsFollowedOnlyUntilItsTopReachesTheTopOfTheScreen() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("tell me a lot")
+            compose.waitUntilAtLeastOneExists(hasText("You said: tell me a lot"), 10_000)
+            val id = t.graph.hub.state.value.current!!.sessions.single().id
+            agentSends(t, id, longMessage("reply"))
+            agentSends(t, id, tool("tool after the reply"))
+            val top = compose.onNodeWithText("reply line 1", substring = true).getBoundsInRoot().top
+            // The row's own padding sits above the text.
+            assertEquals(compose.onNodeWithTag("chat").getBoundsInRoot().top.value + 4f, top.value, 1f)
+            assertFalse(shown("tool after the reply"))
+            compose.onNodeWithTag("jump-to-bottom").assertIsDisplayed()
+
+            // The agent's next message picks following up again.
+            agentSends(t, id, MessageEvent(itemId = "next", text = "Next message"))
+            assertTrue(shown("Next message"))
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun scrollingUpPausesFollowingUntilBackAtTheBottom() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("first")
+            compose.waitUntilAtLeastOneExists(hasText("You said: first"), 10_000)
+            val id = t.graph.hub.state.value.current!!.sessions.single().id
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
+            agentSends(t, id, longMessage("one"))
+            compose.onNodeWithTag("jump-to-bottom").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
+
+            // At the bottom, new content is followed.
+            agentSends(t, id, tool("tool a"))
+            assertTrue(shown("tool a"))
+
+            // Scrolled up, it is not, even when the agent starts a new message.
+            compose.onNodeWithTag("chat").performTouchInput { swipeDown() }
+            compose.waitForIdle()
+            agentSends(t, id, MessageEvent(itemId = "b", text = "message b"))
+            agentSends(t, id, tool("tool c"))
+            assertFalse(shown("tool c"))
+            compose.onNodeWithTag("jump-to-bottom").assertIsDisplayed()
+
+            // Back at the bottom, it follows again.
+            compose.onNodeWithTag("chat").performTouchInput { repeat(8) { swipeUp() } }
+            compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
+            agentSends(t, id, tool("tool d"))
+            assertTrue(shown("tool d"))
+        }
+    }
+
+    @Test
+    fun repliesAreRenderedAsMarkdown() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("format it")
+            compose.waitUntilAtLeastOneExists(hasText("You said: format it"), 10_000)
+            val id = t.graph.hub.state.value.current!!.sessions.single().id
+            t.onServer { emit(id, MessageEvent(itemId = "md", text = "# Title\n\nSome **bold** and `code`.\n\n- first\n- second\n\n```\nval x = 1\n```")) }
+            compose.waitUntilAtLeastOneExists(hasText("Some bold and code."), 10_000)
+            compose.onNodeWithText("Title").assertExists()
+            compose.onNodeWithText("first").assertExists()
+            compose.onNodeWithText("val x = 1").assertExists()
+            compose.onNodeWithText("**", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aMessagesCopyButtonCopiesItsText() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use { scenario ->
+            startSession("copy me")
+            compose.waitUntilAtLeastOneExists(hasText("You said: copy me"), 10_000)
+            compose.onAllNodes(hasTestTag("copy-message"))[1].performClick()
+            var copied: String? = null
+            // The system's copy overlay takes focus, and an app without focus may not read the clipboard.
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.adoptShellPermissionIdentity("android.permission.READ_CLIPBOARD_IN_BACKGROUND")
+            try {
+                compose.waitUntil(5_000) {
+                    scenario.onActivity { a -> copied = a.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() }
+                    copied != null
+                }
+            } finally {
+                automation.dropShellPermissionIdentity()
+            }
+            assertEquals("You said: copy me", copied)
+        }
+    }
+
+    @Test
+    fun aSessionLinkOpensTheSession() {
+        val t = TestGraph(NetworkState.Online)
+        var link: String? = null
+        t.launch().use { scenario ->
+            startSession("link to me")
+            compose.waitUntilAtLeastOneExists(hasText("You said: link to me"), 10_000)
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("copy-link").performClick()
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.adoptShellPermissionIdentity("android.permission.READ_CLIPBOARD_IN_BACKGROUND")
+            try {
+                compose.waitUntil(5_000) {
+                    scenario.onActivity { a -> link = a.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() }
+                    link?.startsWith("confidence://session?") == true
+                }
+            } finally {
+                automation.dropShellPermissionIdentity()
+            }
+        }
+        val id = t.graph.hub.state.value.current!!.sessions.single().id
+        assertTrue(link!!.endsWith("&id=$id"))
+
+        t.launch(Intent(Intent.ACTION_VIEW, Uri.parse(link))).use {
+            compose.waitUntilAtLeastOneExists(hasText("You said: link to me"), 10_000)
+            compose.onNodeWithTag("message-input").assertExists()
+        }
+    }
+
+    @Test
+    fun aProjectsIconShowsNextToItsName() {
+        // Offline until the project is on the server, so the first project list has it.
+        val t = TestGraph(NetworkState.Offline)
+        File(t.app.filesDir, "project-icons").deleteRecursively()
+        // A 1×1 PNG.
+        val png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+        t.onServer {
+            projects["p-icon"] = Project(id = "p-icon", name = "Iconic", path = "/code/iconic", kind = ProjectKind.Project, createdAt = 1, icon = ProjectIconInfo(hash = "h1", mimeType = "image/png"))
+            iconData["p-icon"] = png
+        }
+        t.network.state.value = NetworkState.Online
+        t.launch().use {
+            compose.waitUntilAtLeastOneExists(hasText("Iconic"), 10_000)
+            compose.waitUntil(10_000) { t.onServer { ran.any { it.op == "projects.icon" } } }
+            assertEquals("h1", t.graph.hub.state.value.current!!.projects.first { it.id == "p-icon" }.icon?.hash)
+            // The row merges its children's semantics.
+            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("project-icon"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(1, t.onServer { ran.count { it.op == "projects.icon" } })
+        }
+    }
+
+    @Test
     fun swipeASessionToSettleIt() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {
@@ -225,6 +413,24 @@ class FlowsTest {
             compose.onNodeWithTag("session-swipe").performTouchInput { swipeLeft() }
             compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
             assertTrue(t.onServer { sessions.values.single().trashedAt != null })
+        }
+    }
+
+    @Test
+    fun longPressSendToSendTheMessageInAFork() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("before the fork")
+            compose.waitUntilAtLeastOneExists(hasText("You said: before the fork"), 10_000)
+            compose.onNodeWithTag("fork").assertDoesNotExist()
+            compose.onNodeWithTag("message-input").performTextInput("after the fork")
+            compose.onNodeWithTag("send").performTouchInput { longClick() }
+            compose.onNodeWithTag("send-queue").assertIsNotEnabled()
+            compose.onNodeWithTag("send-fork").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("You said: after the fork"), 10_000)
+            val fork = t.onServer { received.last { it.op == "sessions.fork" }.input.jsonObject }
+            assertEquals("after the fork", fork["text"]!!.jsonPrimitive.content)
+            assertEquals(2, t.onServer { sessions.size })
         }
     }
 

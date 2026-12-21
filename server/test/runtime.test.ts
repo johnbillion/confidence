@@ -93,6 +93,14 @@ test('a message sent during a turn steers when the agent can', async () => {
   assert.equal(types(id).filter((t) => t === 'turnStarted').length, 1);
 });
 
+test('a message sent during a turn with queue set is queued even when the agent can steer', async () => {
+  const id = await create(script([{ sleep: 150 }, { text: 'first done' }]), { agent: 'fake-steer' });
+  const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'after', queue: true });
+  assert.equal(r.delivery, 'queued');
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: after');
+  assert.equal(types(id).filter((t) => t === 'turnStarted').length, 2);
+});
+
 test('stop interrupts the turn', async () => {
   const id = await create(script([{ hang: true }]));
   await waitUntil(() => server.app.runtime.isTurnActive(id));
@@ -122,6 +130,7 @@ test('questions are answered from the client', async () => {
   assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'waiting');
   const body = req.body as Extract<EventBody, { type: 'approvalRequested' }>;
   assert.deepEqual(body.questions?.[0].choices, ['SQLite', 'Postgres']);
+  assert.notEqual(body.title, body.questions?.[0].prompt);
   await phone.run('approvals.answer', { sessionId: id, requestId: body.requestId, optionId: 'answer', answers: { q1: 'SQLite' } });
   await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'Answer: SQLite');
 });
@@ -258,4 +267,24 @@ test('push notifications go out when no device is connected', async () => {
   } finally {
     await s.close();
   }
+});
+
+test("the agent's title replaces the one made from the prompt", async () => {
+  const id = await create(script([{ text: 'Done' }, { title: '  Fix the   login bug ' }]));
+  await waitForEvent(server.app, id, turnEnded);
+  await waitForEvent(server.app, id, (b) => b.type === 'titleChanged');
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.title, 'Fix the login bug');
+  // A later title from the agent replaces its earlier one.
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: script([{ title: 'Fix login and signup' }]) });
+  await waitUntil(() => server.app.store.getSession(id)!.title === 'Fix login and signup');
+});
+
+test("the agent's title never replaces one the user set", async () => {
+  const id = await create('hello');
+  await waitForEvent(server.app, id, turnEnded);
+  await phone.run('sessions.rename', { sessionId: id, title: 'Mine' });
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: script([{ title: 'From the agent' }]) });
+  await waitUntil(() => bodies(id).filter((b) => b.type === 'turnEnded').length === 2);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.title, 'Mine');
+  assert.deepEqual(bodies(id).filter((b) => b.type === 'titleChanged').map((b) => (b as { title: string }).title), ['Mine']);
 });

@@ -206,6 +206,9 @@ export class AcpAgent implements AgentAdapter {
           this.host.emit({ type: 'toolResult', itemId: u.toolCallId, ...(text ? { output: text.slice(0, 20000) } : {}), ...(u.status === 'failed' ? { isError: true } : {}) });
         }
         return;
+      case 'session_info_update':
+        if (typeof u.title === 'string' && u.title.trim()) this.host.titled(u.title);
+        return;
       case 'plan': {
         this.endText();
         const entries: PlanEntry[] = (u.entries ?? []).map((e: any) => ({

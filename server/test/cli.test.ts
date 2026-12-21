@@ -101,4 +101,6 @@ test('the systemd unit runs the server', () => {
   const unit = unitFile('/usr/bin/node', '/opt/confidence/server/bin/confidence.js', 7420);
   assert.match(unit, /ExecStart=\/usr\/bin\/node \/opt\/confidence\/server\/bin\/confidence.js serve/);
   assert.match(unit, /WantedBy=default.target/);
+  // Agent hosts must outlive a restart of the server.
+  assert.match(unit, /KillMode=process/);
 });
