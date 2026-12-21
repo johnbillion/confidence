@@ -135,6 +135,22 @@ test('questions are answered from the client', async () => {
   await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'Answer: SQLite');
 });
 
+test('several questions, with one that takes more than one choice, are answered together', async () => {
+  const id = await create(script([{
+    questions: [
+      { id: 'db', header: 'Database', prompt: 'Which database?', choices: ['SQLite', 'Postgres'] },
+      { id: 'features', header: 'Features', prompt: 'Which features?', choices: ['Search', 'Export', 'Sync'], multiSelect: true },
+    ],
+  }]));
+  const req = await waitForEvent(server.app, id, (b) => b.type === 'approvalRequested');
+  const body = req.body as Extract<EventBody, { type: 'approvalRequested' }>;
+  assert.equal(body.questions?.length, 2);
+  assert.equal(body.questions?.[1].multiSelect, true);
+  assert.equal(body.questions?.[1].header, 'Features');
+  await phone.run('approvals.answer', { sessionId: id, requestId: body.requestId, optionId: 'answer', answers: { db: 'SQLite', features: 'Search, Sync' } });
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'Answer: SQLite\nAnswer: Search, Sync');
+});
+
 test('settle stops the agent, closes terminals, keeps history; a message reopens it', async () => {
   const id = await create('hi');
   await waitForEvent(server.app, id, turnEnded);

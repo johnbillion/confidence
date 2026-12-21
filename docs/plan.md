@@ -473,6 +473,8 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 - [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
 - [x] Question cards show the question text once, not as both the title and the prompt
 - [x] Answered question cards show the chosen answers, not "Send"
+- [x] Several questions in one request show one at a time as a carousel (swipe, tabs named by each question's `header`, Back and Next; picking a single choice moves on), instead of stacked
+- [x] Questions that take more than one choice (`multiSelect`, from Claude's AskUserQuestion). The answer is the picked choices joined with ", ", the format Claude expects. Codex has no multi-choice questions; its `header` is passed through
 - [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
 
 **Notifications**
