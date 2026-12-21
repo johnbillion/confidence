@@ -479,7 +479,7 @@ private extension View {
     }
 }
 
-/// The message box. ⌘↩ sends; the menu beside Send has Queue (⇧⌘↩) and Fork. Nothing about the agent's
+/// The message box. ↩ (or ⌘↩) sends and ⇧↩ adds a line; the menu beside Send has Queue (⇧⌘↩) and Fork. Nothing about the agent's
 /// configuration is in or attached to it.
 struct Composer<Trailing: View>: View {
     @Binding var text: String
@@ -489,14 +489,25 @@ struct Composer<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     @FocusState private var focused: Bool
+    @State private var selection: TextSelection?
 
     var body: some View {
         let hasMessage = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         HStack(alignment: .bottom, spacing: 8) {
             // A plain field has no focus ring of its own, so the border shows focus.
-            TextField("", text: $text, axis: .vertical)
+            TextField("", text: $text, selection: $selection, axis: .vertical)
                 .textFieldStyle(.plain)
                 .focused($focused)
+                // As in Slack: ↩ sends, ⇧↩ adds a line. Other modifiers fall through to the shortcuts.
+                .onKeyPress(.return, phases: .down) { press in
+                    if press.modifiers == .shift {
+                        insertNewline()
+                        return .handled
+                    }
+                    guard press.modifiers.isEmpty else { return .ignored }
+                    if hasMessage { send(false) }
+                    return .handled
+                }
                 .lineLimit(1...10)
                 .padding(8)
                 .background(.background, in: .rect(cornerRadius: 8))
@@ -508,7 +519,7 @@ struct Composer<Trailing: View>: View {
             Button { send(false) } label: { Image(systemName: "paperplane.fill") }
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!hasMessage)
-                .help("Send (⌘↩)")
+                .help("Send (↩)")
                 .hoverHighlight()
             if let fork {
                 Menu {
@@ -527,6 +538,18 @@ struct Composer<Trailing: View>: View {
             }
         }
         .padding(12)
+    }
+
+    /// Replaces the selection, or inserts at the cursor, and leaves the cursor after the new line.
+    private func insertNewline() {
+        guard case .selection(let range)? = selection?.indices,
+              range.lowerBound >= text.startIndex, range.upperBound <= text.endIndex else {
+            text.append("\n")
+            return
+        }
+        let offset = text.distance(from: text.startIndex, to: range.lowerBound)
+        text.replaceSubrange(range, with: "\n")
+        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: offset + 1))
     }
 }
 
