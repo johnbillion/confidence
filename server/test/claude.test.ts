@@ -99,13 +99,14 @@ test('waiting on an ambient or unknown task is refused, listing the running ones
   assert.deepEqual(background, []);
 });
 
-test("Claude's generated title is passed on once it appears, but not the first prompt it falls back to", async () => {
+test("Claude's generated title is passed on once it appears, but not the prompt the summary falls back to", async () => {
   const { host, titles } = fakeHost();
   const agent = new ClaudeAgent(host);
   Object.assign(agent, { cwd: '/code/x', titleWaits: [0, 1, 1] });
+  // The SDK reports Claude's ai-title as customTitle.
   const infos = [
-    { sessionId: 'native-1', summary: 'fix the bug please', firstPrompt: 'fix the bug please', lastModified: 1 },
-    { sessionId: 'native-1', summary: 'Fix the login bug', firstPrompt: 'fix the bug please', lastModified: 2 },
+    { sessionId: 'native-1', summary: 'and the logout one', firstPrompt: 'fix the bug please', lastModified: 1 },
+    { sessionId: 'native-1', summary: 'Fix the login bug', customTitle: 'Fix the login bug', firstPrompt: 'fix the bug please', lastModified: 2 },
   ];
   agent.sessionInfo = async () => infos.shift() ?? infos[0];
   feed(agent, assistant('msg_1', 'Fixed.'));
@@ -118,11 +119,11 @@ test("Claude's generated title is passed on once it appears, but not the first p
   assert.deepEqual(titles, ['Fix the login bug']);
 });
 
-test('a title the user set in Claude Code is left alone', async () => {
+test('no title is passed on while the session has none', async () => {
   const { host, titles } = fakeHost();
   const agent = new ClaudeAgent(host);
   Object.assign(agent, { cwd: '/code/x', titleWaits: [0] });
-  agent.sessionInfo = async () => ({ sessionId: 'native-1', summary: 'My name', customTitle: 'My name', firstPrompt: 'hi', lastModified: 1 });
+  agent.sessionInfo = async () => ({ sessionId: 'native-1', summary: 'hi', firstPrompt: 'hi', lastModified: 1 });
   feed(agent, assistant('msg_1', 'Hi.'));
   feed(agent, result());
   await new Promise((r) => setTimeout(r, 20));
