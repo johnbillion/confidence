@@ -345,7 +345,25 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     }
 
     if (session == null) {
-        Scaffold(topBar = { BackBar("Session", nav) }) { p -> Text("This session is gone.", Modifier.padding(p).padding(16.dp)) }
+        // A fork opens before the server has made it; its session arrives with the command's result.
+        val forking = server.outbox.lastOrNull { it.op == "sessions.fork" && it.input.stringField("newSessionId") == sessionId }
+        Scaffold(topBar = { BackBar(if (forking != null) "Fork" else "Session", nav) }) { p ->
+            Column(Modifier.padding(p).fillMaxSize()) {
+                ConnectionBanner(server)
+                when {
+                    forking == null -> Text("This session is gone.", Modifier.padding(16.dp))
+                    forking.status == OutboxStatus.Failed -> Text(
+                        "Could not make the fork: ${forking.error?.message ?: "the server refused it"}",
+                        Modifier.padding(16.dp).testTag("fork-failed"),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    else -> Row(Modifier.padding(16.dp).testTag("forking"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("Making the fork…")
+                    }
+                }
+            }
+        }
         return
     }
 
