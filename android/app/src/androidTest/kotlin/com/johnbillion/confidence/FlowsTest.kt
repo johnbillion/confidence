@@ -1,6 +1,8 @@
 package com.johnbillion.confidence
 
+import android.content.ClipboardManager
 import android.net.Uri
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -265,6 +267,29 @@ class FlowsTest {
             compose.onNodeWithText("first").assertExists()
             compose.onNodeWithText("val x = 1").assertExists()
             compose.onNodeWithText("**", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aMessagesCopyButtonCopiesItsText() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use { scenario ->
+            startSession("copy me")
+            compose.waitUntilAtLeastOneExists(hasText("You said: copy me"), 10_000)
+            compose.onAllNodes(hasTestTag("copy-message"))[1].performClick()
+            var copied: String? = null
+            // The system's copy overlay takes focus, and an app without focus may not read the clipboard.
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.adoptShellPermissionIdentity("android.permission.READ_CLIPBOARD_IN_BACKGROUND")
+            try {
+                compose.waitUntil(5_000) {
+                    scenario.onActivity { a -> copied = a.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() }
+                    copied != null
+                }
+            } finally {
+                automation.dropShellPermissionIdentity()
+            }
+            assertEquals("You said: copy me", copied)
         }
     }
 

@@ -5,7 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.contentReceiver
+import android.content.ClipData
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.layout.Arrangement
@@ -538,10 +543,13 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
     when (item) {
         is ChatItem.User -> Column(pad.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             if (item.text.isNotBlank()) {
-                Text(
-                    item.text,
-                    Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).testTag("user-message"),
-                )
+                SelectionContainer {
+                    Text(
+                        item.text,
+                        Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).testTag("user-message"),
+                    )
+                }
+                CopyButton(item.text)
             }
             item.attachments.forEach { f ->
                 Row(
@@ -579,7 +587,8 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
             }
         }
         is ChatItem.Assistant -> Column(pad.fillMaxWidth()) {
-            Markdown(item.text, Modifier.testTag("assistant-message"))
+            SelectionContainer { Markdown(item.text, Modifier.testTag("assistant-message")) }
+            CopyButton(item.text)
         }
         is ChatItem.Reasoning -> {
             var open by remember { mutableStateOf(false) }
@@ -636,6 +645,17 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
             color = if (item.level == NoticeLevel.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun CopyButton(text: String) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    // Android shows its own confirmation when something is copied.
+    IconButton(
+        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", text))) } },
+        modifier = Modifier.size(32.dp).testTag("copy-message"),
+    ) { Icon(Icons.Default.ContentCopy, "Copy", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 @Composable
