@@ -117,6 +117,10 @@ in `server/src/agents/fake.ts`.
   directly with no Claude process.
 - `test/codex.test.ts`: the Codex adapter's thread titles, with a fake app-server.
 - `test/project-icon.test.ts`: finding a project's icon in its folder.
+- `test/schedule.test.ts`: next-run times for repeats (daylight saving changes, short months,
+  chosen weekdays, missed runs), and the scheduler with a fake clock: a scheduled start, a new
+  session per run, a repeat in the same session, schedules in the trash, and runs missed while the
+  server was off.
 - `test/cli.test.ts`: the CLI and MCP server against a test server, including large output
   written to a pipe.
 - `test/faults.test.ts`: integration tests through the fault-injection proxy

@@ -321,6 +321,20 @@ class FlowsTest {
     }
 
     @Test
+    fun aShortMessageFollowedByManyToolCallsKeepsFollowing() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("do lots")
+            compose.waitUntilAtLeastOneExists(hasText("You said: do lots"), 10_000)
+            val id = t.graph.hub.state.value.current!!.sessions.single().id
+            agentSends(t, id, MessageEvent(itemId = "short", text = "On it"))
+            repeat(30) { agentSends(t, id, tool("tool $it")) }
+            assertTrue(shown("tool 29"))
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun scrollingUpPausesFollowingUntilBackAtTheBottom() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {

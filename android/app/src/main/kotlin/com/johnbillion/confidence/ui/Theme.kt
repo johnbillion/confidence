@@ -74,7 +74,7 @@ fun statusTone(s: Session, draft: Boolean, unsent: Boolean): StatusTone {
             SessionStatus.Waiting -> c.waiting
             SessionStatus.Error -> c.error
             SessionStatus.Idle -> c.unsettled
-            SessionStatus.Settled -> c.neutral
+            SessionStatus.Settled, SessionStatus.Scheduled -> c.neutral
         }
     }
 }
@@ -88,5 +88,6 @@ fun statusShape(s: Session, draft: Boolean, unsent: Boolean): Shape = when {
         SessionStatus.Idle -> RoundedCornerShape(16.dp)
         SessionStatus.Error -> RoundedCornerShape(8.dp)
         SessionStatus.Settled -> RoundedCornerShape(50)
+        SessionStatus.Scheduled -> RoundedCornerShape(12.dp)
     }
 }

@@ -1,6 +1,6 @@
 import type { Db } from './db.ts';
 import { findProjectIcon } from '../project-icon.ts';
-import type { AgentConfig, AuditEntry, ForkInfo, Project, Receipt, ResultMessage, Session, SessionStatus, UndoEntry, Actor } from '../generated/protocol.ts';
+import type { AgentConfig, AuditEntry, ForkInfo, Project, Receipt, ResultMessage, Schedule, Session, SessionStatus, UndoEntry, Actor } from '../generated/protocol.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -29,6 +29,7 @@ interface SessionRow {
   native: string | null;
   needs_replay: number;
   title_source: TitleSource;
+  schedule: string | null;
 }
 
 /** What an agent adapter needs to pick a session up again. */
@@ -40,10 +41,18 @@ export interface NativeState {
 /** Where a session's title came from. An agent's title replaces only one made from the prompt. */
 export type TitleSource = 'prompt' | 'agent' | 'user';
 
+export interface StoredSchedule extends Schedule {
+  /** The first run, which repeats are counted from. */
+  anchorAt: number;
+  /** The client's message id for the first run, when the session starts at once. */
+  messageId?: string;
+}
+
 export interface SessionRecord extends Session {
   native?: NativeState;
   titleSource: TitleSource;
   needsReplay: boolean;
+  schedule?: StoredSchedule;
 }
 
 export class Store {
@@ -124,7 +133,14 @@ export class Store {
       s.purgeAt = r.trashed_at + this.trashDays * DAY;
     }
     if (r.native) s.native = JSON.parse(r.native) as NativeState;
+    if (r.schedule) s.schedule = JSON.parse(r.schedule) as StoredSchedule;
     return s;
+  }
+
+  /** Sessions outside the trash with a schedule. */
+  scheduledSessions(): SessionRecord[] {
+    const rows = this.db.prepare('SELECT * FROM sessions WHERE schedule IS NOT NULL AND trashed_at IS NULL').all() as unknown as SessionRow[];
+    return rows.map((r) => this.session(r));
   }
 
   getSession(id: string): SessionRecord | undefined {
@@ -152,7 +168,7 @@ export class Store {
   insertSession(s: SessionRecord): void {
     this.db
       .prepare(
-        'INSERT INTO sessions (id, project_id, title, status, config, next_config, created_at, last_activity_at, last_sequence, forked_from, trashed_at, native, needs_replay, title_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO sessions (id, project_id, title, status, config, next_config, created_at, last_activity_at, last_sequence, forked_from, trashed_at, native, needs_replay, title_source, schedule) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         s.id,
@@ -169,6 +185,7 @@ export class Store {
         s.native ? JSON.stringify(s.native) : null,
         s.needsReplay ? 1 : 0,
         s.titleSource,
+        s.schedule ? JSON.stringify(s.schedule) : null,
       );
   }
 
@@ -185,6 +202,7 @@ export class Store {
       native?: NativeState | null;
       needsReplay?: boolean;
       forkedFrom?: ForkInfo;
+      schedule?: StoredSchedule | null;
     },
   ): void {
     const sets: string[] = [];
@@ -203,6 +221,7 @@ export class Store {
     if (f.native !== undefined) put('native', f.native ? JSON.stringify(f.native) : null);
     if (f.needsReplay !== undefined) put('needs_replay', f.needsReplay ? 1 : 0);
     if (f.forkedFrom !== undefined) put('forked_from', JSON.stringify(f.forkedFrom));
+    if (f.schedule !== undefined) put('schedule', f.schedule ? JSON.stringify(f.schedule) : null);
     if (sets.length === 0) return;
     args.push(id);
     this.db.prepare(`UPDATE sessions SET ${sets.join(', ')} WHERE id = ?`).run(...args);
@@ -336,6 +355,8 @@ export class Store {
 }
 
 export function publicSession(s: SessionRecord): Session {
-  const { native: _native, needsReplay: _needsReplay, titleSource: _titleSource, ...rest } = s;
-  return rest;
+  const { native: _native, needsReplay: _needsReplay, titleSource: _titleSource, schedule, ...rest } = s;
+  if (!schedule) return rest;
+  const { anchorAt: _anchorAt, messageId: _messageId, ...pub } = schedule;
+  return { ...rest, schedule: pub };
 }

@@ -261,6 +261,7 @@ class ScenarioTest(private val id: String, private val scenario: Map<String, Any
                         "status" -> assertEquals(where("session $sid status"), fv, s.status.wire)
                         "model" -> assertEquals(where("session $sid model"), fv, s.config.model)
                         "nextModel" -> assertEquals(where("session $sid nextModel"), fv, s.nextConfig?.model)
+                        "runAt" -> assertEquals(where("session $sid runAt"), (fv as Number?)?.toLong(), s.schedule?.runAt)
                         else -> error(where("unknown session field $f"))
                     }
                 }

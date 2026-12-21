@@ -227,7 +227,8 @@ public func buildChatState(events: [StoredEvent], outbox: [OutboxItem], sessionI
         let messageId: String?
         switch o.op {
         case Operations.sessionsSend: messageId = o.input["messageId"]?.stringValue
-        case Operations.sessionsCreate: messageId = o.input["messageId"]?.stringValue ?? o.commandId
+        // A scheduled start sends nothing yet.
+        case Operations.sessionsCreate where o.input["schedule"] == nil: messageId = o.input["messageId"]?.stringValue ?? o.commandId
         default: messageId = nil
         }
         guard let messageId, o.lane == sessionId, !seenMessages.contains(messageId),

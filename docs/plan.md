@@ -517,7 +517,12 @@ To be added from the owner’s list.
 
 **Status**
 
-- [ ] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule
+- [x] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule. Built: the server's own scheduler, not cron or systemd timers. A schedule is stored on its session (`schedule` column, migration 3) and one timer waits for the next run, capped at a minute so a suspended machine or clock change can't delay a run for long. `sessions.create` takes a `schedule` (the session is `scheduled` until it runs); `sessions.schedule` (reversible) sets, changes or clears one. Repeats (`every` N minutes, hours, days, weeks on chosen weekdays, or months) are counted from the first run in the client's time zone, so local times hold through daylight saving and a run on the 31st falls on the last day of shorter months. Each repeat picks a new session per run (the next run waits in a new `scheduled` session, with its own copy of attached files) or the same session (queued after a running turn). Runs missed while the server was off run once at start. Schedules of trashed sessions wait until the session is restored. Android: a "Start now" button and a "Schedule…" send option in New session, a schedule card in the session to edit, cancel or stop it, "Schedule…" in a started session's send menu, and a Scheduled status in lists
+- [ ] Scheduled sessions: Compose UI tests in `FlowsTest` (schedule a new session, edit and cancel it, stop a repeat)
+- [ ] Scheduled sessions: keep a picked schedule in a new session's draft
+- [x] Scheduled sessions: the web and macOS fake servers handle `sessions.schedule` and scheduled `sessions.create`, their scenario runners check `runAt`, and both show the `scheduled` status, so the shared scenarios pass on every client
+- [ ] Scheduled sessions: scheduling UI in the web app (schedule a new session, edit and cancel it, schedule a message, stop a repeat)
+- [ ] Scheduled sessions: scheduling UI in the macOS app
 - [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
 - [x] Markdown rendering of chat messages
 - [x] Markdown: plain URLs (`https://…`, `http://…`, `www.…`) become links, leaving out trailing punctuation as GFM does

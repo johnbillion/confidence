@@ -45,6 +45,8 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.MoreVert
@@ -106,7 +108,10 @@ import com.johnbillion.confidence.protocol.PlanStatus
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
 import com.johnbillion.confidence.protocol.Question
+import com.johnbillion.confidence.protocol.ScheduleInput
+import com.johnbillion.confidence.protocol.ScheduleRepeat
 import com.johnbillion.confidence.protocol.SessionLink
+import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.protocol.SettingsListOutput
 import com.johnbillion.confidence.sync.ChatItem
 import com.johnbillion.confidence.sync.OutboxStatus
@@ -165,6 +170,8 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
     val agentList = agents(server.key)
     val config = defaultConfig(server).apply(patch)
     var projectMenu by remember { mutableStateOf(false) }
+    var schedule by remember { mutableStateOf<ScheduleChoice?>(null) }
+    var scheduling by remember { mutableStateOf(false) }
 
     // Read through the state objects so the save on leaving sees the latest values.
     fun draft() = SessionDraft(sessionId, pickedState.value, input.text.toString(), patchState.value, System.currentTimeMillis(), files.value)
@@ -188,6 +195,7 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
                 "messageId" to UUID.randomUUID().toString(),
                 "config" to configJson.takeIf { it.isNotEmpty() },
                 "attachments" to files.value.takeIf { it.isNotEmpty() }?.let { f -> JsonArray(f.map { it.toInput() }) },
+                "schedule" to schedule?.let { ProtocolJson.encodeToJsonElement(ScheduleInput.serializer(), it.toInput()) },
             ),
         )
         input.clearText()
@@ -231,11 +239,22 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
                         }
                     }
                 }
+                Pill(onClick = { scheduling = true }, modifier = Modifier.testTag("schedule-picker")) {
+                    Icon(Icons.Default.Schedule, null, Modifier.size(18.dp))
+                    Text(schedule?.let { c -> c.recurrence()?.let { describeRecurrence(it) + " from " + describeTime(c.runAt) } ?: describeTime(c.runAt) } ?: "Start now")
+                }
+                if (schedule != null) {
+                    BarIconButton(Icons.Default.Close, "Start now instead", Modifier.testTag("schedule-clear")) { schedule = null }
+                }
                 AgentMenu(config, false, agentList) { patch = merge(patch, it) }
             }
             Spacer(Modifier.weight(1f))
-            MessageBox(input, files, ::send)
+            MessageBox(input, files, ::send, listOf(SendOption("Schedule…", "send-schedule", true) { scheduling = true }))
         }
+    }
+
+    if (scheduling) {
+        ScheduleDialog(schedule ?: ScheduleChoice.default(), allowNewSession = true, onDismiss = { scheduling = false }) { c, _ -> schedule = c }
     }
 }
 
@@ -471,10 +490,28 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
         }
     }
 
-    // Fork is never disabled, so it can say why it can't run.
+    val pending = session.status == SessionStatus.Scheduled
+    var scheduling by remember { mutableStateOf<ScheduleChoice?>(null) }
+    var schedulePrompt by remember { mutableStateOf<String?>(null) }
+    var editingSchedule by remember { mutableStateOf(false) }
+
+    fun schedule() {
+        when {
+            files.value.isNotEmpty() -> actions.tell("Files can only be scheduled when starting a new session.")
+            text.isBlank() -> actions.tell("Type the message to schedule first.")
+            else -> {
+                schedulePrompt = text.trim()
+                editingSchedule = false
+                scheduling =ScheduleChoice.default().copy(repeat = ScheduleRepeat.SameSession)
+            }
+        }
+    }
+
+    // Fork and Schedule are never disabled, so they can say why they can't run.
     val sendOptions = listOf(
         SendOption("Queue after this turn", "send-queue", view.turnRunning && hasMessage) { send(queue = true) },
         SendOption(if (hasMessage) "Send in a fork" else "Fork", "send-fork", true) { fork() },
+        SendOption("Schedule…", "send-schedule", true) { schedule() },
     )
 
     Scaffold(
@@ -499,7 +536,9 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Session link", SessionLink(server.key, sessionId).toString()))) }
                         })
                         DropdownMenuItem(text = { Text("Terminal") }, onClick = { menu = false; nav.go(Screen.Terminal(sessionId)) })
-                        if (isSettled) {
+                        if (pending) {
+                            // Nothing to settle before it starts.
+                        } else if (isSettled) {
                             DropdownMenuItem(text = { Text("Unsettle") }, modifier = Modifier.testTag("unsettle"), onClick = {
                                 menu = false
                                 actions.run("sessions.reopen", json("sessionId" to sessionId), "Unsettled")
@@ -559,7 +598,23 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                     ) { Icon(Icons.Default.ArrowDownward, "Jump to bottom") }
                 }
             }
-            MessageBox(input, files, { send() }, sendOptions) {
+            session.schedule?.let { s ->
+                ScheduleCard(
+                    s,
+                    started = !pending,
+                    onEdit = { schedulePrompt = s.prompt; editingSchedule = true; scheduling = ScheduleChoice.from(s) },
+                    onStop = {
+                        if (pending) {
+                            actions.run("sessions.delete", json("sessionId" to sessionId), "Cancelled")
+                            nav.back()
+                        } else {
+                            actions.run("sessions.schedule", json("sessionId" to sessionId), "Schedule stopped")
+                        }
+                    },
+                )
+            }
+            // A session that hasn't started takes no messages; its schedule card says what it will send.
+            if (!pending) MessageBox(input, files, { send() }, sendOptions) {
                 if (view.turnRunning) {
                     // An icon, not a text button, so switching to it doesn't narrow the text field.
                     if (forceStop) {
@@ -580,6 +635,22 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     if (renaming) {
         RenameDialog(session.title, { renaming = false }) { t ->
             actions.run("sessions.rename", json("sessionId" to sessionId, "title" to t), "Renamed")
+        }
+    }
+
+    scheduling?.let { initial ->
+        val editing = editingSchedule
+        ScheduleDialog(initial, allowNewSession = pending, onDismiss = { scheduling = null }, prompt = schedulePrompt) { c, prompt ->
+            actions.run(
+                "sessions.schedule",
+                json(
+                    "sessionId" to sessionId,
+                    "schedule" to ProtocolJson.encodeToJsonElement(ScheduleInput.serializer(), c.toInput()),
+                    "prompt" to prompt,
+                ),
+                if (editing) "Schedule changed" else "Scheduled",
+            )
+            if (!editing) clearMessage()
         }
     }
 }

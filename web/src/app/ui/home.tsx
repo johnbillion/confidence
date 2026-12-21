@@ -18,13 +18,13 @@ export const settledSessions = (server: ServerState) =>
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
   if (unsent) return 'Draft';
   if (draft) return 'Not sent';
-  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background', settled: 'Settled', error: 'Error' }[s.status];
+  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
 }
 
 function statusIcon(s: Session, draft: boolean, unsent: boolean): IconName {
   if (unsent) return 'editNote';
   if (draft) return 'cloudUpload';
-  return ({ idle: 'checkCircleOutline', running: 'playCircle', waiting: 'bell', background: 'hourglass', settled: 'checkCircle', error: 'error' } as const)[s.status];
+  return ({ idle: 'checkCircleOutline', running: 'playCircle', waiting: 'bell', background: 'hourglass', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
 }
 
 export function SessionStatusColumn({ s, draft, unsent }: { s: Session; draft: boolean; unsent: boolean }) {

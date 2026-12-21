@@ -3,9 +3,10 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { Actor, AgentConfig, AgentConfigPatch, OperationMap, OperationName, Project } from '../generated/protocol.ts';
+import type { Actor, AgentConfig, AgentConfigPatch, Attachment, OperationMap, OperationName, Project, ScheduleInput, ScheduleRepeat } from '../generated/protocol.ts';
 import type { Caller } from '../auth/tailscale.ts';
-import { publicSession, type SessionRecord } from '../db/store.ts';
+import { publicSession, type SessionRecord, type StoredSchedule } from '../db/store.ts';
+import { checkRecurrence } from '../recurrence.ts';
 import { compactEvents } from '../protocol/compact.ts';
 import { invalid, newId, notFound, OpError, titleFromPrompt } from '../util.ts';
 import { decodeAttachments, saveAttachments, sessionAttachmentsDir } from '../attachments.ts';
@@ -89,6 +90,26 @@ function mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
 }
 
 const asPatch = (c: AgentConfig): AgentConfigPatch => ({ agent: c.agent, model: c.model ?? '', effort: c.effort ?? '', permissions: c.permissions });
+
+const NOT_STARTED = "This session hasn't started yet. Change its schedule to start it now, or delete it to cancel it.";
+
+function buildSchedule(app: App, input: ScheduleInput, repeat: ScheduleRepeat, prompt: string, attachments: Attachment[], lastRunAt?: number): StoredSchedule {
+  if (input.runAt !== undefined && !Number.isSafeInteger(input.runAt)) throw invalid('Give the run time in milliseconds');
+  if (input.recurrence) checkRecurrence(input.recurrence);
+  // A time just past still counts from itself, so a repeat keeps the time of day that was picked.
+  const runAt = input.runAt ?? app.clock.now();
+  return {
+    runAt,
+    anchorAt: runAt,
+    prompt,
+    repeat,
+    ...(attachments.length ? { attachments } : {}),
+    ...(input.recurrence ? { recurrence: input.recurrence } : {}),
+    ...(lastRunAt !== undefined ? { lastRunAt } : {}),
+  };
+}
+
+const scheduleInput = (s: StoredSchedule): ScheduleInput => ({ runAt: s.runAt, repeat: s.repeat, ...(s.recurrence ? { recurrence: s.recurrence } : {}) });
 
 export const handlers: Handlers = {
   'server.info': ({}, { app }) => ({
@@ -200,7 +221,7 @@ export const handlers: Handlers = {
     return { output: { events: limit && !r.snapshot ? r.events.slice(0, limit) : r.events, snapshot: r.snapshot } };
   },
 
-  'sessions.create': async ({ sessionId, projectId, prompt, messageId, config, attachments }, { app, commandId }) => {
+  'sessions.create': async ({ sessionId, projectId, prompt, messageId, config, attachments, schedule }, { app, commandId }) => {
     if (app.store.getSession(sessionId)) throw new OpError('duplicate', `Session ${sessionId} already exists`);
     const files = decodeAttachments(attachments);
     if (!prompt.trim() && !files.length) throw invalid('Type a message to start');
@@ -209,30 +230,34 @@ export const handlers: Handlers = {
     if (project.trashedAt) throw invalid(`Project "${project.name}" is in the trash`);
     const effective = mergeConfig(app.defaultConfig(config?.agent), config ?? {});
     await app.requireAgent(effective.agent);
+    // Checked before anything is saved.
+    const timing = schedule ? buildSchedule(app, schedule, schedule.repeat ?? 'newSession', prompt, []) : undefined;
     const now = app.clock.now();
+    const saved = saveAttachments(app.attachmentsPath, sessionId, files);
     const record: SessionRecord = {
       id: sessionId,
       ...(project.kind === 'project' ? { projectId: project.id } : {}),
       title: titleFromPrompt(prompt.trim() ? prompt : files.map((f) => f.input.name).join(', ')),
       titleSource: 'prompt',
-      status: 'idle',
+      status: timing ? 'scheduled' : 'idle',
       config: effective,
       createdAt: now,
       lastActivityAt: now,
       lastSequence: 0,
       needsReplay: false,
+      ...(timing ? { schedule: { ...timing, ...(saved.length ? { attachments: saved } : {}), messageId: messageId ?? commandId } } : {}),
     };
     app.store.insertSession(record);
     app.store.updateProject(project.id, { lastUsedAt: now });
     app.changed('sessions', sessionId);
     app.changed('projects', project.id);
-    const saved = saveAttachments(app.attachmentsPath, sessionId, files);
-    await app.runtime.send(sessionId, prompt, messageId ?? commandId, saved);
+    if (!timing) await app.runtime.send(sessionId, prompt, messageId ?? commandId, saved);
+    else if (timing.runAt <= now) await app.scheduler.runNow(sessionId);
     return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
 
   'sessions.send': async ({ sessionId, messageId, text, attachments, queue }, { app }) => {
-    requireSession(app, sessionId);
+    if (requireSession(app, sessionId).status === 'scheduled') throw invalid(NOT_STARTED);
     const files = decodeAttachments(attachments);
     if (!text.trim() && !files.length) throw invalid('The message is empty');
     const saved = saveAttachments(app.attachmentsPath, sessionId, files);
@@ -261,8 +286,29 @@ export const handlers: Handlers = {
     return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: { sessionId, title: s.title }, description: `Renamed "${s.title}" to "${t}"` } };
   },
 
+  'sessions.schedule': ({ sessionId, schedule, prompt }, { app }) => {
+    const s = requireSession(app, sessionId);
+    const pending = s.status === 'scheduled';
+    const before = s.schedule;
+    if (!schedule) {
+      if (pending) throw invalid("This session hasn't started yet, so it needs a schedule. Delete it to cancel it.");
+      app.store.updateSession(sessionId, { schedule: null });
+    } else {
+      const repeat = schedule.repeat ?? before?.repeat ?? (pending ? 'newSession' : 'sameSession');
+      if (repeat === 'newSession' && schedule.recurrence && !pending) throw invalid('Only a session that has not started yet can start a new session for each run. Repeat in this session instead.');
+      const text = prompt ?? before?.prompt;
+      if (text === undefined || (!text.trim() && !before?.attachments?.length)) throw invalid('Type a message to schedule');
+      app.store.updateSession(sessionId, { schedule: buildSchedule(app, schedule, repeat, text, before?.attachments ?? [], before?.lastRunAt) });
+    }
+    app.changed('sessions', sessionId);
+    const undoInput = before ? { sessionId, schedule: scheduleInput(before), prompt: before.prompt } : { sessionId };
+    const description = !schedule ? `Stopped the schedule of "${s.title}"` : before ? `Changed the schedule of "${s.title}"` : `Scheduled a message in "${s.title}"`;
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: undoInput, description } };
+  },
+
   'sessions.settle': async ({ sessionId }, { app }) => {
     const s = requireSession(app, sessionId);
+    if (s.status === 'scheduled') throw invalid(NOT_STARTED);
     await app.runtime.settle(sessionId);
     const output = { session: app.sessionView(requireSession(app, sessionId)) };
     // Undoing a settle of an already settled session would wrongly reopen it.
@@ -282,7 +328,8 @@ export const handlers: Handlers = {
   'sessions.delete': async ({ sessionId }, { app }) => {
     const s = requireSession(app, sessionId);
     if (!s.trashedAt) {
-      await app.runtime.settle(sessionId);
+      // A session that hasn't started stays scheduled, so restoring it brings its schedule back.
+      if (s.status !== 'scheduled') await app.runtime.settle(sessionId);
       app.store.updateSession(sessionId, { trashedAt: app.clock.now() });
       app.changed('sessions', sessionId);
     }

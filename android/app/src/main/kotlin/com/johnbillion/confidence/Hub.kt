@@ -17,6 +17,9 @@ import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
 import com.johnbillion.confidence.protocol.ErrorInfo
 import com.johnbillion.confidence.protocol.ResultMessage
+import com.johnbillion.confidence.protocol.Schedule
+import com.johnbillion.confidence.protocol.ScheduleInput
+import com.johnbillion.confidence.protocol.ScheduleRepeat
 import com.johnbillion.confidence.protocol.ServerMessage
 import com.johnbillion.confidence.protocol.Session
 import com.johnbillion.confidence.protocol.SessionStatus
@@ -295,11 +298,13 @@ class Hub(
     private fun draftSession(item: OutboxItem): Session? {
         val id = item.input.stringField("sessionId") ?: return null
         val prompt = item.input.stringField("prompt") ?: ""
+        val scheduled = (item.input as? JsonObject)?.get("schedule")?.let { runCatching { ProtocolJson.decodeFromJsonElement(ScheduleInput.serializer(), it) }.getOrNull() }
         return Session(
             id = id,
             projectId = item.input.stringField("projectId"),
             title = sessionTitle(prompt, attachmentInputs(item.input).mapNotNull { it.stringField("name") }),
-            status = SessionStatus.Idle,
+            status = if (scheduled != null) SessionStatus.Scheduled else SessionStatus.Idle,
+            schedule = scheduled?.let { Schedule(runAt = it.runAt ?: item.createdAt, prompt = prompt, recurrence = it.recurrence, repeat = it.repeat ?: ScheduleRepeat.NewSession) },
             config = AgentConfig(agent = "", permissions = PermissionMode.Ask),
             createdAt = item.createdAt,
             lastActivityAt = item.createdAt,

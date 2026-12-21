@@ -325,6 +325,7 @@ export function opLabel(op: string): string {
     'sessions.send': 'Sending',
     'sessions.configure': 'Changing agent settings',
     'sessions.rename': 'Renaming',
+    'sessions.schedule': 'Changing the schedule',
     'sessions.settle': 'Settling',
     'sessions.reopen': 'Reopening',
     'sessions.delete': 'Deleting',

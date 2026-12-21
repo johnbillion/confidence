@@ -269,7 +269,7 @@ public struct FsEntry: Codable, Hashable, Sendable {
     }
 }
 
-/// `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself.
+/// `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`.
 public enum SessionStatus: String, Codable, Hashable, Sendable, CaseIterable {
     case idle = "idle"
     case running = "running"
@@ -277,6 +277,124 @@ public enum SessionStatus: String, Codable, Hashable, Sendable, CaseIterable {
     case background = "background"
     case settled = "settled"
     case error = "error"
+    case scheduled = "scheduled"
+}
+
+public enum RecurrenceUnit: String, Codable, Hashable, Sendable, CaseIterable {
+    case minute = "minute"
+    case hour = "hour"
+    case day = "day"
+    case week = "week"
+    case month = "month"
+}
+
+/// How often a schedule repeats. Runs are counted from the schedule's first run in `timeZone`, so a daily run keeps its local time through daylight saving changes, and a monthly run on the 31st runs on the last day of shorter months.
+public struct Recurrence: Codable, Hashable, Sendable {
+    /// Between 1 and 1000.
+    public var every: Int
+    public var unit: RecurrenceUnit
+    /// Only with `week`. The days it runs on, 0 for Sunday to 6 for Saturday, at the first run's time of day.
+    public var weekdays: [Int]?
+    /// An IANA time zone, for example `Europe/London`.
+    public var timeZone: String
+
+    public init(every: Int, unit: RecurrenceUnit, weekdays: [Int]? = nil, timeZone: String) {
+        self.every = every
+        self.unit = unit
+        self.weekdays = weekdays
+        self.timeZone = timeZone
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        every = try c.decode(Int.self, forKey: "every")
+        unit = try c.decode(RecurrenceUnit.self, forKey: "unit")
+        weekdays = try c.decodeIfPresent([Int].self, forKey: "weekdays")
+        timeZone = try c.decode(String.self, forKey: "timeZone")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encode(every, forKey: "every")
+        try c.encode(unit, forKey: "unit")
+        try c.encodeIfPresent(weekdays, forKey: "weekdays")
+        try c.encode(timeZone, forKey: "timeZone")
+    }
+}
+
+/// `newSession` starts a new session for each run. `sameSession` sends the prompt to the same session each time.
+public enum ScheduleRepeat: String, Codable, Hashable, Sendable, CaseIterable {
+    case newSession = "newSession"
+    case sameSession = "sameSession"
+}
+
+public struct ScheduleInput: Codable, Hashable, Sendable {
+    /// When to send the prompt, in milliseconds since the epoch. Absent or in the past means now.
+    public var runAt: Int?
+    /// Absent for a single run.
+    public var recurrence: Recurrence?
+    /// When absent, `sessions.schedule` keeps the current setting. Otherwise it is `newSession` for a session that has not started yet and `sameSession` for one that has.
+    public var `repeat`: ScheduleRepeat?
+
+    public init(runAt: Int? = nil, recurrence: Recurrence? = nil, `repeat`: ScheduleRepeat? = nil) {
+        self.runAt = runAt
+        self.recurrence = recurrence
+        self.`repeat` = `repeat`
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        runAt = try c.decodeIfPresent(Int.self, forKey: "runAt")
+        recurrence = try c.decodeIfPresent(Recurrence.self, forKey: "recurrence")
+        `repeat` = try c.decodeIfPresent(ScheduleRepeat.self, forKey: "repeat")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encodeIfPresent(runAt, forKey: "runAt")
+        try c.encodeIfPresent(recurrence, forKey: "recurrence")
+        try c.encodeIfPresent(`repeat`, forKey: "repeat")
+    }
+}
+
+/// A prompt that waits to be sent at `runAt`. A server that was off when a run was due runs it once when it starts and skips any other runs it missed.
+public struct Schedule: Codable, Hashable, Sendable {
+    /// The next run.
+    public var runAt: Int
+    public var prompt: String
+    public var attachments: [Attachment]?
+    public var recurrence: Recurrence?
+    public var `repeat`: ScheduleRepeat
+    public var lastRunAt: Int?
+
+    public init(runAt: Int, prompt: String, attachments: [Attachment]? = nil, recurrence: Recurrence? = nil, `repeat`: ScheduleRepeat, lastRunAt: Int? = nil) {
+        self.runAt = runAt
+        self.prompt = prompt
+        self.attachments = attachments
+        self.recurrence = recurrence
+        self.`repeat` = `repeat`
+        self.lastRunAt = lastRunAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        runAt = try c.decode(Int.self, forKey: "runAt")
+        prompt = try c.decode(String.self, forKey: "prompt")
+        attachments = try c.decodeIfPresent([Attachment].self, forKey: "attachments")
+        recurrence = try c.decodeIfPresent(Recurrence.self, forKey: "recurrence")
+        `repeat` = try c.decode(ScheduleRepeat.self, forKey: "repeat")
+        lastRunAt = try c.decodeIfPresent(Int.self, forKey: "lastRunAt")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encode(runAt, forKey: "runAt")
+        try c.encode(prompt, forKey: "prompt")
+        try c.encodeIfPresent(attachments, forKey: "attachments")
+        try c.encodeIfPresent(recurrence, forKey: "recurrence")
+        try c.encode(`repeat`, forKey: "repeat")
+        try c.encodeIfPresent(lastRunAt, forKey: "lastRunAt")
+    }
 }
 
 public enum ForkMethod: String, Codable, Hashable, Sendable, CaseIterable {
@@ -323,10 +441,12 @@ public struct Session: Codable, Hashable, Sendable {
     public var lastActivityAt: Int
     public var lastSequence: Int
     public var forkedFrom: ForkInfo?
+    /// Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored.
+    public var schedule: Schedule?
     public var trashedAt: Int?
     public var purgeAt: Int?
 
-    public init(id: String, projectId: String? = nil, title: String, status: SessionStatus, config: AgentConfig, nextConfig: AgentConfig? = nil, createdAt: Int, lastActivityAt: Int, lastSequence: Int, forkedFrom: ForkInfo? = nil, trashedAt: Int? = nil, purgeAt: Int? = nil) {
+    public init(id: String, projectId: String? = nil, title: String, status: SessionStatus, config: AgentConfig, nextConfig: AgentConfig? = nil, createdAt: Int, lastActivityAt: Int, lastSequence: Int, forkedFrom: ForkInfo? = nil, schedule: Schedule? = nil, trashedAt: Int? = nil, purgeAt: Int? = nil) {
         self.id = id
         self.projectId = projectId
         self.title = title
@@ -337,6 +457,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.lastActivityAt = lastActivityAt
         self.lastSequence = lastSequence
         self.forkedFrom = forkedFrom
+        self.schedule = schedule
         self.trashedAt = trashedAt
         self.purgeAt = purgeAt
     }
@@ -353,6 +474,7 @@ public struct Session: Codable, Hashable, Sendable {
         lastActivityAt = try c.decode(Int.self, forKey: "lastActivityAt")
         lastSequence = try c.decode(Int.self, forKey: "lastSequence")
         forkedFrom = try c.decodeIfPresent(ForkInfo.self, forKey: "forkedFrom")
+        schedule = try c.decodeIfPresent(Schedule.self, forKey: "schedule")
         trashedAt = try c.decodeIfPresent(Int.self, forKey: "trashedAt")
         purgeAt = try c.decodeIfPresent(Int.self, forKey: "purgeAt")
     }
@@ -369,6 +491,7 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encode(lastActivityAt, forKey: "lastActivityAt")
         try c.encode(lastSequence, forKey: "lastSequence")
         try c.encodeIfPresent(forkedFrom, forKey: "forkedFrom")
+        try c.encodeIfPresent(schedule, forKey: "schedule")
         try c.encodeIfPresent(trashedAt, forKey: "trashedAt")
         try c.encodeIfPresent(purgeAt, forKey: "purgeAt")
     }
@@ -2532,14 +2655,16 @@ public struct SessionsCreateInput: Codable, Hashable, Sendable {
     public var messageId: String?
     public var config: AgentConfigPatch?
     public var attachments: [AttachmentInput]?
+    public var schedule: ScheduleInput?
 
-    public init(sessionId: String, projectId: String? = nil, prompt: String, messageId: String? = nil, config: AgentConfigPatch? = nil, attachments: [AttachmentInput]? = nil) {
+    public init(sessionId: String, projectId: String? = nil, prompt: String, messageId: String? = nil, config: AgentConfigPatch? = nil, attachments: [AttachmentInput]? = nil, schedule: ScheduleInput? = nil) {
         self.sessionId = sessionId
         self.projectId = projectId
         self.prompt = prompt
         self.messageId = messageId
         self.config = config
         self.attachments = attachments
+        self.schedule = schedule
     }
 
     public init(from decoder: any Decoder) throws {
@@ -2550,6 +2675,7 @@ public struct SessionsCreateInput: Codable, Hashable, Sendable {
         messageId = try c.decodeIfPresent(String.self, forKey: "messageId")
         config = try c.decodeIfPresent(AgentConfigPatch.self, forKey: "config")
         attachments = try c.decodeIfPresent([AttachmentInput].self, forKey: "attachments")
+        schedule = try c.decodeIfPresent(ScheduleInput.self, forKey: "schedule")
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -2560,6 +2686,7 @@ public struct SessionsCreateInput: Codable, Hashable, Sendable {
         try c.encodeIfPresent(messageId, forKey: "messageId")
         try c.encodeIfPresent(config, forKey: "config")
         try c.encodeIfPresent(attachments, forKey: "attachments")
+        try c.encodeIfPresent(schedule, forKey: "schedule")
     }
 }
 
@@ -2738,6 +2865,50 @@ public struct SessionsRenameInput: Codable, Hashable, Sendable {
 }
 
 public struct SessionsRenameOutput: Codable, Hashable, Sendable {
+    public var session: Session
+
+    public init(session: Session) {
+        self.session = session
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        session = try c.decode(Session.self, forKey: "session")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encode(session, forKey: "session")
+    }
+}
+
+public struct SessionsScheduleInput: Codable, Hashable, Sendable {
+    public var sessionId: String
+    public var schedule: ScheduleInput?
+    public var prompt: String?
+
+    public init(sessionId: String, schedule: ScheduleInput? = nil, prompt: String? = nil) {
+        self.sessionId = sessionId
+        self.schedule = schedule
+        self.prompt = prompt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        sessionId = try c.decode(String.self, forKey: "sessionId")
+        schedule = try c.decodeIfPresent(ScheduleInput.self, forKey: "schedule")
+        prompt = try c.decodeIfPresent(String.self, forKey: "prompt")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encode(sessionId, forKey: "sessionId")
+        try c.encodeIfPresent(schedule, forKey: "schedule")
+        try c.encodeIfPresent(prompt, forKey: "prompt")
+    }
+}
+
+public struct SessionsScheduleOutput: Codable, Hashable, Sendable {
     public var session: Session
 
     public init(session: Session) {
@@ -3502,6 +3673,7 @@ public enum Operations {
     public static let sessionsStop = "sessions.stop"
     public static let sessionsConfigure = "sessions.configure"
     public static let sessionsRename = "sessions.rename"
+    public static let sessionsSchedule = "sessions.schedule"
     public static let sessionsSettle = "sessions.settle"
     public static let sessionsReopen = "sessions.reopen"
     public static let sessionsDelete = "sessions.delete"
@@ -3537,11 +3709,12 @@ public enum Operations {
         OperationSpec(name: "sessions.list", kind: .read, agent: .allow, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.", inputType: "SessionsListInput", outputType: "SessionsListOutput"),
         OperationSpec(name: "sessions.get", kind: .read, agent: .allow, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Get one session, with a link that opens it in the app.", inputType: "SessionsGetInput", outputType: "SessionsGetOutput"),
         OperationSpec(name: "sessions.events", kind: .read, agent: .allow, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", inputType: "SessionsEventsInput", outputType: "SessionsEventsOutput"),
-        OperationSpec(name: "sessions.create", kind: .create, agent: .allow, setting: false, undo: nil, removedBy: "sessions.delete", confirm: nil, description: "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.", inputType: "SessionsCreateInput", outputType: "SessionsCreateOutput"),
+        OperationSpec(name: "sessions.create", kind: .create, agent: .allow, setting: false, undo: nil, removedBy: "sessions.delete", confirm: nil, description: "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.", inputType: "SessionsCreateInput", outputType: "SessionsCreateOutput"),
         OperationSpec(name: "sessions.send", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", inputType: "SessionsSendInput", outputType: "SessionsSendOutput"),
         OperationSpec(name: "sessions.stop", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", inputType: "SessionsStopInput", outputType: "SessionsStopOutput"),
         OperationSpec(name: "sessions.configure", kind: .reversible, agent: .ask, setting: true, undo: "sessions.configure", removedBy: nil, confirm: nil, description: "Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.", inputType: "SessionsConfigureInput", outputType: "SessionsConfigureOutput"),
         OperationSpec(name: "sessions.rename", kind: .reversible, agent: .allow, setting: false, undo: "sessions.rename", removedBy: nil, confirm: nil, description: "Change a session's title.", inputType: "SessionsRenameInput", outputType: "SessionsRenameOutput"),
+        OperationSpec(name: "sessions.schedule", kind: .reversible, agent: .ask, setting: false, undo: "sessions.schedule", removedBy: nil, confirm: nil, description: "Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.", inputType: "SessionsScheduleInput", outputType: "SessionsScheduleOutput"),
         OperationSpec(name: "sessions.settle", kind: .reversible, agent: .deny, setting: false, undo: "sessions.reopen", removedBy: nil, confirm: nil, description: "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.", inputType: "SessionsSettleInput", outputType: "SessionsSettleOutput"),
         OperationSpec(name: "sessions.reopen", kind: .reversible, agent: .deny, setting: false, undo: "sessions.settle", removedBy: nil, confirm: nil, description: "Reopen a settled session without sending a message. The agent starts again with the next message; terminals closed by settling stay closed.", inputType: "SessionsReopenInput", outputType: "SessionsReopenOutput"),
         OperationSpec(name: "sessions.delete", kind: .reversible, agent: .allow, setting: false, undo: "sessions.restore", removedBy: nil, confirm: nil, description: "Move a session to the trash. The trash empties after 30 days.", inputType: "SessionsDeleteInput", outputType: "SessionsDeleteOutput"),
@@ -3578,6 +3751,11 @@ public func reencodeNamedType(_ name: String, _ data: Data, decoder: JSONDecoder
     case "ProjectIconInfo": return try encoder.encode(decoder.decode(ProjectIconInfo.self, from: data))
     case "FsEntry": return try encoder.encode(decoder.decode(FsEntry.self, from: data))
     case "SessionStatus": return try encoder.encode(decoder.decode(SessionStatus.self, from: data))
+    case "RecurrenceUnit": return try encoder.encode(decoder.decode(RecurrenceUnit.self, from: data))
+    case "Recurrence": return try encoder.encode(decoder.decode(Recurrence.self, from: data))
+    case "ScheduleRepeat": return try encoder.encode(decoder.decode(ScheduleRepeat.self, from: data))
+    case "ScheduleInput": return try encoder.encode(decoder.decode(ScheduleInput.self, from: data))
+    case "Schedule": return try encoder.encode(decoder.decode(Schedule.self, from: data))
     case "ForkMethod": return try encoder.encode(decoder.decode(ForkMethod.self, from: data))
     case "ForkInfo": return try encoder.encode(decoder.decode(ForkInfo.self, from: data))
     case "Session": return try encoder.encode(decoder.decode(Session.self, from: data))
@@ -3684,6 +3862,8 @@ public func reencodeNamedType(_ name: String, _ data: Data, decoder: JSONDecoder
     case "SessionsConfigureOutput": return try encoder.encode(decoder.decode(SessionsConfigureOutput.self, from: data))
     case "SessionsRenameInput": return try encoder.encode(decoder.decode(SessionsRenameInput.self, from: data))
     case "SessionsRenameOutput": return try encoder.encode(decoder.decode(SessionsRenameOutput.self, from: data))
+    case "SessionsScheduleInput": return try encoder.encode(decoder.decode(SessionsScheduleInput.self, from: data))
+    case "SessionsScheduleOutput": return try encoder.encode(decoder.decode(SessionsScheduleOutput.self, from: data))
     case "SessionsSettleInput": return try encoder.encode(decoder.decode(SessionsSettleInput.self, from: data))
     case "SessionsSettleOutput": return try encoder.encode(decoder.decode(SessionsSettleOutput.self, from: data))
     case "SessionsReopenInput": return try encoder.encode(decoder.decode(SessionsReopenInput.self, from: data))

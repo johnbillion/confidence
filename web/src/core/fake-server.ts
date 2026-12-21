@@ -10,6 +10,9 @@ import {
   type OperationName,
   type Project,
   type ResultMessage,
+  type Schedule,
+  type ScheduleInput,
+  type ScheduleRepeat,
   type ServerMessage,
   type Session,
   type StoredEvent,
@@ -264,6 +267,10 @@ export class FakeServer implements Transport {
     this.sessions.set(sessionId, { ...this.session(sessionId), status: 'idle' });
   }
 
+  private toSchedule(i: ScheduleInput, prompt: string, repeat: ScheduleRepeat): Schedule {
+    return { runAt: i.runAt ?? this.clock.now(), prompt, ...(i.recurrence ? { recurrence: i.recurrence } : {}), repeat: i.repeat ?? repeat };
+  }
+
   private mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
     const out: AgentConfig = { agent: patch.agent ?? base.agent, permissions: patch.permissions ?? base.permissions };
     const model = patch.model === undefined ? base.model : patch.model || undefined;
@@ -343,18 +350,20 @@ export class FakeServer implements Transport {
         if (this.sessions.has(id)) throw new OpFail('duplicate', `Session ${id} exists`);
         const patch = (i.config ?? {}) as AgentConfigPatch;
         const prompt = req('prompt');
+        const scheduled = i.schedule as ScheduleInput | undefined;
         const x: Session = {
           id,
           ...(s('projectId') ? { projectId: s('projectId')! } : {}),
           title: (prompt.split('\n')[0] ?? '').slice(0, 60),
-          status: 'running',
+          status: scheduled ? 'scheduled' : 'running',
           config: this.mergeConfig({ agent: 'claude', permissions: 'ask' }, patch),
           createdAt: now,
           lastActivityAt: now,
           lastSequence: 0,
+          ...(scheduled ? { schedule: this.toSchedule(scheduled, prompt, 'newSession') } : {}),
         };
         this.sessions.set(id, x);
-        this.turn(id, s('messageId') ?? id, prompt, i);
+        if (!scheduled) this.turn(id, s('messageId') ?? id, prompt, i);
         return [{ session: this.sessions.get(id) }, null];
       }
       case 'sessions.send': {
@@ -374,6 +383,23 @@ export class FakeServer implements Transport {
         this.sessions.set(x.id, updated);
         const undoPatch: AgentConfigPatch = { agent: before.agent, model: before.model ?? '', effort: before.effort ?? '', permissions: before.permissions };
         return [{ session: updated }, [{ sessionId: x.id, config: undoPatch }, 'Changed settings']];
+      }
+      case 'sessions.schedule': {
+        const x = this.session(req('sessionId'));
+        const before = x.schedule;
+        const input = i.schedule as ScheduleInput | undefined;
+        const pending = x.status === 'scheduled';
+        if (!input && pending) throw new OpFail('invalid_input', "This session hasn't started yet");
+        const prompt = s('prompt') ?? before?.prompt;
+        if (input && prompt === undefined) throw new OpFail('invalid_input', 'Type a message to schedule');
+        const repeat = input?.repeat ?? before?.repeat ?? (pending ? 'newSession' : 'sameSession');
+        const { schedule: _, ...rest } = x;
+        const next: Session = input ? { ...rest, schedule: this.toSchedule(input, prompt!, repeat) } : rest;
+        this.sessions.set(x.id, next);
+        const undo = before
+          ? { sessionId: x.id, schedule: { runAt: before.runAt, ...(before.recurrence ? { recurrence: before.recurrence } : {}), repeat: before.repeat }, prompt: before.prompt }
+          : { sessionId: x.id };
+        return [{ session: next }, [undo, `Changed the schedule of ${x.title}`]];
       }
       case 'sessions.rename': {
         const x = this.session(req('sessionId'));

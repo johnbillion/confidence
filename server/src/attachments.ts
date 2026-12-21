@@ -1,7 +1,7 @@
 // Files sent with a message. They are saved under the data folder, one folder per session, and
 // the agent is told their paths. They never go into the project, so they are not committed.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import type { Attachment, AttachmentInput } from './generated/protocol.ts';
 import { invalid } from './util.ts';
 
@@ -55,6 +55,20 @@ export function saveAttachments(root: string, sessionId: string, decoded: { inpu
     const path = join(folder, name);
     writeFileSync(path, bytes);
     return { id: input.id, name, mimeType: input.mimeType || 'application/octet-stream', size: bytes.length, path };
+  });
+}
+
+/** Copies saved files into another session's folder, so each keeps its own copy. */
+export function copyAttachments(root: string, sessionId: string, attachments: Attachment[]): Attachment[] {
+  if (!attachments.length) return [];
+  const dir = sessionAttachmentsDir(root, sessionId);
+  return attachments.flatMap((a) => {
+    if (!existsSync(a.path)) return [];
+    const folder = join(dir, a.id);
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, basename(a.path));
+    copyFileSync(a.path, path);
+    return [{ ...a, path }];
   });
 }
 

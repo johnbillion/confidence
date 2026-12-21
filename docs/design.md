@@ -61,7 +61,7 @@ from the base roles.
 | unsettled | Idle (done, not settled), the settle swipe | light `#2E7D32`, dark `#8FD894` | light `#FFFFFF`, dark `#003910` | light `#D9F2DC`, dark `#1F4D27` | light `#0B2E10`, dark `#C8F0CB` |
 | running | Running, Background, the unsettle swipe | `primary` | `onPrimary` | `primaryContainer` | `onPrimaryContainer` |
 | error | Error, the delete swipe | `error` | `onError` | `errorContainer` | `onErrorContainer` |
-| neutral | Settled, drafts, not sent, answered approvals | `onSurfaceVariant` | `surface` | `surfaceContainerHigh` | `onSurface` |
+| neutral | Settled, Scheduled, drafts, not sent, answered approvals | `onSurfaceVariant` | `surface` | `surfaceContainerHigh` | `onSurface` |
 
 ## Shape
 
@@ -90,6 +90,7 @@ so the status still reads without colour:
 | Idle (unsettled) | Rounded square, radius 16 | Check outline |
 | Error | Rounded square, radius 8 | Error |
 | Settled | Circle | Filled check |
+| Scheduled | Rounded square, radius 12 | Clock |
 | Draft, not sent | Rounded square, radius 12 | Edit note, cloud upload |
 
 The icon is half the shape's size, in `onAccent`.
@@ -253,6 +254,7 @@ Connection and version banners run full width under the top bar, as today:
 | Background | Background | Waiting on background work |
 | Settled | Settled | Settled |
 | Error | Error | Error |
+| Scheduled | Scheduled | Scheduled to start |
 | Draft (never sent) | Draft | Not sent yet |
 | Not yet on the server | Not sent | Not sent yet |
 

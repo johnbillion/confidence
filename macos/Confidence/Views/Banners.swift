@@ -135,6 +135,7 @@ func opLabel(_ op: String) -> String {
     case "sessions.send": "Sending"
     case "sessions.configure": "Changing agent settings"
     case "sessions.rename": "Renaming"
+    case "sessions.schedule": "Changing the schedule"
     case "sessions.settle": "Settling"
     case "sessions.reopen": "Reopening"
     case "sessions.delete": "Deleting"

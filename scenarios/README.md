@@ -76,7 +76,7 @@ Server state:
 server:
   projects: {p1: {name: Old, trashed: false}}
   activeProjects: [No project, Old]        # names of projects not in the trash, in order
-  sessions: {s1: {title: Hello, trashed: false, status: idle, model: null, nextModel: null}}
+  sessions: {s1: {title: Hello, trashed: false, status: idle, model: null, nextModel: null, runAt: null}}  # runAt: the schedule's next run
   activeSessions: [s1]                     # ids of sessions not in the trash, in order
   settings: {"server:server.name": fake}
 ```

@@ -270,6 +270,7 @@ struct StatusColumn: View {
         case .background: return ("Background", "hourglass", .accentColor)
         case .settled: return ("Settled", "checkmark.circle.fill", .secondary)
         case .error: return ("Error", "exclamationmark.circle.fill", .red)
+        case .scheduled: return ("Scheduled", "clock", .secondary)
         }
     }
 }

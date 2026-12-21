@@ -163,7 +163,8 @@ fun buildSessionView(events: List<StoredEvent>, outbox: List<OutboxItem>, sessio
     for (o in outbox) {
         val messageId = when (o.op) {
             "sessions.send" -> o.input.stringField("messageId")
-            "sessions.create" -> o.input.stringField("messageId") ?: o.commandId
+            // A scheduled start sends nothing yet; the session's schedule card shows the prompt.
+            "sessions.create" -> if ((o.input as? JsonObject)?.containsKey("schedule") == true) null else o.input.stringField("messageId") ?: o.commandId
             else -> null
         } ?: continue
         if (o.lane != sessionId || messageId in seenMessages) continue

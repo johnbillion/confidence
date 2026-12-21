@@ -260,6 +260,10 @@ public final class FakeServer: Transport {
     }
 
     /// An empty string in a patch clears the field; a missing one keeps it.
+    private func toSchedule(_ i: ScheduleInput, _ prompt: String, _ rep: ScheduleRepeat) -> Schedule {
+        Schedule(runAt: i.runAt ?? clock.now(), prompt: prompt, recurrence: i.recurrence, repeat: i.repeat ?? rep)
+    }
+
     private func mergeConfig(_ base: AgentConfig, _ patch: AgentConfigPatch) -> AgentConfig {
         var c = base
         c.agent = patch.agent ?? base.agent
@@ -341,12 +345,31 @@ public final class FakeServer: Transport {
             let patch = try i["config"].map { try decode(AgentConfigPatch.self, $0) } ?? AgentConfigPatch()
             let prompt = str("prompt") ?? ""
             let firstLine = prompt.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).first.map(String.init) ?? ""
+            let scheduled = try i["schedule"].map { try decode(ScheduleInput.self, $0) }
             sessions[id] = Session(
-                id: id, projectId: str("projectId"), title: String(firstLine.prefix(60)), status: .running,
-                config: mergeConfig(AgentConfig(agent: "claude", permissions: .ask), patch), createdAt: now, lastActivityAt: now, lastSequence: 0
+                id: id, projectId: str("projectId"), title: String(firstLine.prefix(60)), status: scheduled != nil ? .scheduled : .running,
+                config: mergeConfig(AgentConfig(agent: "claude", permissions: .ask), patch), createdAt: now, lastActivityAt: now, lastSequence: 0,
+                schedule: scheduled.map { toSchedule($0, prompt, .newSession) }
             )
-            try turn(id, str("messageId") ?? id, prompt, i)
+            if scheduled == nil { try turn(id, str("messageId") ?? id, prompt, i) }
             return (sessionOut(try session(id)), nil)
+        case "sessions.schedule":
+            var s = try session(str("sessionId"))
+            let before = s.schedule
+            let input = try i["schedule"].map { try decode(ScheduleInput.self, $0) }
+            let pending = s.status == .scheduled
+            if input == nil && pending { throw OpFail(code: "invalid_input", message: "This session hasn't started yet") }
+            let prompt = str("prompt") ?? before?.prompt
+            if input != nil && prompt == nil { throw OpFail(code: "invalid_input", message: "Type a message to schedule") }
+            let rep: ScheduleRepeat = input?.repeat ?? before?.repeat ?? (pending ? .newSession : .sameSession)
+            s.schedule = input.map { toSchedule($0, prompt!, rep) }
+            sessions[s.id] = s
+            var undoInput: [String: JSONValue] = ["sessionId": .string(s.id)]
+            if let b = before {
+                undoInput["schedule"] = json(ScheduleInput(runAt: b.runAt, recurrence: b.recurrence, repeat: b.repeat))
+                undoInput["prompt"] = .string(b.prompt)
+            }
+            return (sessionOut(s), (.object(undoInput), "Changed the schedule of \(s.title)"))
         case "sessions.send":
             let s = try session(str("sessionId"))
             try setStatus(s.id, .running)

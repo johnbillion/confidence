@@ -172,7 +172,9 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
   // go at the end; a failed one stays where it was sent, so later replies show below it.
   const failed: [number, ChatItem][] = [];
   for (const o of outbox) {
-    const messageId = o.op === 'sessions.send' ? str(o.input, 'messageId') : o.op === 'sessions.create' ? (str(o.input, 'messageId') ?? o.commandId) : undefined;
+    // A scheduled start sends nothing yet.
+    const scheduledStart = o.op === 'sessions.create' && o.input.schedule !== undefined;
+    const messageId = o.op === 'sessions.send' ? str(o.input, 'messageId') : o.op === 'sessions.create' && !scheduledStart ? (str(o.input, 'messageId') ?? o.commandId) : undefined;
     if (messageId === undefined) continue;
     if (o.lane !== sessionId || seenMessages.has(messageId)) continue;
     const text = str(o.input, o.op === 'sessions.create' ? 'prompt' : 'text');

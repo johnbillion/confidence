@@ -286,6 +286,7 @@ private final class ScenarioRun: SyncListener {
                         case "status": checkEqual("session \(sid) status", want, s.status.rawValue)
                         case "model": checkEqual("session \(sid) model", want, s.config.model)
                         case "nextModel": checkEqual("session \(sid) nextModel", want, s.nextConfig?.model)
+                        case "runAt": checkEqual("session \(sid) runAt", isNull(fv) ? nil : fv as? Int, s.schedule?.runAt)
                         default: throw ScenarioError(message: "unknown session field \(f)")
                         }
                     }
