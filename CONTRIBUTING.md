@@ -84,8 +84,10 @@ in `server/src/agents/fake.ts`.
 - `test/restart.test.ts`: agents in their own host processes (as the real server runs them), and
   sessions that keep going through a server restart: a running turn, a pending approval, events
   from while the server was down, and a host that died during the restart.
-- `test/claude.test.ts`: the Claude adapter's turn handling, fed SDK messages directly with no
-  Claude process.
+- `test/claude.test.ts`: the Claude adapter's turn handling and session titles, fed SDK messages
+  directly with no Claude process.
+- `test/codex.test.ts`: the Codex adapter's thread titles, with a fake app-server.
+- `test/project-icon.test.ts`: finding a project's icon in its folder.
 - `test/cli.test.ts`: the CLI and MCP server against a test server, including large output
   written to a pipe.
 - `test/faults.test.ts`: integration tests through the fault-injection proxy
@@ -134,8 +136,10 @@ The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI 
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
 an approval, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
 (a new session and a message in an existing one), keeping an attached file in a draft and sending
-it with the message, and the status column and project name in
-session lists. `PairingTest` covers the
+it with the message, the status column and project name in
+session lists, project icons, New session and Copy link in a session's menu, opening a
+`confidence://session` link, chat scrolling (following a long message only to its top, pausing on
+scroll up, jump to bottom), Markdown in replies, and copying a message. `PairingTest` covers the
 first-run pairing screen with a fake camera (scan, paste, the hidden address entry) and opening a
 `confidence://pair` link. They use an in-memory database and the fake server from `:core`, so no
 real server is needed.
