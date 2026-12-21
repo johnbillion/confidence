@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.johnbillion.confidence.ServerState
 import com.johnbillion.confidence.protocol.Session
 import com.johnbillion.confidence.protocol.SessionStatus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -61,14 +62,24 @@ private fun Swipe.landed(s: Session): Boolean = when (this) {
  *
  * [keptOnStatusChange] is for lists that show a session whether it's settled or not. In the others,
  * a settle or unsettle swipe removes the row from the list.
+ *
+ * [playsRowMotion] is for the Active list, which plays the [RowMotion] the session menu leaves.
  */
 @Composable
-fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav, showProject: Boolean = true, keptOnStatusChange: Boolean = false) {
+fun SwipeableSessionRow(
+    s: Session,
+    server: ServerState,
+    nav: Nav,
+    showProject: Boolean = true,
+    keptOnStatusChange: Boolean = false,
+    playsRowMotion: Boolean = false,
+) {
     val actions = LocalActions.current
     val scope = rememberCoroutineScope()
     val state = rememberSwipeToDismissBoxState()
     var pending by remember { mutableStateOf<Swipe?>(null) }
-    val height = remember { Animatable(1f) }
+    val motion = if (playsRowMotion) actions.rowMotions[s.id] else null
+    val height = remember { Animatable(if (motion == RowMotion.Expand) 0f else 1f) }
     val latest by rememberUpdatedState(s)
     // Sessions the server doesn't know about yet have no swipe actions.
     val known = s.trashedAt == null && s.id !in server.draftIds && s.id !in server.sessionDrafts
@@ -88,6 +99,29 @@ fun SwipeableSessionRow(s: Session, server: ServerState, nav: Nav, showProject: 
             state.reset()
         }
         pending = null
+    }
+    // A collapse sends the settle once the row is flat, and the row stays flat until the settle
+    // lands and the list drops it. If the settle doesn't land soon, the row grows back.
+    LaunchedEffect(motion) {
+        val m = motion ?: return@LaunchedEffect
+        try {
+            when (m) {
+                RowMotion.Expand -> height.animateTo(1f, tween(COLLAPSE_MS))
+                RowMotion.Collapse -> {
+                    try {
+                        // Lets the row show on the home screen before it goes.
+                        delay(200)
+                        height.animateTo(0f, tween(COLLAPSE_MS))
+                    } finally {
+                        actions.collapsed(s.id)
+                    }
+                    val landed = withTimeoutOrNull(5_000) { snapshotFlow { latest.status == SessionStatus.Settled }.first { it } } != null
+                    if (!landed) height.animateTo(1f, tween(COLLAPSE_MS))
+                }
+            }
+        } finally {
+            actions.rowMotions.remove(s.id, m)
+        }
     }
     SwipeToDismissBox(
         state = state,

@@ -228,13 +228,15 @@ class FlowsTest {
         }
     }
 
-    /** Starts a session, settles it from its menu and waits on the home screen. */
+    /** Starts a session, settles it from its menu and waits on the home screen until it has left the Active list. */
     private fun settleOne(prompt: String) {
         startSession(prompt)
         compose.waitUntilAtLeastOneExists(hasText("You said: $prompt"), 10_000)
         compose.onNodeWithTag("session-menu").performClick()
         compose.onNodeWithTag("settle").performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("open-settled"), 10_000)
+        // The settle is only sent once the row has collapsed.
+        compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
     }
 
     @Test

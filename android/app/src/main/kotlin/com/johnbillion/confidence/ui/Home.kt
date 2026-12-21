@@ -189,7 +189,7 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
             LazyColumn(Modifier.fillMaxSize()) {
                 item { SectionTitle("Active") }
                 if (active.isEmpty()) item { Text("Nothing running or waiting.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium) }
-                items(active, key = { "s:" + it.id }) { s -> SwipeableSessionRow(s, server, nav) }
+                items(active, key = { "s:" + it.id }) { s -> SwipeableSessionRow(s, server, nav, playsRowMotion = true) }
                 item {
                     ListItem(
                         trailingContent = { Text("${settledSessions(server).size}") },

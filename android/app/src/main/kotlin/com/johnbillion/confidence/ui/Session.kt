@@ -347,11 +347,12 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                             DropdownMenuItem(text = { Text("Unsettle") }, modifier = Modifier.testTag("unsettle"), onClick = {
                                 menu = false
                                 actions.run("sessions.reopen", json("sessionId" to sessionId), "Unsettled")
+                                actions.rowMotions[sessionId] = RowMotion.Expand
                             })
                         } else {
                             DropdownMenuItem(text = { Text("Settle") }, modifier = Modifier.testTag("settle"), onClick = {
                                 menu = false
-                                actions.run("sessions.settle", json("sessionId" to sessionId), "Settled")
+                                actions.runAfterCollapse(sessionId, "sessions.settle", json("sessionId" to sessionId), "Settled")
                                 nav.home()
                             })
                         }
