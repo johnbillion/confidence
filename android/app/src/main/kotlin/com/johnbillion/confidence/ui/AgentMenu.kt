@@ -1,6 +1,8 @@
 package com.johnbillion.confidence.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -10,7 +12,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,9 +54,9 @@ fun configSummary(c: AgentConfig, agents: List<AgentInfo>): String {
 fun AgentMenu(config: AgentConfig, pending: Boolean, agents: List<AgentInfo>, onPatch: (AgentConfigPatch) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.testTag("agent-menu")) {
-            Text(configSummary(config, agents) + if (pending) " (next turn)" else "", maxLines = 1, style = MaterialTheme.typography.labelLarge)
-            Icon(Icons.Default.ArrowDropDown, null)
+        Pill(onClick = { open = true }, modifier = Modifier.testTag("agent-menu")) {
+            Text(configSummary(config, agents) + if (pending) " (next turn)" else "", maxLines = 1)
+            Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
         }
         DropdownMenu(open, { open = false }) {
             val current = agents.firstOrNull { it.id == config.agent }

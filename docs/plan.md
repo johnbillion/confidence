@@ -52,6 +52,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 | Terminal | A plain terminal in the client, separate from chat. No switching between a chat view and a terminal view of the same agent. |
 | Agent connections | Claude Agent SDK and `codex app-server` directly; ACP for other agents. |
 | Servers | Built for several servers throughout. With one server (the default) the UI never mentions servers; they appear once a second one is added in client settings. |
+| Visual design | One visual language for every client, in [design.md](design.md): Material 3 Expressive, with session cards tinted by status, a status shape per status, project tiles, tool calls as chips and a pill-shaped message box. It is option A of the mockups in `docs/mockups/modern-design.html`. Android takes its base colours from dynamic colour; macOS and web use the fixed palette in the spec. Status colours, shapes, type and spacing are the same everywhere. |
 
 **Status**
 
@@ -70,6 +71,10 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 - [x] Other agents via ACP (JSON-RPC over stdio)
 - [x] Multi-server ready data model (everything keyed by server)
 - [x] With one server the UI never mentions servers; a second server can be added in settings
+- [x] Design spec for every client in `docs/design.md`: colour roles and a fixed palette for macOS and web, status tones, shapes, type, spacing, components, status text and platform notes
+- [x] Android follows the design spec: status colours and shapes in `ui/Theme.kt`; home screen with a collapsing large title, Active and Settled chips, session cards tinted by status with a status shape and tag, and sideways project tiles; session screen with the status under the title, agent options and project as pills under it, filled message bubbles, tool calls as chips, plan cards with progress, approval cards in the waiting colour, and a pill message box that shows focus with an outline
+- [ ] macOS app follows the design spec
+- [ ] Web app follows the design spec
 
 ## Network fault tolerance
 
@@ -377,11 +382,11 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - **Start:** choose a project (the last one used is preselected), type, send. Agent, model, effort and permissions default to the project’s last choice.
 - **Title:** generated from the first prompt; editable.
 - **No project:** a session can start without choosing a project. It runs in one fixed hidden folder in the home folder on the server, shared by every session without a project. That folder holds its own AGENTS.md (read by Claude, Codex and ACP agents), skills and memory files, so those sessions keep what they learn. It is a git repository with a commit after each turn, so changes to memory and instructions can be undone. It shows in the session list as “No project” and can’t be removed.
-- **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s toolbar, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
+- **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s header, as a pill under the title, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
 - **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it. Settling has Undo, which reopens the session (`sessions.reopen`) without starting the agent; the closed terminals stay closed. On Android, swiping a session left to right in a session list settles it. Swiping a settled session left to right unsettles it, and right to left moves it to the trash. Swiping an active session right to left has no action yet. A settled session's menu has Unsettle in place of Settle.
 - **Delete:** a separate action from the list (context menu on macOS; on Android, the session menu, or a right-to-left swipe on a settled session). It moves the session to the trash, with Undo; deleting it for good from the trash asks first.
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
-- **Session rows:** each row shows its status as an icon with a short label in a column on the left. The project name shows under the title, except in a project's own session list.
+- **Session rows:** each row is a card tinted by its status, with the status icon in a status shape on the left and a short label in a tag on the right (see [design.md](design.md)). The project name shows under the title, except in a project's own session list.
 - **Drafts:** text typed and not sent is kept on the device. A new session that was never sent shows in the session lists as a draft, with its project and agent options, and opens back into the start screen with the text filled in. An unsent message in an existing session is put back in its message box. Clearing the text or sending removes the draft. Drafts are per device and never reach the server.
 - **Attachments:** files can be added to a message with an attach button (the system file picker, no storage permission) or by pasting them, or inserting an image from the keyboard, into the message box. A message can be files only. The app copies each file into its own storage at once, so a draft or a queued message keeps its files across restarts and offline time; the outbox holds only each file's id, name and type, and the bytes are read and base64 encoded when the command is sent. A queued message whose file has gone fails instead of going without it. Copies are deleted once nothing refers to them. Limit: 10 files and 10 MB per message, because OkHttp closes a WebSocket for any message over 16 MiB. The server saves files under `~/.confidence/attachments/<session>/<file>/<name>`, outside the project so they are never committed, records them on the user's message, and tells the agent their paths after the text. Claude gets that folder as an additional directory. Deleting a session for good deletes its files unless a fork still refers to them.
 
@@ -396,6 +401,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] It shows as "No project" and cannot be removed
 - [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
 - [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
+- [x] App: the dropdown moves out of the crowded top bar to a pill under the session title, next to a project pill
 - [x] Changing agent mid-session continues on the new agent by replaying history
 - [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
 - [x] Settle is reversible with Undo: `sessions.reopen` puts a settled session back in the active list and emits a `reopened` event; settling an already settled session offers no Undo
