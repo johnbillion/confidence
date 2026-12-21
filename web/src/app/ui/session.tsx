@@ -171,9 +171,12 @@ export function MessageBox(props: {
   sendOptions?: SendOption[];
   trailing?: ComponentChildren;
   autoFocus?: boolean;
+  /** Filled in by the Up key when the box is empty. */
+  previous?: string;
 }) {
   const picker = useAttachmentPicker(props.files, props.setFiles);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const toEnd = useRef(false);
   const canSend = !!props.text.trim() || props.files.length > 0;
   const [over, setOver] = useState(false);
   useLayoutEffect(() => {
@@ -182,6 +185,10 @@ export function MessageBox(props: {
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    if (toEnd.current) {
+      toEnd.current = false;
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
   }, [props.text]);
   useEffect(() => {
     if (props.autoFocus) ref.current?.focus();
@@ -214,6 +221,13 @@ export function MessageBox(props: {
           onInput={(e) => props.setText(e.currentTarget.value)}
           onPaste={picker.onPaste}
           onKeyDown={(e) => {
+            const modified = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey;
+            if (e.key === 'ArrowUp' && !modified && !e.isComposing && props.previous && !props.text && !props.files.length) {
+              e.preventDefault();
+              toEnd.current = true;
+              props.setText(props.previous);
+              return;
+            }
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
               if (e.shiftKey && props.onQueue) props.onQueue();
@@ -543,6 +557,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
           setText={setText}
           files={files}
           setFiles={setFiles}
+          previous={view.items.findLast((i): i is Extract<ChatItem, { kind: 'user' }> => i.kind === 'user' && i.text !== '')?.text}
           onSend={() => send()}
           onQueue={() => view.turnRunning && send(true)}
           sendOptions={[

@@ -364,6 +364,48 @@ await run('Ctrl-Enter sends', async (t) => {
   assert.ok(t.server.ran.some((c) => c.op === 'sessions.send'));
 });
 
+await run('Up in an empty message box brings back the previous message', async (t) => {
+  const input = () => byTestId('message-input') as HTMLTextAreaElement;
+  const up = (init: Record<string, unknown> = {}) => fireEvent.keyDown(input(), { key: 'ArrowUp', ...init });
+
+  // Not in New session.
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  up();
+  assert.equal(input().value, '');
+  back();
+
+  await startSession('first');
+  await said('first');
+  type('message-input', 'second');
+  fireEvent.click(byTestId('send'));
+  await said('second');
+
+  up({ shiftKey: true });
+  up({ ctrlKey: true });
+  up({ isComposing: true });
+  assert.equal(input().value, '');
+
+  up();
+  await eventually(() => assert.equal(input().value, 'second'));
+  assert.equal(input().selectionStart, 'second'.length);
+  // With text in the box, Up is left alone.
+  type('message-input', 'other');
+  up();
+  assert.equal(input().value, 'other');
+
+  // A message still queued in the outbox counts too.
+  type('message-input', '');
+  t.network.set(Network.offline);
+  await settle();
+  type('message-input', 'third');
+  fireEvent.click(byTestId('send'));
+  await eventually(() => assert.equal(input().value, ''));
+  up();
+  await eventually(() => assert.equal(input().value, 'third'));
+});
+
 await run('a session swiped to settle in a project list comes back settled', async () => {
   await startSession('swipe me here');
   await said('swipe me here');
