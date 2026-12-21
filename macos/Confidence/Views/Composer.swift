@@ -132,9 +132,13 @@ struct Composer<Trailing: View>: View {
             text.append("\n")
             return
         }
-        let offset = text.distance(from: text.startIndex, to: range.lowerBound)
-        text.replaceSubrange(range, with: "\n")
-        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: offset + 1))
+        // Edit a copy: reading the binding straight back can still give the old text.
+        var edited = text
+        let offset = edited.utf16.distance(from: edited.startIndex, to: range.lowerBound)
+        edited.replaceSubrange(range, with: "\n")
+        let cursor = edited.utf16.index(edited.startIndex, offsetBy: offset + 1, limitedBy: edited.endIndex) ?? edited.endIndex
+        text = edited
+        selection = TextSelection(insertionPoint: cursor)
     }
 }
 
