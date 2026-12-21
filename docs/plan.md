@@ -168,6 +168,7 @@ Every destructive action can be undone, and anything that destroys data for good
 - [x] App: the Undo ring fits inside the toast
 - [x] App: the Undo toast's countdown keeps running when you move to another screen, instead of starting again
 - [x] App: the Undo toast lasts 3 s instead of 4 s
+- [x] App: a new action dismisses any visible toast at once, instead of queueing its own toast behind it
 - [x] Undoing an action still in the outbox cancels it (reversible actions only; creates have no undo)
 - [x] Delete moves to trash (undo); trash empties after 30 days
 - [x] App shows days left in the trash

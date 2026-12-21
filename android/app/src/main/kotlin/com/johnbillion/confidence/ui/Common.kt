@@ -59,6 +59,7 @@ import com.johnbillion.confidence.protocol.Operations
 import com.johnbillion.confidence.sync.ConnectionStatus
 import com.johnbillion.confidence.sync.OutboxStatus
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -88,15 +89,29 @@ fun json(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(
 class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, private val scope: CoroutineScope) {
     /** Runs an operation. Only reversible ones get an Undo snackbar, with [done] as its text. */
     fun run(op: String, input: JsonObject, done: String? = null): String {
+        dismiss()
         val id = hub.perform(op, input)
         val spec = Operations.all[op]
         if (spec?.kind == OperationKind.Reversible) {
-            scope.launch {
+            show {
                 val r = snackbar.showSnackbar(UndoSnackbarVisuals(done ?: "Done"))
                 if (r == SnackbarResult.ActionPerformed) hub.undo(id)
             }
         }
         return id
+    }
+
+    // SnackbarHostState queues calls to showSnackbar; cancelling the caller removes its snackbar instead.
+    private var shown: Job? = null
+
+    private fun show(block: suspend () -> Unit) {
+        shown?.cancel()
+        shown = scope.launch { block() }
+    }
+
+    fun dismiss() {
+        shown?.cancel()
+        shown = null
     }
 
     /** Session rows the Active list animates the next time it shows them, keyed by session id. */
@@ -110,6 +125,7 @@ class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, pri
      * the collapse, it runs anyway after two seconds.
      */
     fun runAfterCollapse(sessionId: String, op: String, input: JsonObject, done: String) {
+        dismiss()
         rowMotions[sessionId] = RowMotion.Collapse
         afterCollapse[sessionId] = { run(op, input, done) }
         scope.launch {
@@ -126,7 +142,7 @@ class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, pri
     }
 
     fun tell(message: String) {
-        scope.launch { snackbar.showSnackbar(message) }
+        show { snackbar.showSnackbar(message) }
     }
 }
 
