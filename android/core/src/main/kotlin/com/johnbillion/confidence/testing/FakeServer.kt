@@ -372,6 +372,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
             }
             "sessions.settle" -> {
                 val s = session(i.str("sessionId")!!)
+                if (s.status == SessionStatus.Scheduled) throw OpFail("invalid_input", "This session hasn't started yet")
                 if (s.status == SessionStatus.Settled) return sessionOut(s) to null
                 sessions[s.id] = s.copy(status = SessionStatus.Settled)
                 emit(s.id, SettledEvent())
@@ -386,7 +387,9 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
             }
             "sessions.delete" -> {
                 val s = session(i.str("sessionId")!!)
-                sessions[s.id] = s.copy(trashedAt = now, purgeAt = now + 30 * DAY, status = SessionStatus.Settled)
+                // As on the server, a session that hasn't started stays scheduled, so a restore brings its schedule back.
+                val status = if (s.status == SessionStatus.Scheduled) SessionStatus.Scheduled else SessionStatus.Settled
+                sessions[s.id] = s.copy(trashedAt = now, purgeAt = now + 30 * DAY, status = status)
                 sessionOut(sessions[s.id]!!) to (obj("sessionId" to s.id) to "Moved ${s.title} to the trash")
             }
             "sessions.restore" -> {

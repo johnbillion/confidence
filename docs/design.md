@@ -61,7 +61,7 @@ from the base roles.
 | unsettled | Idle (done, not settled), the settle swipe | light `#2E7D32`, dark `#8FD894` | light `#FFFFFF`, dark `#003910` | light `#D9F2DC`, dark `#1F4D27` | light `#0B2E10`, dark `#C8F0CB` |
 | running | Running, Background, the unsettle swipe | `primary` | `onPrimary` | `primaryContainer` | `onPrimaryContainer` |
 | error | Error, the delete swipe | `error` | `onError` | `errorContainer` | `onErrorContainer` |
-| neutral | Settled, Scheduled, drafts, not sent, answered approvals | `onSurfaceVariant` | `surface` | `surfaceContainerHigh` | `onSurface` |
+| neutral | Settled, Scheduled, drafts, not sent, answered approvals, the cancel swipe on a scheduled session | `onSurfaceVariant` | `surface` | `surfaceContainerHigh` | `onSurface` |
 
 ## Shape
 

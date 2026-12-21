@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
@@ -49,6 +50,8 @@ private enum class Swipe(val label: String, val icon: ImageVector, val op: Strin
     Settle("Settle", Icons.Default.Check, "sessions.settle", "Settled"),
     Unsettle("Unsettle", Icons.Default.Refresh, "sessions.reopen", "Unsettled"),
     Delete("Delete", Icons.Default.Delete, "sessions.delete", "Moved to the trash"),
+    // The server keeps a session that hasn't started scheduled, so cancelling it is the same delete as the schedule card's Cancel.
+    Cancel("Cancel", Icons.Default.Close, "sessions.delete", "Cancelled"),
 }
 
 private const val COLLAPSE_MS = 250
@@ -56,12 +59,13 @@ private const val COLLAPSE_MS = 250
 private fun Swipe.landed(s: Session): Boolean = when (this) {
     Swipe.Settle -> s.status == SessionStatus.Settled
     Swipe.Unsettle -> s.status != SessionStatus.Settled
-    Swipe.Delete -> s.trashedAt != null
+    Swipe.Delete, Swipe.Cancel -> s.trashedAt != null
 }
 
 /**
- * A [SessionRow] with swipe actions. Start to end settles an active session or unsettles a settled
- * one. End to start deletes a settled session, and springs back on an active one.
+ * A [SessionRow] with swipe actions. Start to end settles an active session, unsettles a settled
+ * one, or cancels a scheduled one that hasn't started. End to start deletes a settled session, and
+ * springs back on an active one.
  *
  * [keptOnStatusChange] is for lists that show a session whether it's settled or not. In the others,
  * a settle or unsettle swipe removes the row from the list.
@@ -90,7 +94,11 @@ fun SwipeableSessionRow(
     // Sessions the server doesn't know about yet have no swipe actions.
     val known = s.trashedAt == null && s.id !in server.draftIds && s.id !in server.sessionDrafts
     val settled = s.status == SessionStatus.Settled
-    val startToEnd = if (settled) Swipe.Unsettle else Swipe.Settle
+    val startToEnd = when {
+        settled -> Swipe.Unsettle
+        s.status == SessionStatus.Scheduled -> Swipe.Cancel
+        else -> Swipe.Settle
+    }
     val endToStart = if (settled) Swipe.Delete else null
     // The row stays swiped away until the server confirms the change: lists the session no longer
     // belongs in then drop it, and the others get it back in place. If the change doesn't land soon
@@ -152,7 +160,7 @@ fun SwipeableSessionRow(
                 val swipe = if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart
                 if (swipe != null && known) {
                     pending = swipe
-                    val leaves = swipe == Swipe.Delete || !keptOnStatusChange
+                    val leaves = swipe.op == "sessions.delete" || !keptOnStatusChange
                     // The list drops the row as soon as the change lands, so the row collapses before
                     // the change is sent. The finally block still sends it if the row leaves mid-collapse.
                     scope.launch {
@@ -179,6 +187,7 @@ fun SwipeableSessionRow(
                         Swipe.Settle -> colors.unsettled
                         Swipe.Unsettle -> colors.running
                         Swipe.Delete -> colors.error
+                        Swipe.Cancel -> colors.neutral
                     }
                     Row(
                         Modifier.fillMaxSize().background(tone.accent).padding(horizontal = 24.dp),

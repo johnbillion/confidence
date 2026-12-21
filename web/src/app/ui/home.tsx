@@ -163,19 +163,15 @@ export function FailedActions({ server }: { server: ServerState }) {
   );
 }
 
-/** The menu on a session row: Settle or Unsettle, Delete, New session, Copy link. */
+/** The menu on a session row: Settle or Unsettle (neither for a scheduled session), Delete, New session, Copy link. */
 function rowMenu(s: Session, server: ServerState, known: boolean, collapses: boolean, actions: ReturnType<typeof useActions>, nav: ReturnType<typeof useNav>) {
-  const settled = s.status === 'settled';
   const items = [];
   const settle = () =>
     collapses ? actions.runAfterCollapse(s.id, 'sessions.settle', { sessionId: s.id }, 'Settled') : actions.run('sessions.settle', { sessionId: s.id }, 'Settled', server.key);
   if (known) {
-    items.push(
-      settled
-        ? { label: 'Unsettle', testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) }
-        : { label: 'Settle', testid: 'row-settle', onClick: settle },
-      { label: 'Delete', testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) },
-    );
+    if (s.status === 'settled') items.push({ label: 'Unsettle', testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) });
+    else if (s.status !== 'scheduled') items.push({ label: 'Settle', testid: 'row-settle', onClick: settle });
+    items.push({ label: 'Delete', testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) });
   }
   const home = server.projects.find((p) => p.kind === 'home')?.id;
   items.push({ label: 'New session', testid: 'row-new-session', onClick: () => nav.go({ name: 'newSession', ...((s.projectId ?? home) ? { projectId: s.projectId ?? home! } : {}) }) });
@@ -217,10 +213,12 @@ export function SessionRow({ s, server, showProject = true, collapses = false }:
   );
 }
 
-type Swipe = { label: string; icon: IconName; op: string; done: string; kind: 'settle' | 'unsettle' | 'delete' };
+type Swipe = { label: string; icon: IconName; op: string; done: string; kind: 'settle' | 'unsettle' | 'delete' | 'cancel' };
 const SETTLE: Swipe = { label: 'Settle', icon: 'check', op: 'sessions.settle', done: 'Settled', kind: 'settle' };
 const UNSETTLE: Swipe = { label: 'Unsettle', icon: 'refresh', op: 'sessions.reopen', done: 'Unsettled', kind: 'unsettle' };
 const DELETE: Swipe = { label: 'Delete', icon: 'delete', op: 'sessions.delete', done: 'Moved to the trash', kind: 'delete' };
+// The server keeps a session that hasn't started scheduled, so cancelling it is the same delete as the schedule card's Cancel.
+const CANCEL: Swipe = { label: 'Cancel', icon: 'close', op: 'sessions.delete', done: 'Cancelled', kind: 'cancel' };
 
 const landed = (w: Swipe, s: Session) => (w.kind === 'settle' ? s.status === 'settled' : w.kind === 'unsettle' ? s.status !== 'settled' : s.trashedAt !== undefined);
 
@@ -228,7 +226,8 @@ const COLLAPSE_MS = 250;
 
 /**
  * A SessionRow with swipe actions, by touch, mouse drag or a sideways trackpad scroll. Left to
- * right settles an active session or unsettles a settled one. Right to left deletes a settled
+ * right settles an active session, unsettles a settled one, or cancels a scheduled one that hasn't
+ * started. Right to left deletes a settled
  * session, and springs back on an active one.
  *
  * `keptOnStatusChange` is for lists that show a session whether it's settled or not. In the
@@ -258,7 +257,7 @@ export function SwipeableSessionRow(props: { s: Session; server: ServerState; sh
   // Sessions the server doesn't know about yet have no swipe actions.
   const known = s.trashedAt === undefined && !server.draftIds.has(s.id) && !server.sessionDrafts.has(s.id);
   const settled = s.status === 'settled';
-  const right = settled ? UNSETTLE : SETTLE;
+  const right = settled ? UNSETTLE : s.status === 'scheduled' ? CANCEL : SETTLE;
   const left = settled ? DELETE : null;
   const shown = dx > 0 ? (pending ?? right) : dx < 0 ? (pending ?? left) : null;
 
@@ -311,7 +310,7 @@ export function SwipeableSessionRow(props: { s: Session; server: ServerState; sh
     const width = ref.current?.offsetWidth || 400;
     setDx(swipe === left ? -width : width);
     setPending(swipe);
-    const leaves = swipe.kind === 'delete' || !props.keptOnStatusChange;
+    const leaves = swipe.op === 'sessions.delete' || !props.keptOnStatusChange;
     // The list drops the row as soon as the change lands, so the row collapses before it is sent.
     if (leaves) {
       collapse();
@@ -390,7 +389,7 @@ export function SwipeableSessionRow(props: { s: Session; server: ServerState; sh
       onWheel={onWheel}
     >
       {shown && (
-        <div class={`swipe-bg${shown.kind === 'delete' ? ' swipe-delete' : ''}${dx < 0 ? ' swipe-end' : ''}`} data-testid="swipe-bg">
+        <div class={`swipe-bg${shown.kind === 'delete' || shown.kind === 'cancel' ? ` swipe-${shown.kind}` : ''}${dx < 0 ? ' swipe-end' : ''}`} data-testid="swipe-bg">
           <Icon name={shown.icon} />
           <span>{shown.label}</span>
         </div>
