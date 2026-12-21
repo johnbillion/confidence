@@ -83,7 +83,7 @@ in `server/src/agents/fake.ts`.
   test process.
 - `test/restart.test.ts`: agents in their own host processes (as the real server runs them), and
   sessions that keep going through a server restart: a running turn, a pending approval, events
-  from while the server was down, and a host that died during the restart.
+  from while the server was down or stopping, and a host that died during the restart.
 - `test/claude.test.ts`: the Claude adapter's turn handling and session titles, fed SDK messages
   directly with no Claude process.
 - `test/codex.test.ts`: the Codex adapter's thread titles, with a fake app-server.

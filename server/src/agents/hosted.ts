@@ -173,6 +173,8 @@ export class RemoteAgent implements AgentAdapter {
   }
 
   private onMessage(m: FromHost) {
+    // After detach this server is shutting down. Unacked events go to the next server instead.
+    if (this.detached) return;
     if (m.type === 'result') {
       if (m.native) this.native = m.native;
       const call = this.calls.get(m.id);

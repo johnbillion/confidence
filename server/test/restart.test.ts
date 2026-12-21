@@ -115,6 +115,23 @@ test('events from while the server was down are replayed in order', async () => 
   }
 });
 
+test('events the agent sends while the server is stopping go to the next server, not the stopped one', async () => {
+  let s = await startServer({ agentHosts: true });
+  try {
+    const expected = Array.from({ length: 40 }, (_, i) => `part ${i}`);
+    const id = await create(s, script(expected.flatMap((text) => [{ text }, { sleep: 5 }])));
+    await waitForEvent(s.app, id, (b) => b.type === 'message' && b.text === 'part 1');
+    await s.stopForRestart();
+    await new Promise((r) => setTimeout(r, 100));
+    s = await startServer({ agentHosts: true, dir: s.dir });
+    await waitForEvent(s.app, id, turnEnded);
+    const texts = bodies(s, id).filter((b) => b.type === 'message').map((b) => (b as { text: string }).text);
+    assert.deepEqual(texts, expected);
+  } finally {
+    await s.close();
+  }
+});
+
 test('a session whose agent host died during the restart ends its turn and rests idle', async () => {
   let s = await startServer({ agentHosts: true });
   try {
