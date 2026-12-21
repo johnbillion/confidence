@@ -63,7 +63,13 @@ struct ChatScreen: View {
             f.method == .replay ? "Forked by replay: the agent was given the history up to the fork." : "Forked from another session."
         }
         return VStack(spacing: 0) {
-            ChatList(items: view.items, turnRunning: view.turnRunning && !view.waitingForYou, forkNote: forkNote, statusNote: statusNote, sessionId: sessionId, server: server)
+            if server.loading.contains(sessionId) {
+                ProgressView("Loading the conversation…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("chat-loading")
+            } else {
+                ChatList(items: view.items, turnRunning: view.turnRunning && !view.waitingForYou, forkNote: forkNote, statusNote: statusNote, sessionId: sessionId, server: server)
+            }
             Divider()
             Composer(text: $text, files: $files, turnRunning: view.turnRunning, send: { send(queue: $0) }, fork: { fork(view) }) {
                 if view.turnRunning { stopButton }

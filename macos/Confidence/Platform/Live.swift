@@ -64,22 +64,56 @@ nonisolated final class WebSocketConnection: NSObject, Socket, URLSessionWebSock
         receive()
     }
 
+    private enum Incoming {
+        case text(String)
+        case failed(String)
+    }
+
+    private let lock = NSLock()
+    private var inbox: [Incoming] = []
+    private var drainScheduled = false
+
+    // Catching up on a session sends one message per stored event, often thousands. Receiving
+    // runs ahead of the main queue and hands over everything waiting in one go, so the app
+    // updates once per batch instead of once per event.
     private func receive() {
         task?.receive { [weak self] result in
-            onMain {
-                guard let self, !self.ended else { return }
-                switch result {
-                case .success(.string(let text)):
-                    self.listener.onMessage(self, text)
-                    self.receive()
-                case .success(.data(let data)):
-                    self.listener.onMessage(self, String(decoding: data, as: UTF8.self))
-                    self.receive()
-                case .success:
-                    self.receive()
-                case .failure(let error):
-                    self.end(error.localizedDescription)
-                }
+            guard let self else { return }
+            switch result {
+            case .success(.string(let text)):
+                self.enqueue(.text(text))
+                self.receive()
+            case .success(.data(let data)):
+                self.enqueue(.text(String(decoding: data, as: UTF8.self)))
+                self.receive()
+            case .success:
+                self.receive()
+            case .failure(let error):
+                self.enqueue(.failed(error.localizedDescription))
+            }
+        }
+    }
+
+    private func enqueue(_ item: Incoming) {
+        lock.lock()
+        inbox.append(item)
+        let schedule = !drainScheduled
+        drainScheduled = true
+        lock.unlock()
+        if schedule { onMain { [self] in drain() } }
+    }
+
+    private func drain() {
+        lock.lock()
+        let items = inbox
+        inbox.removeAll()
+        drainScheduled = false
+        lock.unlock()
+        for item in items {
+            if ended { return }
+            switch item {
+            case .text(let text): listener.onMessage(self, text)
+            case .failed(let reason): end(reason)
             }
         }
     }

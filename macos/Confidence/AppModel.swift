@@ -21,6 +21,8 @@ struct ServerState {
     var confirmation: PendingConfirmation?
     /// Events of the sessions open on screen.
     var events: [String: [StoredEvent]]
+    /// Open sessions still catching up on events this device has not seen.
+    var loading: Set<String>
     var serverNewer: Bool
 
     var home: Project? { projects.first { $0.kind == .home } }
@@ -119,6 +121,8 @@ final class AppModel {
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var listeners: [String: EngineListener] = [:]
     @ObservationIgnored private var open: [String: [String: Int]] = [:]
+    /// Sequence each opening session must reach before its chat is drawn, by server and session.
+    @ObservationIgnored private var catchingUp: [String: [String: Int]] = [:]
     @ObservationIgnored private var terminalWatchers: [UUID: (String, ServerMessage) -> Void] = [:]
     @ObservationIgnored private var publishScheduled = false
     @ObservationIgnored private var started = false
@@ -291,6 +295,11 @@ final class AppModel {
             }
             var events: [String: [StoredEvent]] = [:]
             for id in (open[key] ?? [:]).keys { events[id] = cache.events(key, id) }
+            for (id, target) in catchingUp[key] ?? [:] where cache.cursor(key, id) >= target || open[key]?[id] == nil {
+                catchingUp[key]?[id] = nil
+            }
+            // Offline there is nothing to wait for, so show what is cached.
+            let loading = e.isConnected ? Set((catchingUp[key] ?? [:]).keys) : []
             return ServerState(
                 key: key, name: row.name, url: row.url,
                 connection: e.connection, connected: e.isConnected,
@@ -302,6 +311,7 @@ final class AppModel {
                 outbox: items,
                 confirmation: e.pendingConfirmation,
                 events: events,
+                loading: loading,
                 serverNewer: e.serverNewer
             )
         }
@@ -487,6 +497,16 @@ final class AppModel {
     func openSession(_ sessionId: String, server: String) {
         guard let e = engines[server] else { return }
         open[server, default: [:]][sessionId, default: 0] += 1
+        if let target = cache.sessions(server).first(where: { $0.id == sessionId })?.lastSequence,
+           cache.cursor(server, sessionId) < target {
+            catchingUp[server, default: [:]][sessionId] = target
+            // If the session list overstated the sequence, don't hide the chat for good.
+            _ = clock.schedule(10_000) { [weak self] in
+                guard let self, self.catchingUp[server]?[sessionId] != nil else { return }
+                self.catchingUp[server]?[sessionId] = nil
+                self.publishNow()
+            }
+        }
         e.subscribe(sessionId)
         publishNow()
     }
