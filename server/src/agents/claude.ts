@@ -181,12 +181,18 @@ export class ClaudeAgent implements AgentAdapter {
     // Confidence's own tools are checked by the server's guard rails when they run.
     if (name.startsWith('mcp__confidence__') || name.startsWith(`mcp__${SESSION_TOOLS}__`)) return { behavior: 'allow' as const, updatedInput: input };
     if (name === 'AskUserQuestion') {
-      const qs = (input.questions as { question: string; options?: { label: string }[] }[] | undefined) ?? [];
+      const qs = (input.questions as { question: string; header?: string; multiSelect?: boolean; options?: { label: string }[] }[] | undefined) ?? [];
       const answer = await this.host.requestApproval({
         kind: 'question',
         title: 'Claude has a question',
         options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
-        questions: qs.map((q, i) => ({ id: String(i), prompt: q.question, ...(q.options?.length ? { choices: q.options.map((o) => o.label) } : {}) })),
+        questions: qs.map((q, i) => ({
+          id: String(i),
+          prompt: q.question,
+          ...(q.header ? { header: q.header } : {}),
+          ...(q.options?.length ? { choices: q.options.map((o) => o.label) } : {}),
+          ...(q.multiSelect ? { multiSelect: true } : {}),
+        })),
       });
       if (answer.optionId === 'skip') return { behavior: 'deny' as const, message: 'The user skipped the question.' };
       const answers = Object.fromEntries(qs.map((q, i) => [q.question, answer.answers?.[String(i)] ?? '']));

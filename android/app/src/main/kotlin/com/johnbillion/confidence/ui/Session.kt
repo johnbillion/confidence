@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -93,6 +98,7 @@ import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.PlanStatus
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
+import com.johnbillion.confidence.protocol.Question
 import com.johnbillion.confidence.protocol.SessionLink
 import com.johnbillion.confidence.protocol.SettingsListOutput
 import com.johnbillion.confidence.sync.ChatItem
@@ -675,6 +681,8 @@ private fun CopyButton(text: String) {
 private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: ServerState, modifier: Modifier) {
     val hub = LocalHub.current
     val answers = remember { mutableStateMapOf<String, String>() }
+    // Kept as a set so labels that contain ", " still toggle correctly; joined into `answers` on each change.
+    val picked = remember { mutableStateMapOf<String, Set<String>>() }
     // An answer still in the outbox counts as answered here, so it isn't sent twice.
     val sentAnswer = server.outbox.firstOrNull { it.op == "approvals.answer" && it.input.stringField("requestId") == item.requestId }
     val answered = item.resolvedWith ?: sentAnswer?.input?.stringField("optionId")
@@ -685,16 +693,26 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleSmall)
             item.detail?.let { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-            for (q in item.questions) {
-                Text(q.prompt, style = MaterialTheme.typography.bodyMedium)
-                val choices = q.choices
-                if (choices.isNullOrEmpty()) {
-                    OutlinedTextField(answers[q.id] ?: given[q.id] ?: "", { answers[q.id] = it }, enabled = answered == null, modifier = Modifier.fillMaxWidth())
-                } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        choices.forEach { c -> FilterChip(selected = (answers[q.id] ?: given[q.id]) == c, onClick = { answers[q.id] = c }, label = { Text(c) }, enabled = answered == null) }
-                    }
-                }
+            val enabled = answered == null
+            val input = @Composable { q: Question, onPicked: () -> Unit ->
+                QuestionInput(
+                    q,
+                    answer = answers[q.id] ?: given[q.id] ?: "",
+                    picked = picked[q.id] ?: given[q.id]?.split(", ")?.toSet() ?: emptySet(),
+                    enabled = enabled,
+                    onAnswer = { answers[q.id] = it },
+                    onChoose = { answers[q.id] = it; onPicked() },
+                    onToggle = { c ->
+                        val now = (picked[q.id] ?: emptySet()).let { if (c in it) it - c else it + c }
+                        picked[q.id] = now
+                        answers[q.id] = q.choices.orEmpty().filter { it in now }.joinToString(", ")
+                    },
+                )
+            }
+            if (item.questions.size > 1) {
+                QuestionCarousel(item.questions, answered = { q -> !(answers[q.id] ?: given[q.id]).isNullOrBlank() }, input)
+            } else {
+                item.questions.forEach { input(it) {} }
             }
             if (answered != null) {
                 // For questions, the option is always "Send", so show what was chosen.
@@ -721,5 +739,77 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuestionInput(
+    q: Question,
+    answer: String,
+    picked: Set<String>,
+    enabled: Boolean,
+    onAnswer: (String) -> Unit,
+    onChoose: (String) -> Unit,
+    onToggle: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(q.prompt, style = MaterialTheme.typography.bodyMedium)
+        val choices = q.choices
+        if (choices.isNullOrEmpty()) {
+            OutlinedTextField(answer, onAnswer, enabled = enabled, modifier = Modifier.fillMaxWidth())
+        } else {
+            if (q.multiSelect == true) Text("Pick any", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                choices.forEach { c ->
+                    val multi = q.multiSelect == true
+                    FilterChip(
+                        selected = if (multi) c in picked else answer == c,
+                        onClick = { if (multi) onToggle(c) else onChoose(c) },
+                        label = { Text(c) },
+                        leadingIcon = if (multi && c in picked) ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null,
+                        enabled = enabled,
+                        modifier = Modifier.testTag("choice-${q.id}-$c"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One question at a time, with tabs and Back/Next, so several questions don't stack into a long card. */
+@Composable
+private fun QuestionCarousel(
+    questions: List<Question>,
+    answered: (Question) -> Boolean,
+    input: @Composable (Question, onPicked: () -> Unit) -> Unit,
+) {
+    val pager = rememberPagerState { questions.size }
+    val scope = rememberCoroutineScope()
+    val goTo = { page: Int -> scope.launch { pager.animateScrollToPage(page) }; Unit }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        questions.forEachIndexed { i, q ->
+            FilterChip(
+                selected = pager.currentPage == i,
+                onClick = { goTo(i) },
+                label = { Text(q.header ?: "${i + 1}") },
+                leadingIcon = if (answered(q)) ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null,
+                modifier = Modifier.testTag("question-tab-$i"),
+            )
+        }
+    }
+    HorizontalPager(pager, verticalAlignment = Alignment.Top, pageSpacing = 16.dp, modifier = Modifier.fillMaxWidth()) { page ->
+        val q = questions[page]
+        // A single choice moves on to the next question.
+        input(q) { if (page < questions.lastIndex) goTo(page + 1) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { goTo(pager.currentPage - 1) }, enabled = pager.currentPage > 0) { Text("Back") }
+        Text(
+            "${pager.currentPage + 1} of ${questions.size}",
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
+        )
+        TextButton(onClick = { goTo(pager.currentPage + 1) }, enabled = pager.currentPage < questions.lastIndex, modifier = Modifier.testTag("question-next")) { Text("Next") }
     }
 }

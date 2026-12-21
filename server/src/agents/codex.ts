@@ -69,12 +69,12 @@ export class CodexAgent implements AgentAdapter {
       return { decision: a.optionId === 'always' ? 'acceptForSession' : a.optionId === 'allow' ? 'accept' : 'decline' };
     });
     rpc.onRequest('item/tool/requestUserInput', async (p) => {
-      const qs = p.questions as { id: string; question: string; options: { label: string }[] | null }[];
+      const qs = p.questions as { id: string; header?: string; question: string; options: { label: string }[] | null }[];
       const a = await this.host.requestApproval({
         kind: 'question',
         title: 'Codex has a question',
         options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
-        questions: qs.map((q) => ({ id: q.id, prompt: q.question, ...(q.options?.length ? { choices: q.options.map((o) => o.label) } : {}) })),
+        questions: qs.map((q) => ({ id: q.id, prompt: q.question, ...(q.header ? { header: q.header } : {}), ...(q.options?.length ? { choices: q.options.map((o) => o.label) } : {}) })),
       });
       return { answers: Object.fromEntries(qs.map((q) => [q.id, { answers: a.optionId === 'skip' ? [] : [a.answers?.[q.id] ?? ''] }])) };
     });
