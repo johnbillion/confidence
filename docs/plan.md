@@ -435,6 +435,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
 1. [x] App: a session's menu has New session, which opens the start screen with that session's project preselected
 1. [x] Deep links to sessions: a `confidence://session?server=<server id>&id=<session id>` link opens a session in the app. `sessions.get` returns the link, so agents can hand it out, and a session's menu has Copy link. A link for a server the phone isn't paired with says so; with only one server paired, any link opens on it, since a server added by address may have a different key
+1. [ ] Unsettled sessions show whether they are read or unread: a session whose latest turn ended since it was last opened is unread, and its row looks different from one already read. Opening the session marks it read
 
 **Fork a session**
 
