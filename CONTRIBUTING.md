@@ -70,6 +70,24 @@ list of steps controls exactly what it does, for example
 `script:[{"text":"Hello","chunks":3},{"approval":"rm -rf build"},{"hang":true}]`. Steps are listed
 in `server/src/agents/fake.ts`.
 
+### Server details
+
+- `install` writes `~/.config/systemd/user/confidence.service`. `install --print` shows the unit
+  without installing it. Agents run in their own processes and survive a server restart, which
+  relies on the unit's `KillMode=process`. Older installs need `install` re-run and one restart.
+- The server finds its tailnet address from `tailscale serve`. Use
+  `confidence pair --url https://host:port` if that's wrong.
+- `pair` also saves the QR code as `~/.confidence/pairing.png`, and the server prints it on start
+  until a phone has connected. Agents get the same link from the `server.pair` MCP operation. The
+  link is `confidence://pair?v=1&url=…&name=…&id=…`: address, name and id only.
+- ACP agents can also be listed in `~/.confidence/acp-agents.json`.
+- On the server the CLI authenticates with `~/.confidence/local-token`. In agent sessions it uses
+  the session's own token, so the agent guard rails apply.
+- Sessions that run Codex or ACP agents with approvals off don't get the settings tools.
+- The "No project" folder has its own `AGENTS.md` (Claude gets the same text as extra
+  instructions, there is no `CLAUDE.md`), `skills/` and `memory/`. It is a git repository and the
+  server commits after each turn.
+
 ### Tests
 
 - `test/protocol.test.ts`: every example in `schema/examples` decodes and re-encodes unchanged,

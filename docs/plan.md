@@ -527,6 +527,7 @@ To be added from the owner’s list.
 - [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
 - [x] README and CONTRIBUTING: build, run and test the Android app
 - [x] README holds end user information only; repository layout, architecture and test mode moved to CONTRIBUTING
+- [x] README trimmed of technical detail: install internals, pairing link format, MCP and token details
 - [x] worker_done with what was built, test results, what was left out and why, and PR links
 
 ## Open questions
