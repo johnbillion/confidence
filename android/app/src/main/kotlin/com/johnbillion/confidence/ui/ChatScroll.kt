@@ -20,10 +20,11 @@ import kotlinx.coroutines.isActive
 /**
  * Automatic scrolling for the chat.
  *
- * While [following], new content scrolls into view, but only until the top of the latest
- * response reaches the top of the screen, so a long reply can be read from its start. Once the
- * user scrolls to the bottom themselves, or taps jump to bottom, it is [pinned] and follows the
- * bottom. Scrolling up pauses it until the user is back at the bottom.
+ * While [following], new content scrolls into view, but never past the top of the latest agent
+ * message, so a message taller than the screen can be read from its start. The next message picks
+ * following up again. Once the user scrolls to the bottom themselves, or taps jump to bottom, it
+ * is [pinned] and follows the bottom until a new message starts. Scrolling up pauses it until the
+ * user is back at the bottom; sending a message also resumes it.
  */
 class ChatScroll {
     var following by mutableStateOf(true)
@@ -31,7 +32,6 @@ class ChatScroll {
     internal var dragging = false
     internal var userScrolled = false
     internal var seenKey: Any? = null
-    internal var seenStarted = false
     internal var seenLoaded = false
 
     fun jumpedToBottom() {
@@ -41,24 +41,22 @@ class ChatScroll {
 }
 
 /**
- * [responseStart] is the row index where the latest response starts, or null when there is none
- * yet. [responseKey] changes when a new user message starts a new response.
+ * [replyRow] is the row of the latest agent message since the user's last message, or null when
+ * there is none, and [replyKey] is its key.
  */
 @Composable
-fun rememberChatScroll(listState: LazyListState, responseStart: Int?, responseKey: Any?, loaded: Boolean): ChatScroll {
+fun rememberChatScroll(listState: LazyListState, replyRow: Int?, replyKey: Any?, loaded: Boolean): ChatScroll {
     val s = remember { ChatScroll() }
-    val start: State<Int?> = rememberUpdatedState(responseStart)
-    // A response already under way when the session opened is shown from its end. One that starts
-    // later, after a new message or after a message that had no reply yet, is followed from its top.
-    // A SideEffect, so it applies before the new content is laid out and followed.
-    val started = responseStart != null
+    val start: State<Int?> = rememberUpdatedState(replyRow)
+    // A message already there when the session opened is shown from its end; later ones from their
+    // top. A SideEffect, so it applies before the new content is laid out and followed.
     SideEffect {
-        if (s.seenLoaded && (responseKey != s.seenKey || (started && !s.seenStarted))) {
-            s.following = true
+        if (s.seenLoaded && replyKey != s.seenKey) {
             s.pinned = false
+            // No reply since the user's last message: they have just sent one.
+            if (replyKey == null) s.following = true
         }
-        s.seenKey = responseKey
-        s.seenStarted = started
+        s.seenKey = replyKey
         if (loaded) s.seenLoaded = true
     }
 

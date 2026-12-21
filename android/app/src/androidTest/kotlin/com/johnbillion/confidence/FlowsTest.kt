@@ -23,7 +23,10 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import com.johnbillion.confidence.protocol.EventBody
 import com.johnbillion.confidence.protocol.MessageEvent
+import com.johnbillion.confidence.protocol.ToolCallEvent
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
@@ -190,37 +193,40 @@ class FlowsTest {
         }
     }
 
-    /** A reply taller than the screen, then a short "<name> END" message after it. */
-    private fun longReply(t: TestGraph, sessionId: String, name: String) {
-        t.onServer {
-            emit(sessionId, MessageEvent(itemId = name, text = (1..80).joinToString("\n") { "$name line $it" }))
-            emit(sessionId, MessageEvent(itemId = "$name-end", text = "$name END"))
-        }
-        compose.waitUntil(10_000) {
-            t.graph.hub.state.value.current!!.events[sessionId].orEmpty().any { (it.body as? MessageEvent)?.itemId == "$name-end" }
-        }
+    /** Sends [body] from the server and waits until the app has it and has settled. */
+    private fun agentSends(t: TestGraph, sessionId: String, body: EventBody) {
+        t.onServer { emit(sessionId, body) }
+        compose.waitUntil(10_000) { t.graph.hub.state.value.current!!.events[sessionId].orEmpty().any { it.body == body } }
         compose.waitForIdle()
     }
+
+    private fun longMessage(name: String) = MessageEvent(itemId = name, text = (1..80).joinToString("\n") { "$name line $it" })
+
+    private fun tool(title: String) = ToolCallEvent(itemId = title, name = "Bash", title = title)
 
     /** Lazy rows off screen don't exist at all, so "not shown" covers both. */
     private fun shown(text: String): Boolean =
         compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() && runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess
 
     @Test
-    fun aLongReplyIsFollowedOnlyUntilItsTopReachesTheTopOfTheScreen() {
+    fun aLongMessageIsFollowedOnlyUntilItsTopReachesTheTopOfTheScreen() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {
             startSession("tell me a lot")
             compose.waitUntilAtLeastOneExists(hasText("You said: tell me a lot"), 10_000)
             val id = t.graph.hub.state.value.current!!.sessions.single().id
-            longReply(t, id, "reply")
-            assertTrue(shown("You said: tell me a lot"))
-            assertFalse(shown("reply END"))
+            agentSends(t, id, longMessage("reply"))
+            agentSends(t, id, tool("tool after the reply"))
+            val top = compose.onNodeWithText("reply line 1", substring = true).getBoundsInRoot().top
+            // The row's own padding sits above the text.
+            assertEquals(compose.onNodeWithTag("chat").getBoundsInRoot().top.value + 4f, top.value, 1f)
+            assertFalse(shown("tool after the reply"))
             compose.onNodeWithTag("jump-to-bottom").assertIsDisplayed()
 
-            compose.onNodeWithTag("jump-to-bottom").performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
-            assertTrue(shown("reply END"))
+            // The agent's next message picks following up again.
+            agentSends(t, id, MessageEvent(itemId = "next", text = "Next message"))
+            assertTrue(shown("Next message"))
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
         }
     }
 
@@ -232,26 +238,27 @@ class FlowsTest {
             compose.waitUntilAtLeastOneExists(hasText("You said: first"), 10_000)
             val id = t.graph.hub.state.value.current!!.sessions.single().id
             compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
-            longReply(t, id, "one")
+            agentSends(t, id, longMessage("one"))
             compose.onNodeWithTag("jump-to-bottom").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
 
-            // Pinned to the bottom, new content is followed.
-            longReply(t, id, "two")
-            assertTrue(shown("two END"))
+            // At the bottom, new content is followed.
+            agentSends(t, id, tool("tool a"))
+            assertTrue(shown("tool a"))
 
-            // Scrolled up, it is not.
+            // Scrolled up, it is not, even when the agent starts a new message.
             compose.onNodeWithTag("chat").performTouchInput { swipeDown() }
             compose.waitForIdle()
-            longReply(t, id, "three")
-            assertFalse(shown("three END"))
+            agentSends(t, id, MessageEvent(itemId = "b", text = "message b"))
+            agentSends(t, id, tool("tool c"))
+            assertFalse(shown("tool c"))
             compose.onNodeWithTag("jump-to-bottom").assertIsDisplayed()
 
             // Back at the bottom, it follows again.
             compose.onNodeWithTag("chat").performTouchInput { repeat(8) { swipeUp() } }
             compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
-            longReply(t, id, "four")
-            assertTrue(shown("four END"))
+            agentSends(t, id, tool("tool d"))
+            assertTrue(shown("tool d"))
         }
     }
 

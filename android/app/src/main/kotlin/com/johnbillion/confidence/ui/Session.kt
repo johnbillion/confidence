@@ -338,9 +338,12 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     }
     // The fork note and status note are list items, so they scroll with the chat instead of pushing it down.
     val rowCount = view.items.size + (if (forkNote != null) 1 else 0) + (if (statusNote != null) 1 else 0)
+    // Following stops at the top of the latest agent message in this turn, so only a message taller
+    // than the screen pauses it, and the next message picks it up again.
     val lastUser = view.items.indexOfLast { it is ChatItem.User }
-    val responseStart = (lastUser + 1).takeIf { lastUser >= 0 && it < view.items.size }?.plus(if (forkNote != null) 1 else 0)
-    val chatScroll = rememberChatScroll(listState, responseStart, view.items.getOrNull(lastUser)?.key, rowCount > 0)
+    val lastReply = view.items.indexOfLast { it is ChatItem.Assistant }.takeIf { it > lastUser }
+    val replyRow = lastReply?.plus(if (forkNote != null) 1 else 0)
+    val chatScroll = rememberChatScroll(listState, replyRow, lastReply?.let { view.items[it].key }, rowCount > 0)
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     LaunchedEffect(view.turnRunning, stopAt) {
