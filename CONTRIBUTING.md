@@ -296,6 +296,8 @@ Run the Docker command from the repository root. The tests:
   links, ported from the Android core tests.
 - `MarkdownTests`: the Markdown blocks the chat draws and bare URL links, ported from Android's
   `AutolinkTest`.
+- `ScheduleTextTests`: the schedule picker's choice (what it sends, starting a repeat now, restoring
+  it from a draft) and how schedules are described, ported from Android's `ScheduleTextTest`.
 
 The dependencies are swift-markdown (with swift-cmark), which parses chat messages, and Yams, for
 reading the scenario files in tests. Both are pinned to exact versions in `Package.swift` and

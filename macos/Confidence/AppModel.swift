@@ -45,17 +45,19 @@ struct SessionDraft: Codable, Hashable {
     var config = AgentConfigPatch()
     var updatedAt = 0
     var attachments: [DraftAttachment] = []
+    var schedule: ScheduleChoice?
 
-    init(id: String, projectId: String?, text: String, config: AgentConfigPatch, updatedAt: Int, attachments: [DraftAttachment]) {
+    init(id: String, projectId: String?, text: String, config: AgentConfigPatch, updatedAt: Int, attachments: [DraftAttachment], schedule: ScheduleChoice? = nil) {
         self.id = id
         self.projectId = projectId
         self.text = text
         self.config = config
         self.updatedAt = updatedAt
         self.attachments = attachments
+        self.schedule = schedule
     }
 
-    // Drafts saved before attachments existed have no `attachments`.
+    // Drafts saved before attachments or schedules existed have neither.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -64,6 +66,7 @@ struct SessionDraft: Codable, Hashable {
         config = try c.decodeIfPresent(AgentConfigPatch.self, forKey: .config) ?? AgentConfigPatch()
         updatedAt = try c.decodeIfPresent(Int.self, forKey: .updatedAt) ?? 0
         attachments = try c.decodeIfPresent([DraftAttachment].self, forKey: .attachments) ?? []
+        schedule = try c.decodeIfPresent(ScheduleChoice.self, forKey: .schedule)
     }
 
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
@@ -344,11 +347,14 @@ final class AppModel {
     private func draftSession(_ item: OutboxItem) -> Session? {
         guard let id = item.input["sessionId"]?.stringValue else { return nil }
         let files = (item.input["attachments"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }
+        let prompt = item.input["prompt"]?.stringValue ?? ""
+        let scheduled = item.input["schedule"].flatMap { try? ProtocolJSON.decode(ScheduleInput.self, from: $0) }
         return Session(
             id: id, projectId: item.input["projectId"]?.stringValue,
-            title: Self.sessionTitle(item.input["prompt"]?.stringValue ?? "", files: files),
-            status: .idle, config: AgentConfig(agent: "", permissions: .ask),
-            createdAt: item.createdAt, lastActivityAt: item.createdAt, lastSequence: 0
+            title: Self.sessionTitle(prompt, files: files),
+            status: scheduled != nil ? .scheduled : .idle, config: AgentConfig(agent: "", permissions: .ask),
+            createdAt: item.createdAt, lastActivityAt: item.createdAt, lastSequence: 0,
+            schedule: scheduled.map { Schedule(runAt: $0.runAt ?? item.createdAt, prompt: prompt, recurrence: $0.recurrence, repeat: $0.repeat ?? .newSession) }
         )
     }
 

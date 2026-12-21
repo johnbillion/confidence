@@ -1,7 +1,7 @@
 import ConfidenceCore
 import SwiftUI
 
-/// Pick a project (the last one used is preselected), type, send. The text is kept as a draft until sent.
+/// Pick a project (the last one used is preselected), type, send, now or on a schedule. The text is kept as a draft until sent.
 struct NewSessionScreen: View {
     @Environment(AppModel.self) private var model
     let projectId: String?
@@ -13,6 +13,8 @@ struct NewSessionScreen: View {
     @State private var text = ""
     @State private var files: [DraftAttachment] = []
     @State private var patch = AgentConfigPatch()
+    @State private var schedule: ScheduleChoice?
+    @State private var scheduling = false
     @State private var loaded = false
 
     var body: some View {
@@ -25,12 +27,27 @@ struct NewSessionScreen: View {
                 }
                 .fixedSize()
                 .hoverHighlight()
+                Button { scheduling = true } label: {
+                    Label(schedule?.describe() ?? "Start Now", systemImage: "clock")
+                }
+                .hoverHighlight()
+                .accessibilityIdentifier("schedule-picker")
+                if schedule != nil {
+                    Button { schedule = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(QuietButtonStyle())
+                        .help("Start now instead")
+                        .accessibilityLabel("Start now instead")
+                        .accessibilityIdentifier("schedule-clear")
+                }
                 Spacer()
             }
             .padding(16)
             Spacer()
             Divider()
-            Composer(text: $text, files: $files) { _ in send() }
+            Composer(text: $text, files: $files, schedule: { scheduling = true }) { _ in send() }
+        }
+        .sheet(isPresented: $scheduling) {
+            ScheduleSheet(initial: schedule ?? .defaultChoice(), allowNewSession: true) { c, _ in schedule = c }
         }
         .navigationTitle("New Session")
         .toolbar {
@@ -50,7 +67,7 @@ struct NewSessionScreen: View {
         }
         .onAppear(perform: load)
         .onDisappear(perform: save)
-        .task(id: "\(text)/\(picked ?? "")/\(patch.hashValue)/\(files.map(\.id))") {
+        .task(id: "\(text)/\(picked ?? "")/\(patch.hashValue)/\(files.map(\.id))/\(schedule.hashValue)") {
             guard loaded else { return }
             try? await Task.sleep(for: .milliseconds(400))
             save()
@@ -70,12 +87,13 @@ struct NewSessionScreen: View {
         text = saved?.text ?? ""
         files = saved?.attachments ?? []
         patch = saved?.config ?? AgentConfigPatch()
+        schedule = saved?.schedule?.restored()
         loaded = true
     }
 
     private func save() {
         guard loaded else { return }
-        model.saveSessionDraft(server.key, SessionDraft(id: sessionId, projectId: picked, text: text, config: patch, updatedAt: Int(Date().timeIntervalSince1970 * 1000), attachments: files))
+        model.saveSessionDraft(server.key, SessionDraft(id: sessionId, projectId: picked, text: text, config: patch, updatedAt: Int(Date().timeIntervalSince1970 * 1000), attachments: files, schedule: schedule))
     }
 
     private func send() {
@@ -87,10 +105,12 @@ struct NewSessionScreen: View {
         if let project, project.kind == .project { input["projectId"] = .string(project.id) }
         if case .object(let c) = AppModel.json(patch), !c.isEmpty { input["config"] = .object(c) }
         if !files.isEmpty { input["attachments"] = .array(files.map(\.input)) }
+        if let schedule { input["schedule"] = AppModel.json(schedule.input) }
         model.run(Operations.sessionsCreate, .object(input))
         loaded = false
         text = ""
         files = []
+        schedule = nil
         model.discardSessionDraft(server.key, sessionId)
         model.route = .session(sessionId)
     }
