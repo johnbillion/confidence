@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Network } from '../src/core/platform.ts';
 import { operations, PROTOCOL_VERSION, type OperationName, type ScheduleInput } from '../src/core/protocol.ts';
-import { sessionLinkText } from '../src/core/links.ts';import { absent, allTestIds, byTestId, eventually, gone, launch, settle, type Launched } from './ui.tsx';
+import { sessionLinkText } from '../src/core/links.ts';
+import { browserRouter } from '../src/app/ui/app.tsx';
+import { absent, allTestIds, byTestId, eventually, gone, launch, settle, type Launched } from './ui.tsx';
 
 async function home(t: Launched) {
   await eventually(() => byTestId('new-session'));
@@ -263,12 +265,50 @@ await run('a session address opens the session', async (t) => {
   const id = [...t.server.sessions.keys()][0]!;
   back();
   await eventually(() => byTestId('new-session'));
-  t.router.open(`#/session/fake/${id}`);
+  t.router.open(`/session/fake/${id}`);
   await said('address me');
   // Back goes to Home.
   back();
   await eventually(() => byTestId('new-session'));
 });
+
+const address = () => location.pathname + location.search + location.hash;
+
+test('an old hash address is replaced with its path', () => {
+  history.replaceState(null, '', '/#/session/fake/s%201');
+  browserRouter();
+  assert.equal(address(), '/session/fake/s%201');
+  history.replaceState(null, '', '/#/new?project=p1');
+  browserRouter();
+  assert.equal(address(), '/new?project=p1');
+  history.replaceState(null, '', '/');
+});
+
+await run('an old hash address opens its screen', async () => {
+  assert.equal(address(), '/settings');
+  await eventually(() => byTestId('open-undo-history'));
+}, { browserHistory: true, path: '/#/settings' });
+
+await run('screens are in the browser history, and Back and Forward follow it', async () => {
+  await eventually(() => byTestId('new-session'));
+  fireEvent.click(byTestId('open-settings'));
+  await eventually(() => byTestId('open-undo-history'));
+  assert.equal(address(), '/settings');
+  fireEvent.click(byTestId('open-undo-history'));
+  await eventually(() => assert.equal(address(), '/undo'));
+  history.back();
+  await eventually(() => byTestId('open-undo-history'));
+  assert.equal(address(), '/settings');
+  history.back();
+  await eventually(() => byTestId('new-session'));
+  assert.equal(address(), '/');
+  history.forward();
+  await eventually(() => byTestId('open-undo-history'));
+  // The app's own Back button goes back in the history too.
+  back();
+  await eventually(() => byTestId('new-session'));
+  assert.equal(address(), '/');
+}, { browserHistory: true });
 
 await run("a project's icon shows next to its name", async (t) => {
   // A 1×1 PNG.

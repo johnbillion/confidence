@@ -66,6 +66,42 @@ test('the server serves the web app to tailnet devices only', async () => {
   }
 });
 
+test("the app's paths get index.html, without hiding files, the WebSocket or health checks", async () => {
+  const server = await startServer();
+  try {
+    const dir = join(server.dir, 'web');
+    mkdirSync(join(dir, 'js'), { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>Confidence</title>');
+    writeFileSync(join(dir, 'styles.css'), 'body {}');
+    writeFileSync(join(dir, 'js', 'main.js'), 'export {};');
+    server.app.config.webDir = dir;
+    const base = server.url.replace('ws://', 'http://').replace(/\/ws$/, '');
+
+    for (const path of ['/session/server-1/session-1', '/session/s1', '/new?project=p1', '/project/p1', '/settings', '/terminal/s1', '/add-server']) {
+      const res = await get(`${base}${path}`, deviceHeaders);
+      assert.equal(res.status, 200, path);
+      assert.match(res.type ?? '', /text\/html/, path);
+      assert.match(res.body, /Confidence/, path);
+    }
+
+    const css = await get(`${base}/styles.css`, deviceHeaders);
+    assert.match(css.type ?? '', /text\/css/);
+    assert.equal(css.body, 'body {}');
+    assert.equal((await get(`${base}/js/main.js`, deviceHeaders)).body, 'export {};');
+    // A missing file is a 404, not the page, so a stale script reference fails plainly.
+    const missing = await get(`${base}/js/gone.js`, deviceHeaders);
+    assert.equal(missing.status, 404);
+    assert.doesNotMatch(missing.body, /Confidence/);
+    assert.equal((await get(`${base}/session/server-1/%E0%A4%A`, deviceHeaders)).status, 400);
+
+    assert.equal((await get(`${base}/healthz`)).body, 'ok\n');
+    const ws = await Client.connect(server.url, deviceHeaders);
+    ws.close();
+  } finally {
+    await server.close();
+  }
+});
+
 test('a missing web build says how to build it', async () => {
   const server = await startServer();
   try {

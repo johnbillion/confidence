@@ -40,15 +40,31 @@ export function originAllowed(origin: string | undefined, publicUrl: string | nu
   return own.hostname.endsWith('.ts.net') && o.hostname.endsWith(suffix) && !o.hostname.slice(0, -suffix.length).includes('.');
 }
 
-/** Sends a file from the web app folder. Unknown paths get index.html, so the app's own routes load. */
+/**
+ * Sends a file from the web app folder. Other paths are the app's own (`/session/<server>/<id>`)
+ * and get index.html, except ones that name a file, such as a missing script, which get a 404.
+ */
 export function serveWeb(dir: string, req: IncomingMessage, res: ServerResponse): void {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { allow: 'GET, HEAD' });
     res.end();
     return;
   }
-  const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
-  const file = resolveFile(dir, path) ?? resolveFile(dir, '/index.html');
+  let path: string;
+  try {
+    path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+  } catch {
+    res.writeHead(400, { 'content-type': 'text/plain' });
+    res.end('Bad path\n');
+    return;
+  }
+  const isAppRoute = extname(path) === '';
+  const file = resolveFile(dir, path) ?? (isAppRoute ? resolveFile(dir, '/index.html') : null);
+  if (!file && !isAppRoute) {
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    res.end('Not found\n');
+    return;
+  }
   if (!file) {
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('The web app is not built. Run: npm run build -w web\n');

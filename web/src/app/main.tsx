@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { screenHash } from './ui/context.ts';
+import { screenPath } from './ui/context.ts';
 import { realClock } from '../core/platform.ts';
 import { browserNetwork, browserNotifier, watchPage, webSocketTransport } from './browser.ts';
 import { Hub } from './hub.ts';
@@ -18,7 +18,7 @@ const hub = new Hub({
   notifier: browserNotifier,
   // A session's notification shows unless the user is looking at that session now.
   visible: () => visible() && document.hasFocus(),
-  openSession: (serverKey, sessionId) => router.open(screenHash({ name: 'session', serverKey, sessionId })),
+  openSession: (serverKey, sessionId) => router.open(screenPath({ name: 'session', serverKey, sessionId })),
 });
 
 watchPage(hub, window, document);

@@ -36,40 +36,42 @@ export type Screen =
 
 const enc = encodeURIComponent;
 
-export function screenHash(s: Screen): string {
+/** A screen's address: a path, with a query for the new session screen. */
+export function screenPath(s: Screen): string {
   switch (s.name) {
     case 'home':
-      return '#/';
+      return '/';
     case 'newSession': {
       const q = new URLSearchParams();
       if (s.projectId) q.set('project', s.projectId);
       if (s.draftId) q.set('draft', s.draftId);
       const qs = q.toString();
-      return `#/new${qs ? `?${qs}` : ''}`;
+      return `/new${qs ? `?${qs}` : ''}`;
     }
     case 'session':
-      return s.serverKey ? `#/session/${enc(s.serverKey)}/${enc(s.sessionId)}` : `#/session/${enc(s.sessionId)}`;
+      return s.serverKey ? `/session/${enc(s.serverKey)}/${enc(s.sessionId)}` : `/session/${enc(s.sessionId)}`;
     case 'project':
-      return `#/project/${enc(s.projectId)}`;
+      return `/project/${enc(s.projectId)}`;
     case 'newProject':
-      return '#/new-project';
+      return '/new-project';
     case 'trash':
-      return '#/trash';
+      return '/trash';
     case 'settled':
-      return '#/settled';
+      return '/settled';
     case 'settings':
-      return '#/settings';
+      return '/settings';
     case 'undoHistory':
-      return '#/undo';
+      return '/undo';
     case 'terminal':
-      return `#/terminal/${enc(s.sessionId)}`;
+      return `/terminal/${enc(s.sessionId)}`;
     case 'addServer':
-      return '#/add-server';
+      return '/add-server';
   }
 }
 
-export function parseHash(hash: string): Screen {
-  const raw = hash.replace(/^#/, '') || '/';
+/** Reads a path from `screenPath`. An old `#/…` hash address reads the same. */
+export function parsePath(address: string): Screen {
+  const raw = address.replace(/^#/, '') || '/';
   const [path = '/', query = ''] = raw.split('?');
   const parts = path.split('/').filter(Boolean).map((p) => {
     try {
