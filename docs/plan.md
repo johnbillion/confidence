@@ -429,6 +429,7 @@ A long press on the send button offers Fork. It makes a new session with the his
 - [x] App never hides the fork action and shows why when it cannot run
 - [x] App: fork moves to the send button's long press menu (alongside queueing a message), and messages no longer have their own Fork button
 - [x] `sessions.fork` takes an optional first message (text and attachments) for the new session
+- [x] App: opening the send button's long press menu keeps the keyboard up, so the layout doesn't jump
 
 **Server**
 

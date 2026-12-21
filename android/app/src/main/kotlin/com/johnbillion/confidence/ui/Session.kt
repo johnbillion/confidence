@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import com.johnbillion.confidence.DraftAttachment
 import com.johnbillion.confidence.Hub
 import com.johnbillion.confidence.ServerState
@@ -273,7 +274,8 @@ private fun SendButton(canSend: Boolean, onSend: () -> Unit, options: List<SendO
                 .testTag("send"),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = tint) }
-        DropdownMenu(menu, { menu = false }) {
+        // Not focusable, so the message box keeps focus and the keyboard stays up instead of the layout jumping.
+        DropdownMenu(menu, { menu = false }, properties = PopupProperties(focusable = false)) {
             options.forEach { o ->
                 DropdownMenuItem(
                     text = { Text(o.label) },
