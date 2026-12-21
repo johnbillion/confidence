@@ -468,6 +468,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 - [x] Chat scrolling: the stop is at the top of the latest agent message, not of everything since the user's message, so in a long turn with tool calls following only pauses while one message is taller than the screen, and the agent's next message picks it up again. A new agent message no longer overrides a pause from scrolling up
 - [x] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
 - [x] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
+- [x] Chat scrolling: while a turn runs, the chat always follows the bottom, and only scrolling up pauses it. When the turn ends (finished or waiting for the user) on an agent message taller than the screen, the chat scrolls back once to the message's top. Replaces the stop at the top of the latest agent message
 - [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
 - [x] Question cards show the question text once, not as both the title and the prompt
 - [x] Answered question cards show the chosen answers, not "Send"

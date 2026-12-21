@@ -29,6 +29,9 @@ import com.johnbillion.confidence.protocol.Project
 import com.johnbillion.confidence.protocol.ProjectIconInfo
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ToolCallEvent
+import com.johnbillion.confidence.protocol.TurnEndedEvent
+import com.johnbillion.confidence.protocol.TurnOutcome
+import com.johnbillion.confidence.protocol.TurnStartedEvent
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.johnbillion.confidence.protocol.OperationKind
@@ -232,27 +235,45 @@ class FlowsTest {
 
     /** Lazy rows off screen don't exist at all, so "not shown" covers both. */
     private fun shown(text: String): Boolean =
-        compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() && runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess
+        compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() &&
+            runCatching { compose.onNodeWithText(text, substring = true).assertIsDisplayed() }.isSuccess
 
     @Test
-    fun aLongMessageIsFollowedOnlyUntilItsTopReachesTheTopOfTheScreen() {
+    fun whileATurnRunsTheChatFollowsTheBottom() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("do lots")
+            compose.waitUntilAtLeastOneExists(hasText("You said: do lots"), 10_000)
+            val id = t.graph.hub.state.value.current!!.sessions.single().id
+            agentSends(t, id, TurnStartedEvent(turnId = "t2"))
+            agentSends(t, id, MessageEvent(itemId = "short", text = "On it"))
+            repeat(30) { agentSends(t, id, tool("tool $it")) }
+            assertTrue(shown("tool 29"))
+            agentSends(t, id, longMessage("middle"))
+            assertTrue(shown("middle line 80"))
+            agentSends(t, id, tool("tool after the long message"))
+            assertTrue(shown("tool after the long message"))
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aLongFinalMessageIsShownFromItsTopWhenTheTurnEnds() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {
             startSession("tell me a lot")
             compose.waitUntilAtLeastOneExists(hasText("You said: tell me a lot"), 10_000)
             val id = t.graph.hub.state.value.current!!.sessions.single().id
+            agentSends(t, id, TurnStartedEvent(turnId = "t2"))
             agentSends(t, id, longMessage("reply"))
-            agentSends(t, id, tool("tool after the reply"))
+            assertTrue(shown("reply line 80"))
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
+
+            agentSends(t, id, TurnEndedEvent(turnId = "t2", outcome = TurnOutcome.Completed))
             val top = compose.onNodeWithText("reply line 1", substring = true).getBoundsInRoot().top
             // The row's own padding sits above the text.
             assertEquals(compose.onNodeWithTag("chat").getBoundsInRoot().top.value + 4f, top.value, 1f)
-            assertFalse(shown("tool after the reply"))
             compose.onNodeWithTag("jump-to-bottom").assertIsDisplayed()
-
-            // The agent's next message picks following up again.
-            agentSends(t, id, MessageEvent(itemId = "next", text = "Next message"))
-            assertTrue(shown("Next message"))
-            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
         }
     }
 
@@ -265,8 +286,8 @@ class FlowsTest {
             val id = t.graph.hub.state.value.current!!.sessions.single().id
             compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
             agentSends(t, id, longMessage("one"))
-            compose.onNodeWithTag("jump-to-bottom").performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
+            assertTrue(shown("one line 80"))
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
 
             // At the bottom, new content is followed.
             agentSends(t, id, tool("tool a"))
