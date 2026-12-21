@@ -63,6 +63,9 @@ async function backingOff(t: Started) {
   t.server.reachable = false;
   t.server.cutAll();
   t.clock.advance(60_000);
+  // The backoff is at its cap by now, but jitter can leave the next retry close. Stepping just past
+  // it makes it fail, and the one after is at least half the cap away.
+  t.clock.advance((await t.state()).connection.nextRetryAt! - t.clock.now() + 1);
   const c = (await t.state()).connection;
   assert.equal(c.status, 'serverUnreachable');
   assert.ok(c.nextRetryAt! - t.clock.now() > 5_000, 'the next retry is not due for a while');
