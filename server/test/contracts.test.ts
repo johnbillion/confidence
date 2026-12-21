@@ -362,7 +362,18 @@ const contracts: Contracts = {
     },
     { name: 'needs a prompt for a new schedule', input: async (c) => ({ sessionId: await c.session(), schedule: { runAt: c.server.app.clock.now() + 60_000 } }), error: 'invalid_input' },
   ],
-  'sessions.settle': [{ name: 'settles and keeps history', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => { assert.equal(o.session.status, 'settled'); assert.ok(o.session.lastSequence > 0); } }],
+  'sessions.settle': [
+    { name: 'settles and keeps history', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => { assert.equal(o.session.status, 'settled'); assert.ok(o.session.lastSequence > 0); } },
+    {
+      name: 'refuses a session that has not started yet',
+      input: async (c) => {
+        const sessionId = newId('s-');
+        await c.run('sessions.create', { sessionId, prompt: 'Later', schedule: { runAt: c.server.app.clock.now() + 3_600_000 } });
+        return { sessionId };
+      },
+      error: 'invalid_input',
+    },
+  ],
   'sessions.reopen': [
     {
       name: 'reopens a settled session',

@@ -409,6 +409,7 @@ export class FakeServer implements Transport {
       }
       case 'sessions.settle': {
         const x = this.session(req('sessionId'));
+        if (x.status === 'scheduled') throw new OpFail('invalid_input', "This session hasn't started yet");
         if (x.status === 'settled') return [{ session: x }, null];
         this.sessions.set(x.id, { ...x, status: 'settled' });
         this.emit(x.id, { type: 'settled' });
@@ -423,7 +424,8 @@ export class FakeServer implements Transport {
       }
       case 'sessions.delete': {
         const x = this.session(req('sessionId'));
-        const next: Session = { ...x, trashedAt: now, purgeAt: now + 30 * DAY, status: 'settled' };
+        // As on the server, a session that hasn't started stays scheduled, so a restore brings its schedule back.
+        const next: Session = { ...x, trashedAt: now, purgeAt: now + 30 * DAY, status: x.status === 'scheduled' ? 'scheduled' : 'settled' };
         this.sessions.set(x.id, next);
         return [{ session: next }, [{ sessionId: x.id }, `Moved ${x.title} to the trash`]];
       }

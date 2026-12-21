@@ -586,6 +586,55 @@ await run('edit and cancel a scheduled session', async (t) => {
   await eventually(() => assert.notEqual(onlySession(t).trashedAt, undefined));
 });
 
+async function scheduleOne(t: Launched, prompt: string) {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', prompt);
+  fireEvent.click(byTestId('schedule-picker'));
+  await eventually(() => byTestId('schedule-dialog'));
+  const when = tomorrowAt930();
+  type('schedule-date', when.date);
+  type('schedule-time', when.time);
+  fireEvent.click(byTestId('schedule-save'));
+  fireEvent.click(byTestId('send'));
+  await eventually(() => byTestId('schedule-edit'));
+  await eventually(() => assert.equal(onlySession(t).status, 'scheduled'));
+  return when;
+}
+
+await run('a scheduled session has no Settle in its menus', async (t) => {
+  await scheduleOne(t, 'no settling yet');
+  fireEvent.click(byTestId('session-menu'));
+  await eventually(() => byTestId('delete'));
+  gone('settle');
+  gone('unsettle');
+  back();
+  await eventually(() => byTestId('row-menu'));
+  fireEvent.click(byTestId('row-menu'));
+  await eventually(() => byTestId('row-delete'));
+  gone('row-settle');
+  gone('row-unsettle');
+});
+
+await run('swipe a scheduled session to cancel it, and Undo brings its schedule back', async (t) => {
+  const when = await scheduleOne(t, 'cancel by swipe');
+  back();
+  await eventually(() => byTestId('session-swipe'));
+  swipe(byTestId('session-swipe'), 300);
+  await eventually(() => gone('session-swipe'));
+  await eventually(() => assert.notEqual(onlySession(t).trashedAt, undefined));
+  assert.ok(t.server.ran.every((c) => c.op !== 'sessions.settle'));
+  await eventually(() => screen.getByText('Cancelled'));
+  fireEvent.click(byTestId('undo'));
+  await eventually(() => assert.equal(onlySession(t).trashedAt, undefined));
+  assert.equal(onlySession(t).status, 'scheduled');
+  assert.equal(onlySession(t).schedule?.runAt, when.at);
+  t.server.announceChanged('sessions');
+  await eventually(() => screen.getByText('cancel by swipe'));
+  await eventually(() => screen.getByText('Scheduled'));
+});
+
 await run('schedule a message in a started session, then stop the repeat', async (t) => {
   await startSession('first');
   await said('first');

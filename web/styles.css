@@ -429,6 +429,10 @@ h2 {
   background: var(--error);
 }
 
+.swipe-bg.swipe-cancel {
+  background: var(--muted);
+}
+
 .swipe-fg {
   position: relative;
   transition: transform 200ms ease;
