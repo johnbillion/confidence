@@ -230,7 +230,11 @@ data class ApprovalOption(
 data class Question(
     val id: String,
     val prompt: String,
+    /** A short label for the question, for tabs when there are several. */
+    val header: String? = null,
     val choices: List<String>? = null,
+    /** More than one choice may be picked. The answer is the picked choices joined with ", ". */
+    val multiSelect: Boolean? = null,
 )
 
 @Serializable

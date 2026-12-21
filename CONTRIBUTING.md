@@ -3,10 +3,14 @@
 [docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
 commit: tick what is built, add new items, and note decisions next to the area they belong to.
 
-CI runs the server tests, the Android unit tests and shared scenarios, the Android build, the
-macOS core tests and shared scenarios, the macOS app build, and a check that every shared scenario
-passes on both Android and macOS. The Compose UI tests need an emulator and the macOS UI tests need
-a logged-in Mac, so they run locally only.
+[docs/design.md](docs/design.md) is the visual design spec shared by the Android, macOS and web
+apps. UI changes follow it, and a change to a colour, shape or component updates it and every
+client together.
+
+CI runs the server tests, the web app's build and tests, the Android unit tests and shared
+scenarios, the Android build, the macOS core tests and shared scenarios, the macOS app build, and a
+check that every shared scenario passes on both Android and macOS. The Compose UI tests need an
+emulator and the macOS UI tests need a logged-in Mac, so they run locally only.
 
 ## Repository layout
 
@@ -16,12 +20,15 @@ a logged-in Mac, so they run locally only.
 - `android/`: the Android app (Kotlin, Jetpack Compose).
 - `macos/`: the macOS app, in progress. `macos/Confidence.xcodeproj` is the SwiftUI app and
   `macos/ConfidenceCore` the Swift sync core.
-- `scenarios/`: client behaviour scenarios shared by the Android and macOS tests and future clients.
+- `web/`: the web app (TypeScript, Preact), served by the server.
+- `scenarios/`: client behaviour scenarios shared by the Android, macOS and web tests and future
+  clients.
 
 ## How it fits together
 
 ```
 Android app ──HTTPS/WebSocket over Tailscale──▶ tailscale serve ──▶ 127.0.0.1:7420 Confidence server
+Web app ──────┘                                                        (also serves the web app)
                                                                          │
                          Claude (Agent SDK) ◀───────────────────────────┤
                          Codex (codex app-server, JSON-RPC over stdio) ◀─┤
@@ -156,9 +163,9 @@ has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
-an approval, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
+an approval, several questions shown one at a time with one taking more than one choice, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
 (a new session and a message in an existing one), keeping an attached file in a draft and sending
-it with the message, the status column and project name in
+it with the message, the status label and project name in
 session lists, project icons, New session and Copy link in a session's menu, opening a
 `confidence://session` link, the warning for a server with a newer API version, chat scrolling (following a long message only to its top, pausing on
 scroll up, jump to bottom), Markdown in replies, and copying a message. `PairingTest` covers the
@@ -292,6 +299,40 @@ reading the scenario files in tests. Both are pinned to exact versions in `Packa
 CI runs these on a `macos-26` runner and builds the app and its UI tests. A parity job then
 compares which shared scenarios passed on Android and on macOS (`.github/scripts/scenario-parity.mjs`)
 and fails on any scenario missing, skipped or failing on either.
+
+## Web app
+
+The web app has the same features as the Android app. The plan's Web app section lists where it
+differs. It uses Preact, compiled by the repo's TypeScript with no bundler.
+
+- `web/src/core`: the sync core, a TypeScript port of `android/core` with no DOM use. Protocol
+  types come straight from `server/src/generated/protocol.ts`.
+- `web/src/app`: the app. `hub.ts` is the port of Android's `Hub`, `persist.ts` keeps everything in
+  IndexedDB, and `ui/` has the screens.
+- `web/scripts/build.ts`: compiles `src` into `web/dist`, copies the page, styles and the Preact and
+  jsQR files, and points `preact` imports at the copies. The server's CSP allows no inline scripts,
+  so there is no import map.
+
+```sh
+npm run build -w web       # builds web/dist, which the server serves at /
+npm run typecheck -w web
+npm test -w web            # sync core, shared scenarios and the screens
+```
+
+The server serves `web/dist`. Rebuild after a change and reload the page. Every request has the
+Tailscale check, so open it through `tailscale serve`, not at `127.0.0.1`. The fake-agent server
+above serves it too.
+
+`npm test -w web` plays every file in `scenarios/` against the sync core, with the same coverage
+test as Android, and tests the screens in happy-dom with `@testing-library/preact`, against the
+fake server. `test/ui-flows.test.tsx` covers the `FlowsTest` flows except chat scrolling, which
+needs real layout. `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification
+permission. Run just some flows with `ONLY='<part of a name>'`, for example
+`cd web && npx tsc -p tsconfig.test.json && ONLY=swipe node --test build/test/web/test/ui-flows.test.js`.
+
+In UI tests, never pass DOM nodes to `assert.equal` or `deepEqual`. Their failure message walks the
+whole happy-dom window and can use gigabytes of memory. Use `gone()` and `absent()` from
+`test/ui.tsx`.
 
 ## Changing the protocol
 

@@ -21,7 +21,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -63,10 +66,10 @@ fun ProjectScreen(projectId: String, nav: Nav, snackbar: SnackbarHostState) {
     val sessions = server.sessions.filter { it.trashedAt == null && if (isHome) it.projectId == null else it.projectId == projectId }
     Scaffold(
         topBar = {
-            BackBar(project.name, nav, icon = if (project.icon != null) ({ ProjectIcon(project, 28.dp, fallback = false) }) else null) {
+            BackBar(project.name, nav, icon = { ProjectBadge(project, 32.dp) }) {
                 // "No project" can't be renamed or removed.
                 if (!isHome) Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                    BarIconButton(Icons.Default.MoreVert, "More") { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                         DropdownMenuItem(text = { Text("Remove") }, onClick = {
@@ -80,13 +83,26 @@ fun ProjectScreen(projectId: String, nav: Nav, snackbar: SnackbarHostState) {
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { nav.go(Screen.NewSession(projectId)) }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("New session") })
+            ExtendedFloatingActionButton(
+                onClick = { nav.go(Screen.NewSession(projectId)) },
+                icon = { Icon(Icons.Default.Add, null) },
+                text = { Text("New session", fontWeight = FontWeight.SemiBold) },
+                shape = RoundedCornerShape(20.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             ConnectionBanner(server)
-            Text(if (isHome) "Sessions without a project share one folder: ${project.path}" else project.path, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
-            LazyColumn {
+            Text(
+                if (isHome) "Sessions without a project share one folder: ${project.path}" else project.path,
+                Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
                 items(sessions, key = { it.id }) { s -> SwipeableSessionRow(s, server, nav, showProject = false, keptOnStatusChange = true) }
             }
         }

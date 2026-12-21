@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -14,9 +15,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -76,7 +79,10 @@ fun SwipeableSessionRow(
 ) {
     val actions = LocalActions.current
     val scope = rememberCoroutineScope()
-    val state = rememberSwipeToDismissBoxState()
+    // Not rememberSwipeToDismissBoxState, which is saveable: the list restores it when an Undo brings
+    // the session back, so the row returned swiped away and SwipeToDismissBox ran onDismiss again.
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
     var pending by remember { mutableStateOf<Swipe?>(null) }
     val motion = if (playsRowMotion) actions.rowMotions[s.id] else null
     val height = remember { Animatable(if (motion == RowMotion.Expand) 0f else 1f) }
@@ -123,59 +129,69 @@ fun SwipeableSessionRow(
             actions.rowMotions.remove(s.id, m)
         }
     }
-    SwipeToDismissBox(
-        state = state,
-        modifier = Modifier
-            .testTag("session-swipe")
+    // The margins sit inside the collapse, so they collapse with the card, but outside the swipe
+    // area, so a swipe starts on the card.
+    Box(
+        Modifier
             .clipToBounds()
             .layout { measurable, constraints ->
                 val p = measurable.measure(constraints)
                 layout(p.width, (p.height * height.value).roundToInt()) { p.place(0, 0) }
+            }
+            .padding(horizontal = 14.dp, vertical = 5.dp),
+    ) {
+        SwipeToDismissBox(
+            state = state,
+            modifier = Modifier.testTag("session-swipe").clip(MaterialTheme.shapes.large),
+            enableDismissFromStartToEnd = known || pending != null,
+            enableDismissFromEndToStart = true,
+            onDismiss = { value ->
+                // It can fire again while the row is held open. By then the session may have flipped
+                // (settled to unsettled), which would run the opposite action.
+                if (pending != null) return@SwipeToDismissBox
+                val swipe = if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart
+                if (swipe != null && known) {
+                    pending = swipe
+                    val leaves = swipe == Swipe.Delete || !keptOnStatusChange
+                    // The list drops the row as soon as the change lands, so the row collapses before
+                    // the change is sent. The finally block still sends it if the row leaves mid-collapse.
+                    scope.launch {
+                        try {
+                            if (leaves) height.animateTo(0f, tween(COLLAPSE_MS))
+                        } finally {
+                            actions.run(swipe.op, json("sessionId" to s.id), swipe.done)
+                        }
+                    }
+                } else {
+                    scope.launch { state.reset() }
+                }
             },
-        enableDismissFromStartToEnd = known || pending != null,
-        enableDismissFromEndToStart = true,
-        onDismiss = { value ->
-            // It can fire again while the row is held open. By then the session may have flipped
-            // (settled to unsettled), which would run the opposite action.
-            if (pending != null) return@SwipeToDismissBox
-            val swipe = if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart
-            if (swipe != null && known) {
-                pending = swipe
-                val leaves = swipe == Swipe.Delete || !keptOnStatusChange
-                // The list drops the row as soon as the change lands, so the row collapses before
-                // the change is sent. The finally block still sends it if the row leaves mid-collapse.
-                scope.launch {
-                    try {
-                        if (leaves) height.animateTo(0f, tween(COLLAPSE_MS))
-                    } finally {
-                        actions.run(swipe.op, json("sessionId" to s.id), swipe.done)
+            backgroundContent = {
+                val swipe = when (state.dismissDirection) {
+                    SwipeToDismissBoxValue.StartToEnd -> pending ?: startToEnd
+                    SwipeToDismissBoxValue.EndToStart -> pending ?: endToStart
+                    else -> null
+                }
+                if (swipe != null) {
+                    val delete = swipe == Swipe.Delete
+                    val colors = LocalStatusColors.current
+                    val tone = when (swipe) {
+                        Swipe.Settle -> colors.unsettled
+                        Swipe.Unsettle -> colors.running
+                        Swipe.Delete -> colors.error
+                    }
+                    Row(
+                        Modifier.fillMaxSize().background(tone.accent).padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, if (delete) Alignment.End else Alignment.Start),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(swipe.icon, null, tint = tone.onAccent)
+                        Text(swipe.label, color = tone.onAccent)
                     }
                 }
-            } else {
-                scope.launch { state.reset() }
-            }
-        },
-        backgroundContent = {
-            val swipe = when (state.dismissDirection) {
-                SwipeToDismissBoxValue.StartToEnd -> pending ?: startToEnd
-                SwipeToDismissBoxValue.EndToStart -> pending ?: endToStart
-                else -> null
-            }
-            if (swipe != null) {
-                val delete = swipe == Swipe.Delete
-                val bg = if (delete) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
-                val fg = if (delete) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
-                Row(
-                    Modifier.fillMaxSize().background(bg).padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, if (delete) Alignment.End else Alignment.Start),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(swipe.icon, null, tint = fg)
-                    Text(swipe.label, color = fg)
-                }
-            }
-        },
-    ) {
-        SessionRow(s, server, nav, showProject)
+            },
+        ) {
+            SessionRow(s, server, nav, showProject)
+        }
     }
 }

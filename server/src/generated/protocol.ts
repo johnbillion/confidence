@@ -153,7 +153,11 @@ export type ApprovalOption = {
 export type Question = {
   id: string;
   prompt: string;
+  /** A short label for the question, for tabs when there are several. */
+  header?: string;
   choices?: string[];
+  /** More than one choice may be picked. The answer is the picked choices joined with ", ". */
+  multiSelect?: boolean;
 };
 
 export type NoticeLevel = "info" | "warning" | "error";
@@ -1406,11 +1410,19 @@ export const schemaTypes: Record<string, unknown> = {
       "prompt": {
         "type": "string"
       },
+      "header": {
+        "description": "A short label for the question, for tabs when there are several.",
+        "type": "string"
+      },
       "choices": {
         "type": "array",
         "items": {
           "type": "string"
         }
+      },
+      "multiSelect": {
+        "description": "More than one choice may be picked. The answer is the picked choices joined with \", \".",
+        "type": "boolean"
       }
     },
     "required": [
