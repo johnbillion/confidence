@@ -422,6 +422,170 @@ await run('a notification shows when a session needs you while the tab is hidden
   await eventually(() => t.notifier.shown.find((n) => n.title === 'Needs you') ?? assert.fail('no notification'));
 }, { visible: false });
 
+const ranInput = (t: Launched, op: string) => [...t.server.ran].reverse().find((c) => c.op === op)?.input as Record<string, unknown> | undefined;
+const onlySession = (t: Launched) => [...t.server.sessions.values()][0]!;
+
+/** Tomorrow at 09:30 in local time, as the date and time inputs take it. */
+function tomorrowAt930() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(9, 30, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return { at: d.getTime(), date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: '09:30' };
+}
+
+await run('schedule a new session to start later', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('schedule-picker'));
+  assert.equal(byTestId('schedule-picker').textContent, 'Start now');
+  type('message-input', 'nightly report');
+  fireEvent.click(byTestId('schedule-picker'));
+  await eventually(() => byTestId('schedule-dialog'));
+  const when = tomorrowAt930();
+  type('schedule-date', when.date);
+  type('schedule-time', when.time);
+  fireEvent.click(byTestId('schedule-save'));
+  await eventually(() => gone('schedule-dialog'));
+  assert.match(byTestId('schedule-picker').textContent ?? '', /^Tomorrow, /);
+  fireEvent.click(byTestId('send'));
+  await eventually(() => assert.equal(onlySession(t).status, 'scheduled'));
+  assert.equal(onlySession(t).schedule?.runAt, when.at);
+  assert.equal(onlySession(t).schedule?.repeat, 'newSession');
+  await eventually(() => assert.match(byTestId('schedule-summary').textContent ?? '', /^Starts tomorrow, /));
+  gone('message-input');
+  fireEvent.click(byTestId('session-menu'));
+  gone('settle');
+});
+
+await run('a new session scheduled offline shows its schedule before the server has it', async (t) => {
+  await home(t);
+  t.network.set(Network.offline);
+  await settle();
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', 'offline plan');
+  fireEvent.click(byTestId('schedule-picker'));
+  await eventually(() => byTestId('schedule-dialog'));
+  const when = tomorrowAt930();
+  type('schedule-date', when.date);
+  type('schedule-time', when.time);
+  fireEvent.click(byTestId('schedule-save'));
+  fireEvent.click(byTestId('send'));
+  await eventually(() => assert.match(byTestId('schedule-summary').textContent ?? '', /^Starts tomorrow, /));
+  gone('message-input');
+  assert.equal(t.server.sessions.size, 0);
+  t.network.set(Network.online);
+  await eventually(() => assert.equal(onlySession(t).schedule?.runAt, when.at), 6_000);
+});
+
+await run('the schedule picker can go back to starting now', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', 'now please');
+  fireEvent.click(byTestId('send-more'));
+  fireEvent.click(byTestId('send-schedule'));
+  await eventually(() => byTestId('schedule-dialog'));
+  fireEvent.click(byTestId('schedule-save'));
+  await eventually(() => byTestId('schedule-clear'));
+  fireEvent.click(byTestId('schedule-clear'));
+  await eventually(() => assert.equal(byTestId('schedule-picker').textContent, 'Start now'));
+  fireEvent.click(byTestId('send'));
+  await said('now please');
+  assert.equal(ranInput(t, 'sessions.create')?.schedule, undefined);
+});
+
+await run('a repeating new session picks its unit, interval and weekdays', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', 'standup notes');
+  fireEvent.click(byTestId('schedule-picker'));
+  await eventually(() => byTestId('schedule-dialog'));
+  fireEvent.click(byTestId('repeat-week'));
+  type('repeat-every', '0');
+  await eventually(() => assert.equal((byTestId('schedule-save') as HTMLButtonElement).disabled, true));
+  type('repeat-every', '2');
+  fireEvent.click(byTestId('weekday-5'));
+  fireEvent.click(byTestId('weekday-1'));
+  fireEvent.click(byTestId('repeat-same-session'));
+  fireEvent.click(byTestId('schedule-save'));
+  await eventually(() => gone('schedule-dialog'));
+  assert.match(byTestId('schedule-picker').textContent ?? '', /^Every 2 weeks on .+, .+ from /);
+  fireEvent.click(byTestId('send'));
+  await eventually(() => assert.equal(onlySession(t).status, 'scheduled'));
+  const s = onlySession(t).schedule!;
+  assert.equal(s.repeat, 'sameSession');
+  assert.deepEqual({ every: s.recurrence?.every, unit: s.recurrence?.unit, weekdays: s.recurrence?.weekdays }, { every: 2, unit: 'week', weekdays: [1, 5] });
+  assert.equal(s.recurrence?.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+});
+
+await run('edit and cancel a scheduled session', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', 'later');
+  fireEvent.click(byTestId('schedule-picker'));
+  await eventually(() => byTestId('schedule-dialog'));
+  fireEvent.click(byTestId('schedule-save'));
+  fireEvent.click(byTestId('send'));
+  await eventually(() => byTestId('schedule-edit'));
+  await eventually(() => assert.equal(onlySession(t).status, 'scheduled'));
+  fireEvent.click(byTestId('schedule-edit'));
+  await eventually(() => byTestId('schedule-prompt'));
+  type('schedule-prompt', 'later, changed');
+  fireEvent.click(byTestId('repeat-day'));
+  fireEvent.click(byTestId('schedule-save'));
+  await eventually(() => assert.equal(onlySession(t).schedule?.prompt, 'later, changed'));
+  assert.equal(onlySession(t).schedule?.recurrence?.unit, 'day');
+  await eventually(() => assert.match(byTestId('schedule-summary').textContent ?? '', /^Every day, a new session each time\. Next: /));
+  assert.equal(byTestId('schedule-stop').textContent, 'Cancel');
+  fireEvent.click(byTestId('schedule-stop'));
+  await eventually(() => assert.notEqual(onlySession(t).trashedAt, undefined));
+});
+
+await run('schedule a message in a started session, then stop the repeat', async (t) => {
+  await startSession('first');
+  await said('first');
+  fireEvent.click(byTestId('send-more'));
+  fireEvent.click(byTestId('send-schedule'));
+  await eventually(() => screen.getByText('Type the message to schedule first.'));
+  gone('schedule-dialog');
+  type('message-input', 'check the build');
+  fireEvent.click(byTestId('send-more'));
+  fireEvent.click(byTestId('send-schedule'));
+  await eventually(() => byTestId('schedule-dialog'));
+  assert.equal((byTestId('schedule-prompt') as HTMLTextAreaElement).value, 'check the build');
+  // Only a session that hasn't started can start a new session each run.
+  fireEvent.click(byTestId('repeat-hour'));
+  gone('repeat-new-session');
+  fireEvent.click(byTestId('schedule-save'));
+  await eventually(() => assert.equal(onlySession(t).schedule?.prompt, 'check the build'));
+  assert.equal(onlySession(t).schedule?.repeat, 'sameSession');
+  assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, '');
+  await eventually(() => assert.match(byTestId('schedule-summary').textContent ?? '', /^Every hour, in this session\. Next: /));
+  assert.equal(byTestId('schedule-stop').textContent, 'Stop repeating');
+  fireEvent.click(byTestId('schedule-stop'));
+  await eventually(() => assert.equal(onlySession(t).schedule, undefined));
+  await eventually(() => gone('schedule-card'));
+  assert.equal(onlySession(t).trashedAt, undefined);
+});
+
+await run('files are only scheduled with a new session', async (t) => {
+  await startSession('first');
+  await said('first');
+  type('message-input', 'with a file');
+  const input = byTestId('file-input') as HTMLInputElement;
+  Object.defineProperty(input, 'files', { configurable: true, value: [new File(['hi'], 'notes.txt', { type: 'text/plain' })] });
+  fireEvent.change(input);
+  await eventually(() => byTestId('draft-attachment'));
+  fireEvent.click(byTestId('send-more'));
+  fireEvent.click(byTestId('send-schedule'));
+  await eventually(() => screen.getByText('Files can only be scheduled when starting a new session.'));
+  gone('schedule-dialog');
+});
+
 await run('no notification for the session on screen', async (t) => {
   await startSession('approve: deploy');
   await eventually(() => byTestId('option-allow'));

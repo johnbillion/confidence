@@ -115,7 +115,8 @@ later, and optionally repeat it every so many minutes, hours, days, weeks or mon
 start a new session each time or send the prompt again in the same session. Until it starts, the
 session shows as Scheduled; open it to edit the schedule or cancel it. In a session that has
 started, long press Send and pick "Schedule…" to send the typed message later or on a repeat; the
-card above the message box edits or stops it.
+card above the message box edits or stops it. In the web app, the same "Schedule…" option is in the
+menu next to Send.
 
 Schedules are kept on the server. If the server is off when a run is due, it runs once when the
 server starts and skips any other runs it missed.

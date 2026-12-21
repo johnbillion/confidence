@@ -522,7 +522,7 @@ To be added from the owner’s list.
 - [ ] Scheduled sessions: Compose UI tests in `FlowsTest` (schedule a new session, edit and cancel it, stop a repeat)
 - [ ] Scheduled sessions: keep a picked schedule in a new session's draft
 - [x] Scheduled sessions: the web and macOS fake servers handle `sessions.schedule` and scheduled `sessions.create`, their scenario runners check `runAt`, and both show the `scheduled` status, so the shared scenarios pass on every client
-- [ ] Scheduled sessions: scheduling UI in the web app (schedule a new session, edit and cancel it, schedule a message, stop a repeat)
+- [x] Scheduled sessions: scheduling UI in the web app (schedule a new session, edit and cancel it, schedule a message, stop a repeat). The same picker, card and send option as Android, with the browser's date and time inputs, and flows in `ui-flows.test.tsx`
 - [ ] Scheduled sessions: scheduling UI in the macOS app
 - [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
 - [x] Markdown rendering of chat messages

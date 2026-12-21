@@ -859,6 +859,59 @@ h2 {
   padding: 16px;
 }
 
+.new-session-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ------------------------------------------------------------------ schedules */
+
+.schedule-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text);
+}
+
+.schedule-when,
+.schedule-every {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.schedule-every .text-field {
+  width: 88px;
+}
+
+.text-field.invalid {
+  border-color: var(--error);
+}
+
+.schedule-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: auto;
+  margin: 6px 12px;
+}
+
+/* With no message box below it, the card is last and must clear the phone's gesture bar. */
+.schedule-card:last-child {
+  margin-bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+.schedule-prompt {
+  margin: 0;
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .chat-wrap {
   flex: 1;
   min-height: 0;
@@ -1028,6 +1081,7 @@ h2 {
 .message-box {
   border-top: 1px solid var(--line);
   padding: 8px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
   background: var(--bg);
 }
 
