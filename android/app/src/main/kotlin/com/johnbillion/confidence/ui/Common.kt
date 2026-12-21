@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -97,12 +98,41 @@ class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, pri
         return id
     }
 
+    /** Session rows the Active list animates the next time it shows them, keyed by session id. */
+    val rowMotions = mutableStateMapOf<String, RowMotion>()
+
+    private val afterCollapse = mutableMapOf<String, () -> Unit>()
+
+    /**
+     * Runs [op] once the session's row has collapsed out of the Active list. Sending it first would
+     * re-sort the row (a status change bumps its last activity) while it collapses. If no row plays
+     * the collapse, it runs anyway after two seconds.
+     */
+    fun runAfterCollapse(sessionId: String, op: String, input: JsonObject, done: String) {
+        rowMotions[sessionId] = RowMotion.Collapse
+        afterCollapse[sessionId] = { run(op, input, done) }
+        scope.launch {
+            delay(2_000)
+            if (afterCollapse.containsKey(sessionId)) {
+                collapsed(sessionId)
+                rowMotions.remove(sessionId, RowMotion.Collapse)
+            }
+        }
+    }
+
+    fun collapsed(sessionId: String) {
+        afterCollapse.remove(sessionId)?.invoke()
+    }
+
     fun tell(message: String) {
         scope.launch { snackbar.showSnackbar(message) }
     }
 }
 
-const val UNDO_SNACKBAR_MS = 5_000
+/** Set by the session menu: Settle collapses the row out of the Active list, Unsettle grows it in. */
+enum class RowMotion { Collapse, Expand }
+
+const val UNDO_SNACKBAR_MS = 4_000
 
 /** Indefinite because [AppSnackbarHost] times it out itself, in step with the countdown ring. */
 class UndoSnackbarVisuals(override val message: String) : SnackbarVisuals {
@@ -132,7 +162,7 @@ private fun UndoSnackbar(data: SnackbarData) {
         modifier = Modifier.padding(12.dp),
         action = {
             Box(
-                Modifier.padding(end = 4.dp).size(56.dp).clip(CircleShape).clickable(role = Role.Button) { data.performAction() },
+                Modifier.padding(end = 4.dp).size(44.dp).clip(CircleShape).clickable(role = Role.Button) { data.performAction() },
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(

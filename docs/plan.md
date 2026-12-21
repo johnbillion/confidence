@@ -164,7 +164,8 @@ Every destructive action can be undone, and anything that destroys data for good
 - [x] Every reversible action returns an undo entry; history list can undo later (server)
 - [x] App: short-lived Undo button
 - [x] App: undo history list
-- [x] App: the Undo toast lasts 5 s, with a ring around the Undo button that counts down (no numbers)
+- [x] App: the Undo toast lasts 4 s, with a ring around the Undo button that counts down (no numbers)
+- [x] App: the Undo ring fits inside the toast
 - [x] Undoing an action still in the outbox cancels it (reversible actions only; creates have no undo)
 - [x] Delete moves to trash (undo); trash empties after 30 days
 - [x] App shows days left in the trash
@@ -396,6 +397,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
 - [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
 - [x] App: the message box has no placeholder text
+- [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
 - [ ] App: a session's menu has New session, which opens the start screen with that session's project preselected
 
 **Fork a session**
