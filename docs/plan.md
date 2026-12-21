@@ -148,6 +148,7 @@ The client tells these apart and shows each plainly:
 1. [x] App: settings and the server's agent list are cached on the device, so settings show and a session's agent options can be changed while offline
 1. [x] WorkManager job with a network constraint flushes the outbox in the background
 1. [x] Android: `SyncEngine.onForeground` skips the ping and second socket while one from an earlier foreground is still running, so a quick background and foreground doesn't open a third socket and lose track of the second (fixed on the web in #40)
+1. [ ] macOS: the same guard in `SyncEngine.onForeground` in `ConfidenceCore` (fixed on the web in #40 and Android in #42)
 1. [ ] Close the WebSocket shortly after the app goes to the background, and rely on FCM pushes to wake it. Now the socket stays open, with the app's ping every 20 s and the server's every 15 s keeping the radio awake. Needs real FCM push (registration is still a stub)
 
 ## Undo and confirmation
