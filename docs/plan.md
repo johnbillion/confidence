@@ -346,6 +346,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 **Status**
 
 - [x] Send during a turn: steer if supported, otherwise queue
+- [ ] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead
 - [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
 - [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts
 - [x] App: label, icon and colour for the `background` status
@@ -418,6 +419,7 @@ Any message in a chat has “Fork from here”. It makes a new session with the 
 - [x] Fork stays in the same project and shares the working folder
 - [x] Fork during a running turn says why it cannot run
 - [x] App never hides the fork action and shows why when it cannot run
+- [ ] App: fork moves to the send button's long press menu (alongside queueing a message)
 
 **Server**
 
