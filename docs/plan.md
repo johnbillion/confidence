@@ -671,7 +671,7 @@ The web app has the same features and behaviour as the Android app. This section
 1. [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
 1. [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline
 1. [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
-1. [ ] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
+1. [x] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
 1. [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
 1. [x] Home: Active sessions, Settled sessions, projects
 1. [x] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts

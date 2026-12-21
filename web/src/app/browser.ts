@@ -1,6 +1,6 @@
 // The browser's side of the platform: WebSocket, network status and notifications.
 import { Network, type NetworkState, type Socket, type Transport, type TransportListener } from '../core/platform.ts';
-import type { NetworkSource, Notifier } from './hub.ts';
+import type { Hub, NetworkSource, Notifier } from './hub.ts';
 
 export const webSocketTransport: Transport = {
   connect(url: string, listener: TransportListener): Socket {
@@ -41,6 +41,21 @@ export const browserNetwork: NetworkSource = {
     addEventListener('offline', () => cb(Network.offline));
   },
 };
+
+/**
+ * Reconnects at once, skipping any backoff wait, when the network comes back or the tab is shown,
+ * as Android does on a network change or coming to the foreground. Reconnecting flushes the outbox.
+ */
+export function watchPage(hub: Pick<Hub, 'setForeground' | 'retryNow'>, win: EventTarget, doc: Document): () => void {
+  const shown = () => hub.setForeground(doc.visibilityState === 'visible');
+  const online = () => hub.retryNow();
+  doc.addEventListener('visibilitychange', shown);
+  win.addEventListener('online', online);
+  return () => {
+    doc.removeEventListener('visibilitychange', shown);
+    win.removeEventListener('online', online);
+  };
+}
 
 export const browserNotifier: Notifier = {
   allowed: () => typeof Notification !== 'undefined' && Notification.permission === 'granted',
