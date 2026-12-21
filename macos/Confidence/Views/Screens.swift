@@ -1,0 +1,324 @@
+import ConfidenceCore
+import SwiftUI
+
+/// Pick a project (the last one used is preselected), type, send. The text is kept as a draft until sent.
+struct NewSessionScreen: View {
+    @Environment(AppModel.self) private var model
+    let projectId: String?
+    let draftId: String?
+    let server: ServerState
+
+    @State private var sessionId = ""
+    @State private var picked: String?
+    @State private var text = ""
+    @State private var patch = AgentConfigPatch()
+    @State private var loaded = false
+
+    var body: some View {
+        let projects = sortedProjects(server)
+        let config = applyPatch(model.defaultConfig(server.key), patch)
+        VStack(spacing: 0) {
+            HStack {
+                Picker("Project", selection: $picked) {
+                    ForEach(projects, id: \.id) { p in Text(p.name).tag(Optional(p.id)) }
+                }
+                .fixedSize()
+                Spacer()
+            }
+            .padding(16)
+            Spacer()
+            Divider()
+            Composer(text: $text) { _ in send() }
+        }
+        .navigationTitle("New Session")
+        .toolbar {
+            ToolbarItemGroup {
+                AgentMenu(config: config, pending: false, agents: model.agents(server.key)) { patch = merge(patch, $0) }
+                if draftId != nil {
+                    Button(role: .destructive) {
+                        model.discardSessionDraft(server.key, sessionId)
+                        text = ""
+                        model.route = nil
+                    } label: {
+                        Label("Discard Draft", systemImage: "trash")
+                    }
+                }
+            }
+        }
+        .onAppear(perform: load)
+        .onDisappear(perform: save)
+        .task(id: "\(text)/\(picked ?? "")/\(patch.hashValue)") {
+            guard loaded else { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            save()
+        }
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        let projects = server.projects.filter { $0.trashedAt == nil }
+        sessionId = draftId ?? UUID().uuidString.lowercased()
+        let saved = server.sessionDrafts[sessionId]
+        // The last used project: this Mac's last pick, else the server's most recent.
+        let lastUsed = model.state.prefs["lastProject:\(server.key)"].flatMap { id in projects.contains { $0.id == id } ? id : nil }
+            ?? projects.filter { $0.kind == .project }.max { ($0.lastUsedAt ?? 0) < ($1.lastUsedAt ?? 0) }?.id
+            ?? server.home?.id
+        picked = (projectId ?? saved?.projectId).flatMap { id in projects.contains { $0.id == id } ? id : nil } ?? lastUsed
+        text = saved?.text ?? ""
+        patch = saved?.config ?? AgentConfigPatch()
+        loaded = true
+    }
+
+    private func save() {
+        guard loaded else { return }
+        model.saveSessionDraft(server.key, SessionDraft(id: sessionId, projectId: picked, text: text, config: patch, updatedAt: Int(Date().timeIntervalSince1970 * 1000)))
+    }
+
+    private func send() {
+        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty else { return }
+        let project = server.projects.first { $0.id == picked }
+        if let picked { model.setPref("lastProject:\(server.key)", picked) }
+        var input: [String: JSONValue] = ["sessionId": .string(sessionId), "prompt": .string(prompt), "messageId": .string(UUID().uuidString.lowercased())]
+        if let project, project.kind == .project { input["projectId"] = .string(project.id) }
+        if case .object(let c) = AppModel.json(patch), !c.isEmpty { input["config"] = .object(c) }
+        model.run(Operations.sessionsCreate, .object(input))
+        loaded = false
+        text = ""
+        model.discardSessionDraft(server.key, sessionId)
+        model.route = .session(sessionId)
+    }
+
+    /// A new agent resets model and effort, as on the server.
+    private func merge(_ a: AgentConfigPatch, _ b: AgentConfigPatch) -> AgentConfigPatch {
+        let reset = b.agent != nil && b.agent != a.agent
+        return AgentConfigPatch(agent: b.agent ?? a.agent, model: b.model ?? (reset ? nil : a.model), effort: b.effort ?? (reset ? nil : a.effort), permissions: b.permissions ?? a.permissions)
+    }
+}
+
+struct SessionListScreen: View {
+    enum Kind { case project(String), settled }
+
+    @Environment(AppModel.self) private var model
+    let kind: Kind
+    let server: ServerState
+
+    var body: some View {
+        let (title, sessions, project) = contents
+        List {
+            if sessions.isEmpty {
+                Text(empty).foregroundStyle(.secondary)
+            }
+            ForEach(sessions, id: \.id) { s in
+                Button { open(s) } label: {
+                    SessionRow(session: s, server: server, showProject: project == nil).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .navigationTitle(title)
+        .toolbar {
+            if let project {
+                ToolbarItem {
+                    Button { model.route = .newSession(projectId: project.id, draftId: nil) } label: {
+                        Label("New Session in \(project.name)", systemImage: "plus")
+                    }
+                }
+            }
+        }
+    }
+
+    private var contents: (String, [Session], Project?) {
+        switch kind {
+        case .settled:
+            return ("Settled", settledSessions(server), nil)
+        case .project(let id):
+            let p = server.projects.first { $0.id == id }
+            let list = server.sessions.filter { s in s.trashedAt == nil && (s.projectId == id || (p?.kind == .home && s.projectId == nil)) }
+                .sorted { $0.lastActivityAt > $1.lastActivityAt }
+            return (p?.name ?? "Project", list, p)
+        }
+    }
+
+    private var empty: String {
+        if case .settled = kind { return "No settled sessions." }
+        return "No sessions yet."
+    }
+
+    private func open(_ s: Session) {
+        if let d = server.sessionDrafts[s.id] {
+            model.route = .newSession(projectId: d.projectId, draftId: d.id)
+        } else {
+            model.route = .session(s.id)
+        }
+    }
+}
+
+/// Sessions in the trash, with the days left before they are deleted for good.
+struct TrashScreen: View {
+    @Environment(AppModel.self) private var model
+    let server: ServerState
+
+    var body: some View {
+        let trashed = server.sessions.filter { $0.trashedAt != nil }.sorted { ($0.trashedAt ?? 0) > ($1.trashedAt ?? 0) }
+        List {
+            if trashed.isEmpty { Text("The trash is empty.").foregroundStyle(.secondary) }
+            ForEach(trashed, id: \.id) { s in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(s.title)
+                        Text(daysLeft(s.purgeAt)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Restore") { model.run(Operations.sessionsRestore, ["sessionId": .string(s.id)], done: "Restored") }
+                    Button("Delete Permanently", role: .destructive) { model.run(Operations.sessionsPurge, ["sessionId": .string(s.id)]) }
+                }
+            }
+        }
+        .navigationTitle("Trash")
+    }
+
+    private func daysLeft(_ purgeAt: Int?) -> String {
+        guard let purgeAt else { return "" }
+        let days = max(0, Int(ceil(Double(purgeAt - Int(Date().timeIntervalSince1970 * 1000)) / 86_400_000)))
+        return days == 1 ? "Deleted for good in 1 day" : "Deleted for good in \(days) days"
+    }
+}
+
+/// Every reversible action, newest first, any of which can be undone later.
+struct UndoHistoryScreen: View {
+    @Environment(AppModel.self) private var model
+    let server: ServerState
+    @State private var entries: [UndoEntry]?
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            if let error { Text(error).foregroundStyle(.secondary) }
+            if entries?.isEmpty == true { Text("Nothing to undo.").foregroundStyle(.secondary) }
+            ForEach(entries ?? [], id: \.undoId) { e in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(e.description)
+                        Text(ago(e.createdAt) + (e.actor == .agent ? " · by an agent" : "")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if e.undone {
+                        Text("Undone").foregroundStyle(.secondary)
+                    } else {
+                        Button("Undo") { model.run(Operations.undoRun, ["undoId": .string(e.undoId)]) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Undo History")
+        .task(id: "\(model.topicTick)/\(server.connected)") { load() }
+    }
+
+    private func load() {
+        model.request(Operations.undoList, server: server.key) { r in
+            if r.ok, let out = r.output, let list = try? ProtocolJSON.decode(UndoListOutput.self, from: out) {
+                entries = list.entries
+                error = nil
+            } else if entries == nil {
+                error = r.error?.message ?? "Can't load the history while offline."
+            }
+        }
+    }
+}
+
+/// This Mac's settings and the server's, the outbox, and the paired servers.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var addingServer = false
+
+    var body: some View {
+        if let server = model.state.current {
+            Form {
+                let settings = model.settings(server.key)
+                Section("This Mac") {
+                    ForEach(settings.filter { $0.scope.hasPrefix("device:") }, id: \.key) { SettingRow(entry: $0, server: server) }
+                }
+                Section("Server") {
+                    ForEach(settings.filter { $0.scope == "server" }, id: \.key) { SettingRow(entry: $0, server: server) }
+                }
+                Section("Waiting to send") {
+                    let waiting = server.outbox.filter { $0.status != .sent }
+                    if waiting.isEmpty { Text("Nothing waiting.").foregroundStyle(.secondary) }
+                    ForEach(waiting, id: \.commandId) { o in
+                        HStack {
+                            Text(opLabel(o.op))
+                            Spacer()
+                            Text(statusLabel(o.status)).foregroundStyle(.secondary)
+                            if o.status == .failed { Button("Retry") { model.retry(o.commandId, server: server.key) } }
+                        }
+                    }
+                }
+                Section("Servers") {
+                    if model.state.servers.count > 1 {
+                        ForEach(model.state.servers, id: \.key) { s in
+                            LabeledContent(s.name, value: AppModel.status(s.connection))
+                        }
+                    }
+                    Button("Add Another Server…") { addingServer = true }
+                }
+            }
+            .formStyle(.grouped)
+            .sheet(isPresented: $addingServer) {
+                PairingView(firstRun: false).frame(width: 520, height: 320)
+            }
+        } else {
+            Text("Pair with a server first.").padding()
+        }
+    }
+}
+
+private struct SettingRow: View {
+    @Environment(AppModel.self) private var model
+    let entry: SettingEntry
+    let server: ServerState
+
+    var body: some View {
+        LabeledContent {
+            control
+        } label: {
+            Text(entry.key)
+            Text(entry.description)
+            if let actual = entry.actual, actual != entry.value {
+                Text("In force: \(display(actual))").foregroundStyle(.orange)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var control: some View {
+        let editable = entry.changeableBy != .user || entry.scope == "server" || entry.scope == "device:\(server.deviceId ?? "")"
+        switch entry.type {
+        case .boolean:
+            Toggle("", isOn: Binding(get: { entry.value.boolValue ?? false }, set: { set(.bool($0)) })).labelsHidden().disabled(!editable)
+        case .enum:
+            Picker("", selection: Binding(get: { entry.value.stringValue ?? "" }, set: { set(.string($0)) })) {
+                ForEach(entry.allowed ?? [], id: \.self) { Text($0).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+        default:
+            Text(display(entry.value)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func set(_ value: JSONValue) {
+        model.run(Operations.settingsSet, ["scope": .string(entry.scope), "key": .string(entry.key), "value": value], done: "Changed \(entry.key)", server: server.key)
+    }
+
+    private func display(_ v: JSONValue) -> String {
+        switch v {
+        case .null: "Not set"
+        case .string(let s): s.isEmpty ? "Not set" : s
+        case .bool(let b): b ? "On" : "Off"
+        case .integer(let i): "\(i)"
+        case .number(let d): "\(d)"
+        default: AppModel.text(v)
+        }
+    }
+}

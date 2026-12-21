@@ -551,24 +551,25 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [x] Swift ports of the Android core tests: backoff, API version, chat model, attachments, session and pairing links
 - [x] CI: `macos-26` job runs the Swift unit tests and scenarios
 - [ ] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either
+- [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container standing in for GRDB, live WebSocket transport
 - [ ] GRDB storage behind the core's store protocols; local cache readable offline
-- [ ] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
+- [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
 - [ ] Outbox keeps flushing with the window closed and after sleep
 - [ ] Pairing: open a `confidence://pair` link, paste the link, paste a QR image, select a QR image file; re-pair updates; another server from Settings
-- [ ] Main window: sidebar with Active and Settled sessions and projects, chat in the detail pane
+- [x] Main window: sidebar with Active and Settled sessions and projects, chat in the detail pane
 - [ ] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
 - [ ] Session options dropdown in the session toolbar
 - [ ] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions, chat scrolling as decided above, jump to bottom
-- [ ] Send menu beside Send: Queue and Fork, with "Making the fork…"
+- [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
 - [ ] Session rows: status column, project icon and name, context menu, swipe actions, collapse on settle
 - [ ] Attachments from the file picker, paste and drag and drop
-- [ ] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+- [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
 - [ ] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
 - [ ] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
 - [ ] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server
 - [ ] Local notifications
 - [ ] Terminal, opened from the session menu, same as Android
-- [ ] `confidence://session` links open the session
+- [x] `confidence://session` links open the session
 - [ ] Warning when the server's API version is newer
 - [ ] Dock menu actions (see Further features)
 - [ ] XCUITest flows matching `FlowsTest` and `PairingTest`, run locally on the Mac

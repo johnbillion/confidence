@@ -1,0 +1,437 @@
+import AppKit
+import ConfidenceCore
+import Foundation
+import Observation
+
+struct ServerState {
+    var key: String
+    var name: String
+    var url: String
+    var connection: ConnectionState
+    var connected: Bool
+    var deviceId: String?
+    var projects: [Project]
+    /// Sessions from the server, sessions started offline and not sent yet, and unsent new-session drafts.
+    var sessions: [Session]
+    /// Sessions started offline and waiting in the outbox.
+    var draftIds: Set<String>
+    /// New sessions typed on this device and never sent, by session id.
+    var sessionDrafts: [String: SessionDraft]
+    var outbox: [OutboxItem]
+    var confirmation: PendingConfirmation?
+    /// Events of the sessions open on screen.
+    var events: [String: [StoredEvent]]
+    var serverNewer: Bool
+
+    var home: Project? { projects.first { $0.kind == .home } }
+}
+
+struct AppState {
+    var loaded = false
+    var servers: [ServerState] = []
+    var currentKey: String?
+    var prefs: [String: String] = [:]
+
+    var current: ServerState? { servers.first { $0.key == currentKey } ?? servers.first }
+}
+
+/// A new session typed and not sent. It lives only on this device. `id` becomes the session id when sent.
+struct SessionDraft: Codable, Hashable {
+    var id: String
+    var projectId: String?
+    var text = ""
+    var config = AgentConfigPatch()
+    var updatedAt = 0
+
+    var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+/// Where the main window is.
+enum Route: Hashable {
+    case session(String)
+    case newSession(projectId: String?, draftId: String?)
+    case project(String)
+    case settled
+    case trash
+    case undoHistory
+}
+
+/// The short message at the bottom of the window. Reversible actions get Undo for `UndoToast.seconds`.
+struct Toast: Identifiable, Equatable {
+    let id = UUID()
+    var text: String
+    var undo: (serverKey: String, commandId: String)?
+    let shownAt = Date()
+
+    static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
+}
+
+/// Owns one sync engine per server and publishes an immutable `AppState` for the UI. Everything runs on the main thread.
+@Observable
+final class AppModel {
+    private(set) var state = AppState()
+    var route: Route?
+    var toast: Toast?
+    /// A `confidence://pair` link waiting for "Pair with <name>?".
+    var pendingPair: PairingLink?
+    /// Bumped on every `changed` topic from a server, so open lists (undo history) refetch.
+    private(set) var topicTick = 0
+
+    @ObservationIgnored private let clock = LiveClock()
+    @ObservationIgnored private let transport = WebSocketTransport()
+    @ObservationIgnored private let network = NetworkMonitor()
+    @ObservationIgnored private let outbox = FileOutbox()
+    @ObservationIgnored private let cache = FileCache()
+    @ObservationIgnored private let prefs = Prefs()
+    @ObservationIgnored private var engines: [String: SyncEngine] = [:]
+    @ObservationIgnored private var order: [String] = []
+    @ObservationIgnored private var listeners: [String: EngineListener] = [:]
+    @ObservationIgnored private var open: [String: [String: Int]] = [:]
+    @ObservationIgnored private var publishScheduled = false
+    @ObservationIgnored private var started = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        for row in prefs.servers { addEngine(row) }
+        network.onChange = { [weak self] s in
+            guard let self else { return }
+            for key in self.order { self.networkChanged(key, s) }
+        }
+        network.start()
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setForeground(false) }
+        }
+        center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setForeground(true) }
+        }
+        publishNow()
+    }
+
+    /// Saves the cache before the app quits.
+    func flush() { cache.flush() }
+
+    private func addEngine(_ row: ServerRow) {
+        let engine = SyncEngine(serverKey: row.key, url: row.url, transport: transport, clock: clock, outbox: outbox, cache: cache)
+        let listener = EngineListener(self, key: row.key)
+        engine.addListener(listener)
+        engines[row.key] = engine
+        listeners[row.key] = listener
+        if !order.contains(row.key) { order.append(row.key) }
+        engine.start(.offline)
+        networkChanged(row.key, network.state)
+    }
+
+    /// Applies a network change, checking off the main thread whether the server's name resolves.
+    private func networkChanged(_ key: String, _ s: NetworkState) {
+        guard let engine = engines[key] else { return }
+        guard s.hasNetwork, s.hasVpn, let host = URLComponents(string: engine.url)?.host else {
+            engine.onNetworkChanged(s)
+            return
+        }
+        Task {
+            let ok = await NetworkMonitor.resolves(host)
+            var next = s
+            next.serverResolves = ok
+            engine.onNetworkChanged(next)
+        }
+    }
+
+    private func setForeground(_ yes: Bool) {
+        for e in engines.values { e.onForeground(yes) }
+    }
+
+    fileprivate func onWelcome(_ key: String, _ welcome: WelcomeMessage) {
+        if var row = prefs.servers.first(where: { $0.key == key }), row.name != welcome.serverName {
+            row.name = welcome.serverName
+            prefs.putServer(row)
+        }
+        prefs.set("deviceId:\(key)", welcome.deviceId)
+        // Agents and settings are cached so a session can be configured while offline.
+        engines[key]?.request(Operations.agentsList, .emptyObject) { [weak self] r in
+            if r.ok, let out = r.output { self?.setPref("agents:\(key)", Self.text(out)) }
+        }
+        refreshSettings(key)
+    }
+
+    fileprivate func onTopic(_ key: String, _ topic: String) {
+        if topic == "settings" { refreshSettings(key) }
+        topicTick += 1
+    }
+
+    fileprivate func schedulePublish() {
+        guard !publishScheduled else { return }
+        publishScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.publishScheduled = false
+            self.publishNow()
+        }
+    }
+
+    private func publishNow() {
+        let servers: [ServerState] = order.compactMap { key in
+            guard let e = engines[key], let row = prefs.servers.first(where: { $0.key == key }) else { return nil }
+            let items = outbox.all(key)
+            let sessions = cache.sessions(key)
+            let known = Set(sessions.map(\.id))
+            let drafts = items.filter { $0.op == Operations.sessionsCreate && $0.status != .sent }
+                .compactMap(draftSession)
+                .filter { !known.contains($0.id) }
+            let projects = cache.projects(key)
+            // Sending removes the draft just after queueing the create, so the two can briefly overlap.
+            let queued = known.union(drafts.map(\.id))
+            let unsent = sessionDrafts(key).filter { !queued.contains($0.id) }
+            let unsentSessions = unsent.map { d in
+                Session(
+                    id: d.id,
+                    projectId: projects.first { $0.id == d.projectId && $0.kind == .project }?.id,
+                    title: Self.sessionTitle(d.text),
+                    status: .idle,
+                    config: AgentConfig(agent: "", permissions: .ask),
+                    createdAt: d.updatedAt, lastActivityAt: d.updatedAt, lastSequence: 0
+                )
+            }
+            var events: [String: [StoredEvent]] = [:]
+            for id in (open[key] ?? [:]).keys { events[id] = cache.events(key, id) }
+            return ServerState(
+                key: key, name: row.name, url: row.url,
+                connection: e.connection, connected: e.isConnected,
+                deviceId: e.welcome?.deviceId ?? prefs["deviceId:\(key)"],
+                projects: projects,
+                sessions: unsentSessions + drafts + sessions,
+                draftIds: Set(drafts.map(\.id)),
+                sessionDrafts: Dictionary(unsent.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last }),
+                outbox: items,
+                confirmation: e.pendingConfirmation,
+                events: events,
+                serverNewer: e.serverNewer
+            )
+        }
+        state = AppState(loaded: true, servers: servers, currentKey: prefs["currentServer"], prefs: prefs.values)
+    }
+
+    private func draftSession(_ item: OutboxItem) -> Session? {
+        guard let id = item.input["sessionId"]?.stringValue else { return nil }
+        return Session(
+            id: id, projectId: item.input["projectId"]?.stringValue,
+            title: Self.sessionTitle(item.input["prompt"]?.stringValue ?? ""),
+            status: .idle, config: AgentConfig(agent: "", permissions: .ask),
+            createdAt: item.createdAt, lastActivityAt: item.createdAt, lastSequence: 0
+        )
+    }
+
+    /// As the server makes it: the first line of the prompt.
+    static func sessionTitle(_ prompt: String) -> String {
+        let line = prompt.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        return line.isEmpty ? "New session" : String(line.prefix(60))
+    }
+
+    private func sessionDrafts(_ key: String) -> [SessionDraft] {
+        let prefix = "sessionDraft:\(key):"
+        return prefs.values.filter { $0.key.hasPrefix(prefix) }.compactMap { Self.decode(SessionDraft.self, $0.value) }
+    }
+
+    private func engine(_ key: String?) -> SyncEngine? {
+        engines[key ?? state.current?.key ?? ""] ?? order.first.flatMap { engines[$0] }
+    }
+
+    // MARK: Actions for the UI
+
+    /// Adds the server from a pairing link, keyed by its server id. Pairing again updates it.
+    func pair(_ link: PairingLink) {
+        let url = Self.serverURL(link.url)
+        let existing = prefs.servers.first { $0.key == link.serverId }
+        let row = ServerRow(key: link.serverId, url: url, name: link.name)
+        prefs.putServer(row)
+        if existing == nil || existing?.url != url {
+            engines.removeValue(forKey: row.key)?.stop()
+            addEngine(row)
+        }
+        prefs.set("currentServer", row.key)
+        publishNow()
+    }
+
+    func setCurrentServer(_ key: String) {
+        setPref("currentServer", key)
+        route = nil
+    }
+
+    func setPref(_ key: String, _ value: String?) {
+        if prefs.set(key, value) { publishNow() }
+    }
+
+    func saveSessionDraft(_ serverKey: String, _ draft: SessionDraft) {
+        let key = "sessionDraft:\(serverKey):\(draft.id)"
+        if draft.isEmpty {
+            setPref(key, nil)
+            return
+        }
+        // Opening a draft without changing it keeps its place in the list.
+        if var old = prefs[key].flatMap({ Self.decode(SessionDraft.self, $0) }) {
+            old.updatedAt = draft.updatedAt
+            if old == draft { return }
+        }
+        setPref(key, Self.encode(draft))
+    }
+
+    func discardSessionDraft(_ serverKey: String, _ id: String) { setPref("sessionDraft:\(serverKey):\(id)", nil) }
+
+    func messageDraft(_ serverKey: String, _ sessionId: String) -> String { prefs["messageDraft:\(serverKey):\(sessionId)"] ?? "" }
+
+    func saveMessageDraft(_ serverKey: String, _ sessionId: String, _ text: String) {
+        setPref("messageDraft:\(serverKey):\(sessionId)", text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text)
+    }
+
+    /// Runs an operation through the outbox. Reversible ones show Undo, with `done` as the message.
+    @discardableResult
+    func run(_ op: String, _ input: JSONValue, done: String? = nil, server: String? = nil) -> String {
+        let id = UUID().uuidString.lowercased()
+        guard let e = engine(server) else { return id }
+        toast = nil
+        e.perform(op, input, commandId: id)
+        if Operations.all[op]?.kind == .reversible {
+            toast = Toast(text: done ?? "Done", undo: (e.serverKey, id))
+        }
+        return id
+    }
+
+    func tell(_ text: String) { toast = Toast(text: text) }
+
+    func undo(_ toast: Toast) {
+        self.toast = nil
+        guard let u = toast.undo else { return }
+        engines[u.serverKey]?.undo(u.commandId)
+    }
+
+    func confirm(_ yes: Bool, server: String) { engines[server]?.confirm(yes) }
+    func retry(_ commandId: String, server: String) { engines[server]?.retry(commandId) }
+    func dismiss(_ commandId: String, server: String) { engines[server]?.dismiss(commandId) }
+
+    /// A read. Fails at once when offline.
+    func request(_ op: String, _ input: JSONValue = .emptyObject, server: String? = nil, _ callback: @escaping (ResultMessage) -> Void) {
+        guard let e = engine(server) else {
+            callback(ResultMessage(commandId: "", op: op, ok: false, error: ErrorInfo(code: "offline", message: "Not connected")))
+            return
+        }
+        e.request(op, input, callback)
+    }
+
+    func refreshSettings(_ key: String) {
+        engines[key]?.request(Operations.settingsList, .emptyObject) { [weak self] r in
+            if r.ok, let out = r.output { self?.setPref("settings:\(key)", Self.text(out)) }
+        }
+    }
+
+    /// The session is on screen: follow its events. Counted, so two views can hold it.
+    func openSession(_ sessionId: String, server: String) {
+        guard let e = engines[server] else { return }
+        open[server, default: [:]][sessionId, default: 0] += 1
+        e.subscribe(sessionId)
+        publishNow()
+    }
+
+    func closeSession(_ sessionId: String, server: String) {
+        guard let e = engines[server], let n = open[server]?[sessionId] else { return }
+        if n <= 1 {
+            open[server]?[sessionId] = nil
+            e.unsubscribe(sessionId)
+        } else {
+            open[server]?[sessionId] = n - 1
+        }
+    }
+
+    func agents(_ key: String) -> [AgentInfo] {
+        state.prefs["agents:\(key)"].flatMap { Self.decode(AgentsListOutput.self, $0) }?.agents ?? []
+    }
+
+    func settings(_ key: String) -> [SettingEntry] {
+        state.prefs["settings:\(key)"].flatMap { Self.decode(SettingsListOutput.self, $0) }?.settings ?? []
+    }
+
+    /// The server's defaults for new sessions, from the cached settings.
+    func defaultConfig(_ key: String) -> AgentConfig {
+        let s = settings(key)
+        func v(_ k: String) -> String? {
+            guard let value = s.first(where: { $0.key == k && $0.scope == "server" })?.value.stringValue, !value.isEmpty else { return nil }
+            return value
+        }
+        return AgentConfig(agent: v("defaults.agent") ?? "", model: v("defaults.model"), effort: v("defaults.effort"),
+                           permissions: v("defaults.permissions").flatMap(PermissionMode.init(rawValue:)) ?? .ask)
+    }
+
+    // MARK: Links
+
+    func handle(_ url: URL) {
+        let text = url.absoluteString
+        if let link = SessionLink.parse(text) {
+            openSessionLink(link)
+            return
+        }
+        switch PairingLink.parse(text) {
+        case .ok(let link): pendingPair = link
+        case .bad(let reason): tell(reason)
+        }
+    }
+
+    private func openSessionLink(_ link: SessionLink) {
+        // With one server paired, any link opens on it: a server added by address may have a different key.
+        let key = state.servers.count == 1 ? state.servers[0].key : state.servers.first { $0.key == link.serverId }?.key
+        guard let key else {
+            tell("That session is on a server this Mac isn't paired with.")
+            return
+        }
+        setPref("currentServer", key)
+        route = .session(link.sessionId)
+    }
+
+    // MARK: Helpers
+
+    /// `https://box.tail1234.ts.net` → `wss://box.tail1234.ts.net/ws`.
+    static func serverURL(_ address: String) -> String {
+        var a = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        while a.hasSuffix("/") { a.removeLast() }
+        if a.hasPrefix("wss://") || a.hasPrefix("ws://") { return a.dropFirst(a.hasPrefix("wss://") ? 6 : 5).contains("/") ? a : a + "/ws" }
+        if a.hasPrefix("https://") { return "wss://" + a.dropFirst(8) + "/ws" }
+        if a.hasPrefix("http://") { return "ws://" + a.dropFirst(7) + "/ws" }
+        return "wss://\(a)/ws"
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, _ text: String) -> T? {
+        try? ProtocolJSON.decoder().decode(type, from: Data(text.utf8))
+    }
+
+    static func encode<T: Encodable>(_ value: T) -> String {
+        (try? ProtocolJSON.encoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+
+    static func text(_ value: JSONValue) -> String { encode(value) }
+
+    static func json<T: Encodable>(_ value: T) -> JSONValue { (try? ProtocolJSON.toJSONValue(value)) ?? .emptyObject }
+
+    static func status(_ c: ConnectionState) -> String {
+        switch c.status {
+        case .noNetwork: "No network"
+        case .tailscaleDown: "Tailscale is off"
+        case .connecting: "Connecting"
+        case .connected: "Connected"
+        case .serverUnreachable: "Can't reach the server"
+        }
+    }
+}
+
+/// Engine callbacks arrive on the main thread, where the model lives.
+nonisolated private final class EngineListener: SyncListener, @unchecked Sendable {
+    private weak var model: AppModel?
+    private let key: String
+
+    init(_ model: AppModel, key: String) {
+        self.model = model
+        self.key = key
+    }
+
+    func onChanged() { MainActor.assumeIsolated { model?.schedulePublish() } }
+    func onWelcome(_ welcome: WelcomeMessage) { MainActor.assumeIsolated { model?.onWelcome(key, welcome) } }
+    func onTopicChanged(_ topic: String) { MainActor.assumeIsolated { model?.onTopic(key, topic) } }
+}

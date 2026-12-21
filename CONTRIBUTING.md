@@ -13,7 +13,8 @@ only.
 - `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
   examples for every type. TypeScript, Kotlin and Swift types are generated from it.
 - `android/`: the Android app (Kotlin, Jetpack Compose).
-- `macos/`: the macOS app, in progress. So far only `macos/ConfidenceCore`, the Swift sync core.
+- `macos/`: the macOS app, in progress. `macos/Confidence.xcodeproj` is the SwiftUI app and
+  `macos/ConfidenceCore` the Swift sync core.
 - `scenarios/`: client behaviour scenarios shared by the Android and macOS tests and future clients.
 
 ## How it fits together
@@ -203,6 +204,30 @@ the service stops, the emulator holds up the restart for up to 20 seconds while 
 `adb pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots`.
 
 ## macOS
+
+Requirements: macOS 26 and Xcode 26.
+
+The app is `macos/Confidence.xcodeproj`, a SwiftUI app that uses the `macos/ConfidenceCore` package.
+Its sources are in `macos/Confidence` (the project picks up every file in that folder, so adding a
+file needs no project change). `macos/Info.plist` registers the `confidence://` scheme and
+`macos/Confidence.entitlements` turns on the App Sandbox with outgoing network connections and
+read-only access to files you pick. Debug builds are signed to run locally.
+
+```sh
+cd macos
+xcodebuild -project Confidence.xcodeproj -scheme Confidence -derivedDataPath build build
+open build/Build/Products/Debug/Confidence.app
+```
+
+Or open `macos/Confidence.xcodeproj` in Xcode and run it. Launch Services ignores apps under `/tmp`,
+so for `confidence://` links to reach a build, copy it to `~/Applications` first.
+
+The app keeps its data in its sandbox container,
+`~/Library/Containers/com.johnbillion.confidence/Data/Library/Application Support/Confidence`:
+`servers.json` (paired servers), `prefs.json` (drafts, cached settings and agents), `outbox.json`
+and `cache/` (projects, sessions and events per server). To try it against a test server, run one
+on another port with `CONFIDENCE_TEST_MODE=1`, publish it with `tailscale serve --bg --https=<port>`,
+and pair with the link from `confidence pair --url https://<machine>.<tailnet>.ts.net:<port>`.
 
 `macos/ConfidenceCore` is a Swift package, the macOS counterpart of `android/core`: generated
 protocol types, the sync engine (outbox, receipts, reconnect, backoff, heartbeats, cursor resume),

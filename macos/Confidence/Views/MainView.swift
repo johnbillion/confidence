@@ -1,0 +1,212 @@
+import ConfidenceCore
+import SwiftUI
+
+/// Sessions that need attention: running, waiting for you and unsettled, newest activity first.
+func activeSessions(_ s: ServerState) -> [Session] {
+    s.sessions.filter { $0.trashedAt == nil && $0.status != .settled }.sorted { $0.lastActivityAt > $1.lastActivityAt }
+}
+
+func settledSessions(_ s: ServerState) -> [Session] {
+    s.sessions.filter { $0.trashedAt == nil && $0.status == .settled }.sorted { $0.lastActivityAt > $1.lastActivityAt }
+}
+
+func sortedProjects(_ s: ServerState) -> [Project] {
+    s.projects.filter { $0.trashedAt == nil }.sorted {
+        ($0.kind != .home ? 1 : 0, $0.name.lowercased()) < ($1.kind != .home ? 1 : 0, $1.name.lowercased())
+    }
+}
+
+struct MainView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        if let server = model.state.current {
+            NavigationSplitView {
+                Sidebar(server: server)
+                    .navigationSplitViewColumnWidth(min: 240, ideal: 300)
+            } detail: {
+                VStack(spacing: 0) {
+                    ConnectionBanner(server: server)
+                    FailedActions(server: server)
+                    detail(server)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        model.route = .newSession(projectId: nil, draftId: nil)
+                    } label: {
+                        Label("New Session", systemImage: "square.and.pencil")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detail(_ server: ServerState) -> some View {
+        switch model.route {
+        case .session(let id): ChatScreen(sessionId: id, server: server).id("\(server.key)/\(id)")
+        case .newSession(let projectId, let draftId): NewSessionScreen(projectId: projectId, draftId: draftId, server: server).id("new/\(draftId ?? projectId ?? "")")
+        case .project(let id): SessionListScreen(kind: .project(id), server: server)
+        case .settled: SessionListScreen(kind: .settled, server: server)
+        case .trash: TrashScreen(server: server)
+        case .undoHistory: UndoHistoryScreen(server: server)
+        case nil: ContentUnavailableView("No session open", systemImage: "bubble.left.and.text.bubble.right", description: Text("Pick a session, or start a new one with ⌘N."))
+        }
+    }
+}
+
+private struct Sidebar: View {
+    @Environment(AppModel.self) private var model
+    let server: ServerState
+
+    var body: some View {
+        @Bindable var model = model
+        let active = activeSessions(server)
+        List(selection: $model.route) {
+            if model.state.servers.count > 1 {
+                // Only with more than one server does the UI mention servers at all.
+                Picker("Server", selection: Binding(get: { server.key }, set: { model.setCurrentServer($0) })) {
+                    ForEach(model.state.servers, id: \.key) { Text($0.name).tag($0.key) }
+                }
+            }
+            Section("Active") {
+                if active.isEmpty {
+                    Text("Nothing running or waiting.").foregroundStyle(.secondary)
+                }
+                ForEach(active, id: \.id) { s in
+                    SessionRow(session: s, server: server).tag(Route.session(s.id))
+                }
+            }
+            Section {
+                Label("Settled sessions", systemImage: "checkmark.circle")
+                    .badge(settledSessions(server).count)
+                    .tag(Route.settled)
+                Label("Trash", systemImage: "trash")
+                    .tag(Route.trash)
+                Label("Undo history", systemImage: "arrow.uturn.backward")
+                    .tag(Route.undoHistory)
+            }
+            Section("Projects") {
+                ForEach(sortedProjects(server), id: \.id) { p in
+                    let count = server.sessions.filter { $0.trashedAt == nil && ($0.projectId == p.id || (p.kind == .home && $0.projectId == nil)) }.count
+                    Label(p.name, systemImage: p.kind == .home ? "house" : "folder")
+                        .badge(count)
+                        .help(p.kind == .home ? "Sessions without a project" : p.path)
+                        .tag(Route.project(p.id))
+                }
+            }
+        }
+    }
+}
+
+/// A session in a list: status icon and label on the left, title, and project and age below.
+struct SessionRow: View {
+    @Environment(AppModel.self) private var model
+    let session: Session
+    let server: ServerState
+    var showProject = true
+
+    var body: some View {
+        let draft = server.draftIds.contains(session.id)
+        let unsent = server.sessionDrafts[session.id] != nil
+        let project = server.projects.first { $0.id == session.projectId }?.name ?? "No project"
+        HStack(spacing: 10) {
+            StatusColumn(session: session, draft: draft, unsent: unsent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.title).lineLimit(1)
+                Text(showProject ? "\(project) · \(ago(session.lastActivityAt))" : ago(session.lastActivityAt))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 2)
+        .contextMenu { SessionMenu(session: session, server: server) }
+        .swipeActions(edge: .leading) {
+            if !unsent && !draft {
+                if session.status == .settled {
+                    Button("Unsettle") { model.run(Operations.sessionsReopen, ["sessionId": .string(session.id)], done: "Unsettled") }.tint(.green)
+                } else {
+                    Button("Settle") { model.run(Operations.sessionsSettle, ["sessionId": .string(session.id)], done: "Settled") }.tint(.green)
+                }
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            if session.status == .settled {
+                Button("Delete", role: .destructive) { model.run(Operations.sessionsDelete, ["sessionId": .string(session.id)], done: "Moved to the trash") }
+            }
+        }
+    }
+}
+
+/// Settle or Unsettle, Delete, New session and Copy link: the context menu on a row and the session's toolbar menu.
+struct SessionMenu: View {
+    @Environment(AppModel.self) private var model
+    let session: Session
+    let server: ServerState
+
+    var body: some View {
+        let id = JSONValue.string(session.id)
+        Button("New Session Here") { model.route = .newSession(projectId: session.projectId ?? server.home?.id, draftId: nil) }
+        Button("Copy Link") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(SessionLink(serverId: server.key, sessionId: session.id).description, forType: .string)
+        }
+        Divider()
+        if session.status == .settled {
+            Button("Unsettle") { model.run(Operations.sessionsReopen, ["sessionId": id], done: "Unsettled") }
+        } else {
+            Button("Settle") {
+                model.run(Operations.sessionsSettle, ["sessionId": id], done: "Settled")
+                if model.route == .session(session.id) { model.route = nil }
+            }
+        }
+        Button("Move to Trash", role: .destructive) {
+            model.run(Operations.sessionsDelete, ["sessionId": id], done: "Moved to the trash")
+            if model.route == .session(session.id) { model.route = nil }
+        }
+    }
+}
+
+struct StatusColumn: View {
+    let session: Session
+    let draft: Bool
+    let unsent: Bool
+
+    var body: some View {
+        let (label, icon, color) = Self.look(session, draft: draft, unsent: unsent)
+        VStack(spacing: 2) {
+            Image(systemName: icon)
+                .foregroundStyle(color)
+                .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 5)), isActive: !draft && !unsent && session.status == .waiting)
+            Text(label).font(.system(size: 9)).foregroundStyle(color).lineLimit(1)
+        }
+        .frame(width: 58)
+    }
+
+    /// Short labels, because they sit under the icon in a narrow column.
+    static func look(_ s: Session, draft: Bool, unsent: Bool) -> (String, String, Color) {
+        if unsent { return ("Draft", "square.and.pencil", .secondary) }
+        if draft { return ("Not sent", "icloud.and.arrow.up", .secondary) }
+        switch s.status {
+        case .idle: return ("Unsettled", "checkmark.circle", .green)
+        case .running: return ("Running", "play.circle.fill", .accentColor)
+        case .waiting: return ("Waiting", "bell.badge.fill", .orange)
+        case .background: return ("Background", "hourglass", .accentColor)
+        case .settled: return ("Settled", "checkmark.circle.fill", .secondary)
+        case .error: return ("Error", "exclamationmark.circle.fill", .red)
+        }
+    }
+}
+
+func ago(_ at: Int, now: Int = Int(Date().timeIntervalSince1970 * 1000)) -> String {
+    let m = (now - at) / 60_000
+    if m < 1 { return "just now" }
+    if m < 60 { return "\(m)m ago" }
+    if m < 60 * 24 { return "\(m / 60)h ago" }
+    return "\(m / (60 * 24))d ago"
+}

@@ -1,7 +1,7 @@
 # Confidence
 
 Run coding agents (Claude, Codex and others) on your own Ubuntu server and drive them from your
-Android phone over Tailscale. A macOS app comes later.
+Android phone over Tailscale. A macOS app is in progress (build it from source, see CONTRIBUTING.md).
 
 There is no sign-in. Only your own Tailscale devices can connect.
 
