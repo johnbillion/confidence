@@ -9,7 +9,7 @@ import { publicSession, type SessionRecord, type StoredSchedule } from '../db/st
 import { checkRecurrence } from '../recurrence.ts';
 import { compactEvents } from '../protocol/compact.ts';
 import { invalid, newId, notFound, OpError, titleFromPrompt } from '../util.ts';
-import { decodeAttachments, saveAttachments, sessionAttachmentsDir } from '../attachments.ts';
+import { decodeAttachments, readAttachment, saveAttachments, sessionAttachmentsDir } from '../attachments.ts';
 import { SERVER_VERSION } from '../config.ts';
 import { pairing, sessionLink } from '../pairing.ts';
 import { findProjectIcon, readProjectIcon } from '../project-icon.ts';
@@ -219,6 +219,14 @@ export const handlers: Handlers = {
     requireSession(app, sessionId);
     const r = app.events.catchUp(sessionId, afterSequence);
     return { output: { events: limit && !r.snapshot ? r.events.slice(0, limit) : r.events, snapshot: r.snapshot } };
+  },
+
+  'sessions.attachment': ({ sessionId, attachmentId }, { app }) => {
+    const s = requireSession(app, sessionId);
+    const a = [...app.events.attachments(sessionId), ...(s.schedule?.attachments ?? [])].find((x) => x.id === attachmentId);
+    if (!a) throw notFound('attachment', attachmentId);
+    const bytes = readAttachment(app.attachmentsPath, a);
+    return { output: { attachmentId: a.id, name: a.name, mimeType: a.mimeType, size: bytes.length, data: bytes.toString('base64') } };
   },
 
   'sessions.create': async ({ sessionId, projectId, prompt, messageId, config, attachments, schedule }, { app, commandId }) => {

@@ -1,6 +1,6 @@
 import type { Db } from './db.ts';
 import { transaction } from './db.ts';
-import type { EventBody, StoredEvent } from '../generated/protocol.ts';
+import type { Attachment, EventBody, StoredEvent } from '../generated/protocol.ts';
 import { compactEvents } from '../protocol/compact.ts';
 import { type Clock, systemClock } from '../util.ts';
 
@@ -158,6 +158,18 @@ export class EventLog {
       .prepare('SELECT native_ref FROM events WHERE session_id = ? AND sequence <= ? AND native_ref IS NOT NULL ORDER BY sequence DESC LIMIT 1')
       .get(sessionId, sequence) as { native_ref: string } | undefined;
     return row?.native_ref;
+  }
+
+  /** Files attached to the session's user messages, newest first. */
+  attachments(sessionId: string): Attachment[] {
+    this.sync(sessionId);
+    const rows = this.db
+      .prepare(`SELECT body FROM events WHERE session_id = ? AND instr(body, '"attachments"') > 0 ORDER BY sequence DESC`)
+      .all(sessionId) as { body: string }[];
+    return rows.flatMap((r) => {
+      const body = JSON.parse(r.body) as EventBody;
+      return body.type === 'userMessage' ? (body.attachments ?? []) : [];
+    });
   }
 
   /** True when any stored event's body contains the text. Scans the whole log. */

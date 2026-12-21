@@ -188,6 +188,52 @@ const contracts: Contracts = {
       },
     },
   ],
+  'sessions.attachment': [
+    {
+      name: 'returns a file sent with a message',
+      input: async (c) => {
+        const sessionId = newId('s-');
+        await c.run('sessions.create', { sessionId, prompt: '', attachments: [{ id: 'f-png', name: 'dot.png', mimeType: 'image/png', data: PNG.toString('base64') }] });
+        await waitForEvent(c.server.app, sessionId, turnEnded);
+        return { sessionId, attachmentId: 'f-png' };
+      },
+      expect: (o) => {
+        assert.deepEqual({ ...o, data: undefined }, { attachmentId: 'f-png', name: 'dot.png', mimeType: 'image/png', size: PNG.length, data: undefined });
+        assert.deepEqual(Buffer.from(o.data, 'base64'), PNG);
+      },
+    },
+    {
+      name: 'returns a file waiting in a schedule',
+      input: async (c) => {
+        const sessionId = newId('s-');
+        await c.run('sessions.create', { sessionId, prompt: 'Later', attachments: [{ id: 'f-later', name: 'a.txt', mimeType: 'text/plain', data: 'aGk=' }], schedule: { runAt: c.server.app.clock.now() + 3_600_000 } });
+        return { sessionId, attachmentId: 'f-later' };
+      },
+      expect: (o) => assert.equal(Buffer.from(o.data, 'base64').toString(), 'hi'),
+    },
+    {
+      name: 'does not return a file from another session',
+      input: async (c) => {
+        const other = newId('s-');
+        await c.run('sessions.create', { sessionId: other, prompt: '', attachments: [{ id: 'f-other', name: 'a.txt', mimeType: 'text/plain', data: 'aGk=' }] });
+        await waitForEvent(c.server.app, other, turnEnded);
+        return { sessionId: await c.session(), attachmentId: 'f-other' };
+      },
+      error: 'not_found',
+    },
+    {
+      name: 'refuses a path outside the attachments folder',
+      input: async (c) => {
+        const sessionId = await c.session();
+        const outside = join(c.server.dir, 'secret.txt');
+        writeFileSync(outside, 'secret');
+        c.server.app.runtime.emit(sessionId, { type: 'userMessage', messageId: newId('m-'), text: '', attachments: [{ id: 'f-evil', name: 'secret.txt', mimeType: 'text/plain', size: 6, path: outside }] });
+        return { sessionId, attachmentId: 'f-evil' };
+      },
+      error: 'not_found',
+    },
+    { name: 'reports a missing session', input: () => ({ sessionId: 'nope', attachmentId: 'f-1' }), error: 'not_found' },
+  ],
   'sessions.create': [
     {
       name: 'starts a session in No project with a title from the prompt',

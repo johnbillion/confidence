@@ -2,7 +2,7 @@
 // passed to the agent as paths, and removed when no session refers to them any more.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { newId } from '../src/util.ts';
 import type { Client } from '../src/client.ts';
@@ -95,6 +95,25 @@ test('a replayed history lists the attached files', () => {
   const t = transcript([{ sessionId: 's', sequence: 1, at: 0, body: { type: 'userMessage', messageId: 'm', text: 'see', attachments: [a] } }]);
   assert.ok(t.includes('see') && t.includes(a.path));
   assert.equal(promptWithAttachments('see', []), 'see');
+});
+
+test('sessions.attachment reads only files inside the attachments folder', async () => {
+  const parent = newId('s-');
+  await phone.run('sessions.create', { sessionId: parent, prompt: '', attachments: [file('f-a', 'a.txt', 'aaa'), file('f-b', 'b.txt', 'bbb')] });
+  await waitForEvent(server.app, parent, turnEnded);
+  const fork = newId('s-');
+  await phone.run('sessions.fork', { sessionId: parent, atSequence: server.app.events.currentSequence(parent), newSessionId: fork });
+  const got = await phone.run('sessions.attachment', { sessionId: fork, attachmentId: 'f-a' });
+  assert.equal(Buffer.from(got.data, 'base64').toString(), 'aaa');
+
+  const [m] = userMessages(parent);
+  const outside = join(server.dir, 'outside.txt');
+  writeFileSync(outside, 'secret');
+  rmSync(m.attachments![0].path);
+  symlinkSync(outside, m.attachments![0].path);
+  await assert.rejects(phone.run('sessions.attachment', { sessionId: parent, attachmentId: 'f-a' }), /no longer on the server/);
+  rmSync(m.attachments![1].path);
+  await assert.rejects(phone.run('sessions.attachment', { sessionId: parent, attachmentId: 'f-b' }), /no longer on the server/);
 });
 
 test('deleting a session for good removes its files, unless a fork still refers to them', async () => {

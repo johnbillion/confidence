@@ -42,6 +42,8 @@
 
   "SessionsEventsInput": [{"sessionId": "s-1", "afterSequence": 0}, {"sessionId": "s-1", "afterSequence": 10, "limit": 100}],
   "SessionsEventsOutput": [{"events": [{"sessionId": "s-1", "sequence": 11, "at": 5, "body": {"type": "turnEnded", "turnId": "turn-1", "outcome": "completed"}}], "snapshot": false}],
+  "SessionsAttachmentInput": [{"sessionId": "s-1", "attachmentId": "f-1"}],
+  "SessionsAttachmentOutput": [{"attachmentId": "f-1", "name": "screenshot.png", "mimeType": "image/png", "size": 8, "data": "iVBORw0KGgo="}],
 
   "SessionsCreateInput": [
     {"sessionId": "s-9", "prompt": "Tidy my notes"},
