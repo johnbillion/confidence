@@ -498,7 +498,7 @@ To be added from the owner’s list.
 
 - [ ] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule
 - [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
-- [ ] Markdown rendering of chat messages
+- [x] Markdown rendering of chat messages
 - [ ] Suggested next prompt, offered in the composer after each turn. Claude: Agent SDK `promptSuggestions: true` sends a `prompt_suggestion` message after `result` (none on the first turn, in plan mode, or near the usage limit). ACP: unstable `clientCapabilities.session.promptSuggestions` with a `prompt_suggestions_update` notification. Codex: no native support yet (`thread/prediction/*` is declared but not implemented), so wait for it
 - [ ] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`
 

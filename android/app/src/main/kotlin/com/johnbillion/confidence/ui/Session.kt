@@ -579,7 +579,7 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
             }
         }
         is ChatItem.Assistant -> Column(pad.fillMaxWidth()) {
-            Text(item.text, Modifier.testTag("assistant-message"))
+            Markdown(item.text, Modifier.testTag("assistant-message"))
         }
         is ChatItem.Reasoning -> {
             var open by remember { mutableStateOf(false) }
