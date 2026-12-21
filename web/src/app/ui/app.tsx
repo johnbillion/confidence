@@ -1,0 +1,220 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { parseSessionLink } from '../../core/links.ts';
+import { currentServer, type Hub } from '../hub.ts';
+import { BannerDueContext, ConfirmationDialog, ToastHost, useConnectionBannerDue } from './common.tsx';
+import { Actions, ActionsContext, HubContext, NavContext, parseHash, screenHash, useActions, useAppState, useHub, type Nav, type Screen } from './context.ts';
+import { HomeScreen, SettledScreen } from './home.tsx';
+import { AddServerScreen, FirstRunScreen } from './pairing.tsx';
+import { NewProjectScreen, ProjectScreen, TrashScreen } from './projects.tsx';
+import { NewSessionScreen, SessionScreen } from './session.tsx';
+import { SettingsScreen, UndoHistoryScreen } from './settings.tsx';
+import { TerminalScreen } from './terminal.tsx';
+
+/**
+ * Where the app keeps its address. The browser one uses the history and the `#` part of the URL;
+ * tests use one in memory. `subscribe` hears changes made outside the app (Back, Forward, a typed
+ * address, a notification click), not the app's own `push` and `replace`.
+ */
+export interface Router {
+  current(): string;
+  push(hash: string): void;
+  replace(hash: string): void;
+  back(steps: number): void;
+  /** Goes to `hash` as if from outside, so the app follows it. */
+  open(hash: string): void;
+  subscribe(cb: (hash: string) => void): () => void;
+}
+
+export function browserRouter(): Router {
+  const listeners = new Set<(hash: string) => void>();
+  const emit = () => {
+    for (const l of [...listeners]) l(location.hash);
+  };
+  addEventListener('popstate', emit);
+  return {
+    current: () => location.hash,
+    push: (hash) => history.pushState(null, '', hash),
+    replace: (hash) => history.replaceState(null, '', hash),
+    back: (steps) => history.go(-steps),
+    open(hash) {
+      history.pushState(null, '', hash);
+      emit();
+    },
+    subscribe(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+}
+
+export function memoryRouter(initial = '#/'): Router & { entries: string[] } {
+  const listeners = new Set<(hash: string) => void>();
+  const entries = [initial];
+  const emit = () => {
+    for (const l of [...listeners]) l(entries.at(-1)!);
+  };
+  return {
+    entries,
+    current: () => entries.at(-1)!,
+    push: (hash) => void entries.push(hash),
+    replace: (hash) => void (entries[entries.length - 1] = hash),
+    back(steps) {
+      entries.splice(Math.max(1, entries.length - steps));
+      emit();
+    },
+    open(hash) {
+      entries.push(hash);
+      emit();
+    },
+    subscribe(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+}
+
+/** A screen opened from an address sits on top of Home, so Back goes somewhere. */
+function stackFor(screen: Screen): Screen[] {
+  return screen.name === 'home' ? [screen] : [{ name: 'home' }, screen];
+}
+
+export function App({ hub, router }: { hub: Hub; router: Router }) {
+  const actions = useMemo(() => new Actions(hub), [hub]);
+  return (
+    <HubContext.Provider value={hub}>
+      <ActionsContext.Provider value={actions}>
+        <Shell router={router} />
+      </ActionsContext.Provider>
+    </HubContext.Provider>
+  );
+}
+
+function Shell({ router }: { router: Router }) {
+  const state = useAppState();
+  const hub = useHub();
+  const actions = useActions();
+  const [stack, setStack] = useState<Screen[]>(() => stackFor(parseHash(router.current())));
+  const stackRef = useRef(stack);
+  stackRef.current = stack;
+
+  const nav = useMemo<Nav>(() => {
+    const set = (s: Screen[]) => {
+      stackRef.current = s;
+      setStack(s);
+    };
+    return {
+      go(screen) {
+        actions.dismiss();
+        router.push(screenHash(screen));
+        set([...stackRef.current, screen]);
+      },
+      replace(screen) {
+        router.replace(screenHash(screen));
+        set([...stackRef.current.slice(0, -1), screen]);
+      },
+      back() {
+        const s = stackRef.current;
+        if (s.length > 1) router.back(1);
+        else {
+          router.replace('#/');
+          set([{ name: 'home' }]);
+        }
+      },
+      home() {
+        const s = stackRef.current;
+        if (s.length > 1) router.back(s.length - 1);
+      },
+    };
+  }, [router]);
+
+  // Back, Forward and typed addresses: go back to the screen if it is in the stack, else open it on top.
+  useEffect(
+    () =>
+      router.subscribe((hash) => {
+        const screen = parseHash(hash);
+        const key = screenHash(screen);
+        const s = stackRef.current;
+        const i = s.findLastIndex((x) => screenHash(x) === key);
+        const next = i >= 0 ? s.slice(0, i + 1) : screen.name === 'home' ? [screen] : [...s, screen];
+        stackRef.current = next;
+        setStack(next);
+      }),
+    [router],
+  );
+
+  // A confidence://session link pasted anywhere but a text box opens the session.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.closest('input, textarea') || t.isContentEditable)) return;
+      const link = parseSessionLink(e.clipboardData?.getData('text/plain'));
+      if (!link) return;
+      e.preventDefault();
+      nav.go({ name: 'session', serverKey: link.serverId, sessionId: link.sessionId });
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, [nav]);
+
+  const top = stack.at(-1)!;
+  // A session address names its server. A lone server takes any link, as on Android.
+  const linkServer = top.name === 'session' && top.serverKey ? (state.servers.find((s) => s.key === top.serverKey) ?? (state.servers.length === 1 ? state.servers[0] : undefined)) : undefined;
+  useEffect(() => {
+    if (!state.loaded || top.name !== 'session' || !top.serverKey) return;
+    if (!linkServer) {
+      if (state.servers.length === 0) return;
+      actions.tell("That session is on a server this browser isn't paired with.");
+      nav.replace({ name: 'home' });
+    } else if (state.currentKey !== linkServer.key) {
+      hub.setCurrentServer(linkServer.key);
+    }
+  }, [state.loaded, top, linkServer?.key, state.servers.length]);
+
+  const server = currentServer(state);
+  const bannerDue = useConnectionBannerDue(server);
+  if (!state.loaded) return null;
+  if (state.servers.length === 0) {
+    return (
+      <NavContext.Provider value={nav}>
+        <FirstRunScreen />
+        <ToastHost />
+      </NavContext.Provider>
+    );
+  }
+  return (
+    <NavContext.Provider value={nav}>
+      <BannerDueContext.Provider value={bannerDue}>
+        <ScreenView screen={top} key={screenHash(top)} />
+        <ConfirmationDialog server={server} />
+        <ToastHost />
+      </BannerDueContext.Provider>
+    </NavContext.Provider>
+  );
+}
+
+function ScreenView({ screen: s }: { screen: Screen }) {
+  switch (s.name) {
+    case 'home':
+      return <HomeScreen />;
+    case 'newSession':
+      return <NewSessionScreen {...(s.projectId ? { projectId: s.projectId } : {})} {...(s.draftId ? { draftId: s.draftId } : {})} />;
+    case 'session':
+      return <SessionScreen sessionId={s.sessionId} />;
+    case 'project':
+      return <ProjectScreen projectId={s.projectId} />;
+    case 'newProject':
+      return <NewProjectScreen />;
+    case 'trash':
+      return <TrashScreen />;
+    case 'settled':
+      return <SettledScreen />;
+    case 'settings':
+      return <SettingsScreen />;
+    case 'undoHistory':
+      return <UndoHistoryScreen />;
+    case 'terminal':
+      return <TerminalScreen sessionId={s.sessionId} />;
+    case 'addServer':
+      return <AddServerScreen />;
+  }
+}

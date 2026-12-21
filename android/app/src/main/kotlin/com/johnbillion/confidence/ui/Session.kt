@@ -2,6 +2,9 @@ package com.johnbillion.confidence.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.contentReceiver
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
@@ -47,18 +51,19 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -81,7 +86,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
@@ -193,34 +200,38 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
         topBar = {
             BackBar("New session", nav) {
                 if (saved != null) {
-                    IconButton(onClick = {
+                    BarIconButton(Icons.Default.Delete, "Discard draft", Modifier.testTag("discard-draft")) {
                         input.clearText()
                         files.value = emptyList()
                         hub.discardSessionDraft(server.key, sessionId)
                         nav.back()
-                    }, modifier = Modifier.testTag("discard-draft")) { Icon(Icons.Default.Delete, "Discard draft") }
+                    }
                 }
-                AgentMenu(config, false, agentList) { patch = merge(patch, it) }
             }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             ConnectionBanner(server)
-            Box(Modifier.padding(16.dp)) {
-                OutlinedButton(onClick = { projectMenu = true }, modifier = Modifier.testTag("project-picker")) {
-                    val p = projects.firstOrNull { it.id == picked }
-                    if (p?.icon != null) {
-                        ProjectIcon(p, 18.dp, fallback = false)
-                        Spacer(Modifier.width(8.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    Pill(onClick = { projectMenu = true }, modifier = Modifier.testTag("project-picker")) {
+                        val p = projects.firstOrNull { it.id == picked }
+                        if (p != null) ProjectBadge(p, 18.dp)
+                        Text(p?.name ?: "No project")
+                        Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
                     }
-                    Text(p?.name ?: "No project")
-                }
-                DropdownMenu(projectMenu, { projectMenu = false }) {
-                    projects.sortedWith(compareBy({ it.kind != ProjectKind.Home }, { it.name.lowercase() })).forEach { p ->
-                        DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { ProjectIcon(p, 20.dp) }, onClick = { picked = p.id; projectMenu = false })
+                    DropdownMenu(projectMenu, { projectMenu = false }) {
+                        projects.sortedWith(compareBy({ it.kind != ProjectKind.Home }, { it.name.lowercase() })).forEach { p ->
+                            DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { ProjectBadge(p, 24.dp) }, onClick = { picked = p.id; projectMenu = false })
+                        }
                     }
                 }
+                AgentMenu(config, false, agentList) { patch = merge(patch, it) }
             }
             Spacer(Modifier.weight(1f))
             MessageBox(input, files, ::send)
@@ -253,14 +264,34 @@ fun MessageBox(
     trailing: @Composable () -> Unit = {},
 ) {
     val picker = rememberAttachmentPicker(files)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         DraftAttachmentRow(files.value) { f -> files.value = files.value - f }
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(colors.surfaceContainerHigh)
+                // The field has no border of its own, so the pill shows focus.
+                .border(2.dp, if (focused) colors.primary else Color.Transparent, RoundedCornerShape(28.dp))
+                .padding(6.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             AttachButton(picker)
-            OutlinedTextField(
+            TextField(
                 state = text,
                 modifier = Modifier.weight(1f).testTag("message-input").contentReceiver { picker.receive(it) },
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                interactionSource = interaction,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                ),
             )
             trailing()
             SendButton(text.text.isNotBlank() || files.value.isNotEmpty(), onSend, sendOptions)
@@ -278,13 +309,15 @@ class SendOption(val label: String, val tag: String, val enabled: Boolean, val o
 @Composable
 private fun SendButton(canSend: Boolean, onSend: () -> Unit, options: List<SendOption>) {
     var menu by remember { mutableStateOf(false) }
-    val tint = LocalContentColor.current.let { if (canSend) it else it.copy(alpha = 0.38f) }
+    val colors = MaterialTheme.colorScheme
+    val tint = if (canSend) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f)
     Box {
         Box(
             Modifier
                 .minimumInteractiveComponentSize()
-                .size(40.dp)
-                .clip(CircleShape)
+                .size(48.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (canSend) colors.primary else colors.onSurface.copy(alpha = 0.08f))
                 .combinedClickable(
                     enabled = canSend || options.isNotEmpty(),
                     role = Role.Button,
@@ -446,12 +479,15 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
 
     Scaffold(
         topBar = {
-            BackBar(view.title ?: session.title, nav) {
-                AgentMenu(session.nextConfig ?: session.config, session.nextConfig != null, agentList) { p ->
-                    actions.run("sessions.configure", json("sessionId" to sessionId, "config" to ProtocolJson.encodeToJsonElement(AgentConfigPatch.serializer(), p)), "Applies from the next turn")
-                }
+            val draft = sessionId in server.draftIds
+            val tone = statusTone(session, draft, false)
+            BackBar(
+                view.title ?: session.title,
+                nav,
+                subtitle = { Text("● " + sessionStatusPhrase(session, draft), color = tone.accent, fontWeight = FontWeight.Medium) },
+            ) {
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.testTag("session-menu")) { Icon(Icons.Default.MoreVert, "More") }
+                    BarIconButton(Icons.Default.MoreVert, "More", Modifier.testTag("session-menu")) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text("New session") }, modifier = Modifier.testTag("new-session-here"), onClick = {
                             menu = false
@@ -489,6 +525,20 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             ConnectionBanner(server)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AgentMenu(session.nextConfig ?: session.config, session.nextConfig != null, agentList) { p ->
+                    actions.run("sessions.configure", json("sessionId" to sessionId, "config" to ProtocolJson.encodeToJsonElement(AgentConfigPatch.serializer(), p)), "Applies from the next turn")
+                }
+                val project = server.projects.firstOrNull { it.id == session.projectId }
+                Pill(onClick = project?.let { p -> { nav.go(Screen.Project(p.id)) } }) {
+                    ProjectIcon(project, 16.dp, fallback = false)
+                    Text(project?.name ?: "No project")
+                }
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize().testTag("chat"), state = listState) {
                     forkNote?.let { item(key = "note:fork") { Note(it) } }
@@ -538,8 +588,11 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
 fun Note(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -565,16 +618,20 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
                 SelectionContainer {
                     Text(
                         item.text,
-                        Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).testTag("user-message"),
+                        Modifier.widthIn(max = 300.dp)
+                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 6.dp, bottomStart = 22.dp))
+                            .padding(horizontal = 15.dp, vertical = 11.dp)
+                            .testTag("user-message"),
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
                 CopyButton(item.text)
             }
             item.attachments.forEach { f ->
                 Row(
-                    Modifier.padding(top = 4.dp).widthIn(max = 320.dp)
-                        .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 6.dp).testTag("message-attachment"),
+                    Modifier.padding(top = 4.dp).widthIn(max = 300.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small)
+                        .padding(horizontal = 10.dp, vertical = 7.dp).testTag("message-attachment"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -621,38 +678,64 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
         }
         is ChatItem.Tool -> {
             var open by remember { mutableStateOf(false) }
-            Card(pad.fillMaxWidth().clickable { open = !open }) {
-                Column(Modifier.padding(8.dp)) {
+            val colors = MaterialTheme.colorScheme
+            val status = LocalStatusColors.current
+            // A chip while closed, so a run of tool calls stays compact; full width once opened.
+            Surface(
+                onClick = { open = !open },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).then(if (open) Modifier.fillMaxWidth() else Modifier),
+                shape = MaterialTheme.shapes.small,
+                color = if (item.isError) colors.errorContainer else colors.surfaceContainerHigh,
+                contentColor = if (item.isError) colors.onErrorContainer else colors.onSurfaceVariant,
+            ) {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes.
-                        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
                             when {
-                                !item.done -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                                item.isError -> Icon(Icons.Default.Error, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
-                                else -> Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                !item.done -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                                item.isError -> Icon(Icons.Default.Error, null, Modifier.size(14.dp), tint = colors.error)
+                                else -> Box(Modifier.size(7.dp).clip(CircleShape).background(status.unsettled.accent))
                             }
                         }
-                        Text(item.title ?: item.name, style = MaterialTheme.typography.labelLarge, color = if (item.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        Text(item.title ?: item.name, style = MaterialTheme.typography.labelMedium)
                     }
-                    if (open && item.output != null) Text(item.output!!.take(4000), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    if (open && item.output != null) {
+                        Text(item.output!!.take(4000), Modifier.padding(top = 6.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
+                    }
                 }
             }
         }
-        is ChatItem.Files -> Card(pad.fillMaxWidth()) {
-            Column(Modifier.padding(8.dp)) {
+        is ChatItem.Files -> Surface(pad, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(if (item.changes.size == 1) "Changed 1 file" else "Changed ${item.changes.size} files", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 item.changes.forEach { c -> Text("${c.kind.wire} ${c.path}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
             }
         }
-        is ChatItem.Plan -> Card(pad.fillMaxWidth()) {
-            Column(Modifier.padding(8.dp)) {
-                Text("Plan", style = MaterialTheme.typography.labelLarge)
+        is ChatItem.Plan -> Surface(pad.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                val done = item.entries.count { it.status == PlanStatus.Completed }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Plan", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("$done of ${item.entries.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                LinearProgressIndicator(
+                    progress = { if (item.entries.isEmpty()) 0f else done.toFloat() / item.entries.size },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    drawStopIndicator = {},
+                )
                 item.entries.forEach { e ->
                     val mark = when (e.status) {
                         PlanStatus.Completed -> "✓"
                         PlanStatus.InProgress -> "▸"
                         PlanStatus.Pending -> "○"
                     }
-                    Text("$mark ${e.text}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "$mark ${e.text}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = if (e.status == PlanStatus.InProgress) FontWeight.SemiBold else null,
+                        color = if (e.status == PlanStatus.Completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
@@ -689,10 +772,19 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
     val given = item.answers
         ?: ((sentAnswer?.input as? JsonObject)?.get("answers") as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }?.toMap()
         ?: emptyMap()
-    Card(modifier.fillMaxWidth().testTag("approval"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleSmall)
-            item.detail?.let { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+    val tone = if (answered == null) LocalStatusColors.current.waiting else LocalStatusColors.current.neutral
+    Surface(modifier.fillMaxWidth().testTag("approval"), shape = MaterialTheme.shapes.large, color = tone.container, contentColor = tone.onContainer) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (answered == null) Text("Needs your answer", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = tone.accent)
+            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            item.detail?.let {
+                Text(
+                    it,
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)).padding(horizontal = 10.dp, vertical = 8.dp),
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             val enabled = answered == null
             val input = @Composable { q: Question, onPicked: () -> Unit ->
                 QuestionInput(
@@ -731,9 +823,19 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
                             Unit
                         }
                         if (o.kind == ApprovalOptionKind.Deny) {
-                            OutlinedButton(onClick = onClick, modifier = Modifier.testTag("option-${o.id}")) { Text(o.label) }
+                            Button(
+                                onClick = onClick,
+                                modifier = Modifier.testTag("option-${o.id}"),
+                                shape = MaterialTheme.shapes.medium,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), contentColor = tone.accent),
+                            ) { Text(o.label) }
                         } else {
-                            Button(onClick = onClick, modifier = Modifier.testTag("option-${o.id}")) { Text(o.label) }
+                            Button(
+                                onClick = onClick,
+                                modifier = Modifier.testTag("option-${o.id}"),
+                                shape = MaterialTheme.shapes.medium,
+                                colors = ButtonDefaults.buttonColors(containerColor = tone.accent, contentColor = tone.onAccent),
+                            ) { Text(o.label) }
                         }
                     }
                 }

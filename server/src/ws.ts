@@ -1,5 +1,5 @@
 // HTTP and WebSocket server. One WebSocket per client; JSON messages from the schema.
-import { createServer, type Server, type IncomingMessage } from 'node:http';
+import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { App } from './app.ts';
@@ -7,6 +7,7 @@ import { authenticate, AuthError, type Caller } from './auth/tailscale.ts';
 import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type StoredEvent } from './generated/protocol.ts';
 import { validate } from './protocol/validate.ts';
 import type { TerminalListener } from './terminals.ts';
+import { originAllowed, serveWeb } from './web.ts';
 
 const HEARTBEAT_MS = 15000;
 
@@ -43,15 +44,7 @@ export class Hub {
     // Room for a message with 10 MB of attachments, which base64 makes about 13.4 MB. OkHttp on
     // Android closes the socket for any message over 16 MiB, so the cap can't go much higher.
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
-    this.http = createServer((req, res) => {
-      if (req.url === '/healthz') {
-        res.writeHead(200, { 'content-type': 'text/plain' });
-        res.end('ok\n');
-        return;
-      }
-      res.writeHead(404);
-      res.end();
-    });
+    this.http = createServer((req, res) => void this.request(req, res));
     this.http.on('upgrade', (req, socket, head) => void this.upgrade(req, socket, head));
     app.events.onEvent((e) => this.onEvent(e));
     app.onChange((topic, id) => {
@@ -82,21 +75,62 @@ export class Hub {
     return actual;
   }
 
+  private async request(req: IncomingMessage, res: ServerResponse) {
+    if (req.url === '/healthz') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('ok\n');
+      return;
+    }
+    try {
+      await this.check(req);
+    } catch (e) {
+      const status = e instanceof AuthError ? e.status : 500;
+      res.writeHead(status, { 'content-type': 'text/plain' });
+      res.end(`${(e as Error).message}\n`);
+      return;
+    }
+    serveWeb(this.app.config.webDir, req, res);
+  }
+
   private async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
-    if (!req.url?.startsWith('/ws')) {
+    const url = new URL(req.url ?? '/', 'http://x');
+    if (!url.pathname.startsWith('/ws')) {
       socket.destroy();
       return;
     }
     let caller: Caller;
     try {
-      caller = await authenticate(req, { tailscale: this.app.tailscale, localToken: this.app.localToken, agentTokens: this.app.agentTokens });
+      caller = await this.check(req);
     } catch (e) {
       const status = e instanceof AuthError ? e.status : 500;
       socket.write(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : 'Forbidden'}\r\nConnection: close\r\nContent-Type: text/plain\r\n\r\n${(e as Error).message}\n`);
       socket.destroy();
       return;
     }
+    // A browser is a device of its own, so its settings don't mix with a native app on the same machine.
+    if (caller.kind === 'device' && url.searchParams.get('client') === 'web') {
+      caller = { ...caller, deviceId: `${caller.deviceId}:web`, deviceName: `${caller.deviceName} (web)` };
+    }
     this.wss.handleUpgrade(req, socket, head, (ws) => this.accept(ws, caller));
+  }
+
+  private async check(req: IncomingMessage): Promise<Caller> {
+    const origin = req.headers.origin;
+    if (origin !== undefined && !originAllowed(origin, await this.publicUrl(), req.headers.host)) {
+      throw new AuthError(403, `Requests from ${origin} are not allowed`);
+    }
+    return authenticate(req, { tailscale: this.app.tailscale, localToken: this.app.localToken, agentTokens: this.app.agentTokens });
+  }
+
+  private publicUrlCache: { url: string | null; at: number } | null = null;
+
+  /** The `tailscale serve` address, looked up at most once a minute. */
+  private async publicUrl(): Promise<string | null> {
+    const now = Date.now();
+    if (!this.publicUrlCache || now - this.publicUrlCache.at > 60_000) {
+      this.publicUrlCache = { url: await this.app.tailscale.publicUrl(this.app.port), at: now };
+    }
+    return this.publicUrlCache.url;
   }
 
   private accept(ws: WebSocket, caller: Caller) {

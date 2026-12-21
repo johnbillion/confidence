@@ -10,7 +10,7 @@ in the same commit.
 A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu server, and native macOS and Android apps drive them over Tailscale.
 
 - **Server:** Linux only (Ubuntu), Node. Runs the agents and does most of the work.
-- **Clients:** native macOS (Swift) and native Android (Kotlin), supporting only the latest versions: macOS 26 and Android 17. They are interfaces to the server and must cope with dropped connections. Both have the same features; nothing is desktop-only.
+- **Clients:** native macOS (Swift) and native Android (Kotlin), supporting only the latest versions: macOS 26 and Android 17, plus a web app served by the server (see Web app). They are interfaces to the server and must cope with dropped connections. All have the same features; nothing is desktop-only.
 - **Agents:** Claude and Codex directly; other agents through ACP.
 - **Network:** Tailscale only. No relay, no public exposure.
 - **Users:** one person. No accounts, sharing or multi-user features.
@@ -52,6 +52,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 | Terminal | A plain terminal in the client, separate from chat. No switching between a chat view and a terminal view of the same agent. |
 | Agent connections | Claude Agent SDK and `codex app-server` directly; ACP for other agents. |
 | Servers | Built for several servers throughout. With one server (the default) the UI never mentions servers; they appear once a second one is added in client settings. |
+| Visual design | One visual language for every client, in [design.md](design.md): Material 3 Expressive, with session cards tinted by status, a status shape per status, project tiles, tool calls as chips and a pill-shaped message box. It is option A of the mockups in `docs/mockups/modern-design.html`. Android takes its base colours from dynamic colour; macOS and web use the fixed palette in the spec. Status colours, shapes, type and spacing are the same everywhere. |
 
 **Status**
 
@@ -70,6 +71,10 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 - [x] Other agents via ACP (JSON-RPC over stdio)
 - [x] Multi-server ready data model (everything keyed by server)
 - [x] With one server the UI never mentions servers; a second server can be added in settings
+- [x] Design spec for every client in `docs/design.md`: colour roles and a fixed palette for macOS and web, status tones, shapes, type, spacing, components, status text and platform notes
+- [x] Android follows the design spec: status colours and shapes in `ui/Theme.kt`; home screen with a collapsing large title, Active and Settled chips, session cards tinted by status with a status shape and tag, and sideways project tiles; session screen with the status under the title, agent options and project as pills under it, filled message bubbles, tool calls as chips, plan cards with progress, approval cards in the waiting colour, and a pill message box that shows focus with an outline
+- [ ] macOS app follows the design spec
+- [ ] Web app follows the design spec
 
 ## Network fault tolerance
 
@@ -377,11 +382,11 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - **Start:** choose a project (the last one used is preselected), type, send. Agent, model, effort and permissions default to the project’s last choice.
 - **Title:** generated from the first prompt; editable.
 - **No project:** a session can start without choosing a project. It runs in one fixed hidden folder in the home folder on the server, shared by every session without a project. That folder holds its own AGENTS.md (read by Claude, Codex and ACP agents), skills and memory files, so those sessions keep what they learn. It is a git repository with a commit after each turn, so changes to memory and instructions can be undone. It shows in the session list as “No project” and can’t be removed.
-- **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s toolbar, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
+- **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s header, as a pill under the title, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
 - **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it. Settling has Undo, which reopens the session (`sessions.reopen`) without starting the agent; the closed terminals stay closed. On Android, swiping a session left to right in a session list settles it. Swiping a settled session left to right unsettles it, and right to left moves it to the trash. Swiping an active session right to left has no action yet. A settled session's menu has Unsettle in place of Settle.
 - **Delete:** a separate action from the list (context menu on macOS; on Android, the session menu, or a right-to-left swipe on a settled session). It moves the session to the trash, with Undo; deleting it for good from the trash asks first.
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
-- **Session rows:** each row shows its status as an icon with a short label in a column on the left. The project name shows under the title, except in a project's own session list.
+- **Session rows:** each row is a card tinted by its status, with the status icon in a status shape on the left and a short label in a tag on the right (see [design.md](design.md)). The project name shows under the title, except in a project's own session list.
 - **Drafts:** text typed and not sent is kept on the device. A new session that was never sent shows in the session lists as a draft, with its project and agent options, and opens back into the start screen with the text filled in. An unsent message in an existing session is put back in its message box. Clearing the text or sending removes the draft. Drafts are per device and never reach the server.
 - **Attachments:** files can be added to a message with an attach button (the system file picker, no storage permission) or by pasting them, or inserting an image from the keyboard, into the message box. A message can be files only. The app copies each file into its own storage at once, so a draft or a queued message keeps its files across restarts and offline time; the outbox holds only each file's id, name and type, and the bytes are read and base64 encoded when the command is sent. A queued message whose file has gone fails instead of going without it. Copies are deleted once nothing refers to them. Limit: 10 files and 10 MB per message, because OkHttp closes a WebSocket for any message over 16 MiB. The server saves files under `~/.confidence/attachments/<session>/<file>/<name>`, outside the project so they are never committed, records them on the user's message, and tells the agent their paths after the text. Claude gets that folder as an additional directory. Deleting a session for good deletes its files unless a fork still refers to them.
 
@@ -396,6 +401,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] It shows as "No project" and cannot be removed
 - [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
 - [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
+- [x] App: the dropdown moves out of the crowded top bar to a pill under the session title, next to a project pill
 - [x] Changing agent mid-session continues on the new agent by replaying history
 - [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
 - [x] Settle is reversible with Undo: `sessions.reopen` puts a settled session back in the active list and emits a `reopened` event; settling an already settled session offers no Undo
@@ -503,7 +509,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 - Agents run as terminal apps.
 - File browser or editor.
-- Sharing, multiple users, relay, web client.
+- Sharing, multiple users, relay.
 
 ## Further features
 
@@ -520,6 +526,64 @@ To be added from the owner’s list.
 - [x] Fix Claude session titles never being applied: the SDK reports Claude's ai-title as `customTitle`, which the adapter skipped as a user rename
 - [ ] Android: actions in the long press menu on the app icon (app shortcuts)
 - [ ] macOS: actions in the right click menu of the Dock icon
+
+## Web app
+
+The web app has the same features and behaviour as the Android app. This section covers only what differs in a browser and how it is built. Where it says nothing, the Android behaviour described elsewhere in this plan applies.
+
+**Decisions**
+
+| Area | Decision |
+| --- | --- |
+| Hosting | The Confidence server serves the built app at `/` on its own port, so it is reached at the server's `tailscale serve` HTTPS address. Only tailnet devices owned by the same user get the page: the same Tailscale check as the WebSocket runs on every HTTP request. |
+| Browsers | The latest Chrome, Firefox and Safari. |
+| Stack | Preact with hooks and JSX, compiled by the repo's own TypeScript (no bundler). The build rewrites `preact` imports to point at its ES module files, copied into `web/dist` and served by the server. (An import map would be an inline script, which the server's CSP forbids.) Protocol types come straight from `server/src/generated/protocol.ts`. |
+| Code layout | `web/` as an npm workspace. `web/src/core` is the sync core (generated protocol types, sync engine, store interfaces, fake clock and fake server), with no DOM use, like `android/core`. `web/src/app` is the Preact app. |
+| Storage | IndexedDB behind the core's store interfaces, for the outbox, the cache, drafts and attachments. |
+| Device | A browser is a device of its own: it connects to `/ws?client=web`, and the server gives it the device id `<Tailscale node id>:web`, so its settings never mix with the macOS or Android app on the same machine. Every browser on one machine shares that device. |
+| Pairing | The app pairs itself with the server that serves it on first start, with no pairing screen. Adding another server from Settings: paste the `confidence://pair` link, or pick or paste a QR image (decoded with jsQR). No camera scan or address entry. |
+| Other servers | A web app from one server connects to another server's WebSocket directly. The server accepts WebSocket and HTTP requests only from its own origin or another `https://*.ts.net` origin on the same tailnet (same MagicDNS suffix), so a web page from anywhere else can't use your tailnet identity to reach it. Connections with no `Origin` header (the native apps, the CLI) are unaffected. |
+| Links | `confidence://session` links can't open a browser tab. The web app's own address for a session is `/#/session/<server id>/<session id>`, and a pasted `confidence://session` link opens there. Copy link copies the `confidence://` form, as on Android. |
+| Connection states | No network (`navigator.onLine`), server unreachable and agent stopped. A browser can't see the VPN or resolve names, so "Tailscale down" is not shown separately. |
+| Background | The outbox flushes while a tab is open, including after the computer wakes (`visibilitychange`, `online`). No service worker or background sync. |
+| Notifications | Browser notifications (Notification API) for turn finished, approval needed, question asked and error, while a tab is open. No Web Push. |
+| Device settings | `notifications.enabled` only. Its actual value comes from the browser's notification permission; when it is `default` the app asks for permission, and when it is `denied` the app says how to allow it in the browser's site settings. Android's `notifications.importance` and `battery.unrestricted` do not apply. |
+| Session actions | Session rows have a menu (Settle or Unsettle, Delete, New session, Copy link). Swipes as on Android with touch or a trackpad. A small menu arrow beside Send offers Queue and Fork in place of the long press. Keyboard shortcuts: Ctrl/Cmd-Enter sends, Shift-Ctrl/Cmd-Enter queues. |
+| Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
+| Chat scrolling | Same as Android. |
+| Attachments | Same limits as Android (10 files, 10 MB): file picker, paste, and drag and drop. |
+| Tests | Node's test runner. The sync core plays every file in `scenarios/`; the screens are tested with happy-dom and `@testing-library/preact`, covering the same flows as `FlowsTest` and `PairingTest`. All of it runs in CI. |
+
+**Status**
+
+- [x] `web/` workspace builds with `tsc`, `npm run build -w web`; CI builds it and runs its tests
+- [x] Server serves the built app at `/`, with the Tailscale check on every HTTP request
+- [x] Server accepts WebSocket and HTTP requests only from its own origin or another `*.ts.net` origin on the same tailnet; requests with no `Origin` are unaffected
+- [x] `/ws?client=web` gives the browser the device id `<node id>:web`
+- [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
+- [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
+- [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+- [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline
+- [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
+- [ ] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
+- [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
+- [x] Home: Active sessions, Settled sessions, projects
+- [x] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
+- [x] Session options dropdown in the session toolbar
+- [x] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions (carousel, multiple choice), chat scrolling, jump to bottom
+- [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
+- [x] Session rows: status column, project icon and name, menu, swipe actions, collapse on settle
+- [x] Attachments from the file picker, paste and drag and drop
+- [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+- [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
+- [x] Settings: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one
+- [ ] Browser notifications while a tab is open
+- [x] Terminal, opened from the session menu, same as Android
+- [x] `/#/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
+- [x] Warning when the server's API version is newer
+- [x] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows (chat scrolling needs real layout, so it is checked by hand)
+- [x] README and CONTRIBUTING: use, build and test the web app
+- [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
 
 ## Delivery
 
