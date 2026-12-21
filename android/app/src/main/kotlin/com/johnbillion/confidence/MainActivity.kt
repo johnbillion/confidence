@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
     /** A confidence://session link this activity was opened with, waiting to be opened. */
     private var sessionLink by mutableStateOf<SessionLink?>(null)
 
+    /** Opened from the New session launcher shortcut, waiting to show the screen. */
+    private var newSession by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -71,7 +74,7 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val actions = remember { Actions(hub, snackbar, scope) }
                 CompositionLocalProvider(LocalHub provides hub, LocalActions provides actions, LocalQrScanner provides graph.scanner) {
-                    App(snackbar, sessionLink) { sessionLink = null }
+                    App(snackbar, sessionLink, { sessionLink = null }, newSession) { newSession = false }
                     pairLink?.let { PairLinkDialog(it) { pairLink = null } }
                 }
             }
@@ -93,6 +96,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(intent: Intent?) {
+        if (intent?.action == ACTION_NEW_SESSION) {
+            newSession = true
+            return
+        }
         val link = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
         val session = SessionLink.parse(link)
         if (session != null) sessionLink = session else pairLink = link
@@ -100,7 +107,13 @@ class MainActivity : ComponentActivity() {
 }
 
 @androidx.compose.runtime.Composable
-private fun App(snackbar: SnackbarHostState, sessionLink: SessionLink?, onSessionLinkOpened: () -> Unit) {
+private fun App(
+    snackbar: SnackbarHostState,
+    sessionLink: SessionLink?,
+    onSessionLinkOpened: () -> Unit,
+    newSession: Boolean,
+    onNewSessionOpened: () -> Unit,
+) {
     val state by appState()
     val hub = LocalHub.current
     val actions = LocalActions.current
@@ -118,6 +131,14 @@ private fun App(snackbar: SnackbarHostState, sessionLink: SessionLink?, onSessio
             stack += Screen.Session(link.sessionId)
         }
         onSessionLinkOpened()
+    }
+    LaunchedEffect(newSession, state.loaded) {
+        if (!newSession || !state.loaded) return@LaunchedEffect
+        if (state.servers.isNotEmpty()) {
+            stack.removeRange(1, stack.size)
+            stack += Screen.NewSession(null)
+        }
+        onNewSessionOpened()
     }
     val nav = remember {
         object : Nav {

@@ -53,6 +53,7 @@ class AppGraph(
             }
         }
         hub.start()
+        LauncherShortcuts(context, hub).start()
     }
 
     companion object {
