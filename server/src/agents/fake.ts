@@ -2,7 +2,7 @@
 //
 // Send a prompt that starts with `script:` followed by a JSON list of steps to control exactly what
 // it emits. Any other prompt gets a short streamed echo.
-import type { AgentConfig, AgentInfo, FileChange, PlanEntry } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, FileChange, PlanEntry, Question } from '../generated/protocol.ts';
 import { newId, sleep } from '../util.ts';
 import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 
@@ -13,7 +13,9 @@ export type FakeStep =
   | { fileChange: FileChange[] }
   | { plan: PlanEntry[] }
   | { approval: string }
-  | { question: string; choices?: string[] }
+  | { question: string; choices?: string[]; multiSelect?: boolean }
+  /** Several questions in one request. */
+  | { questions: Question[] }
   | { sleep: number }
   | { fail: string }
   /** Wait until interrupted. With `ignoreInterrupt` it never ends by itself, to test force stop. */
@@ -113,14 +115,18 @@ export class FakeAgent implements AgentAdapter {
           const itemId = newId('m-');
           const text = answer.optionId === 'deny' ? 'Denied, so I did not run it.' : `Approved: ${step.approval}`;
           this.host.emit({ type: 'message', itemId, text }, ref());
-        } else if ('question' in step) {
+        } else if ('question' in step || 'questions' in step) {
+          const questions: Question[] = 'questions' in step
+            ? step.questions
+            : [{ id: 'q1', prompt: step.question, ...(step.choices ? { choices: step.choices } : {}), ...(step.multiSelect ? { multiSelect: true } : {}) }];
           const answer = await this.host.requestApproval({
             kind: 'question',
-            title: 'The agent has a question',
+            title: questions.length > 1 ? 'The agent has some questions' : 'The agent has a question',
             options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
-            questions: [{ id: 'q1', prompt: step.question, ...(step.choices ? { choices: step.choices } : {}) }],
+            questions,
           });
-          this.host.emit({ type: 'message', itemId: newId('m-'), text: `Answer: ${answer.answers?.q1 ?? '(skipped)'}` }, ref());
+          const text = questions.map((q) => `Answer: ${answer.answers?.[q.id] ?? '(skipped)'}`).join('\n');
+          this.host.emit({ type: 'message', itemId: newId('m-'), text }, ref());
         } else if ('sleep' in step) {
           await abortableSleep(step.sleep, signal);
         } else if ('fail' in step) {

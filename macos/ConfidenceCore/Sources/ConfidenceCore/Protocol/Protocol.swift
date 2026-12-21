@@ -562,26 +562,36 @@ public struct ApprovalOption: Codable, Hashable, Sendable {
 public struct Question: Codable, Hashable, Sendable {
     public var id: String
     public var prompt: String
+    /// A short label for the question, for tabs when there are several.
+    public var header: String?
     public var choices: [String]?
+    /// More than one choice may be picked. The answer is the picked choices joined with ", ".
+    public var multiSelect: Bool?
 
-    public init(id: String, prompt: String, choices: [String]? = nil) {
+    public init(id: String, prompt: String, header: String? = nil, choices: [String]? = nil, multiSelect: Bool? = nil) {
         self.id = id
         self.prompt = prompt
+        self.header = header
         self.choices = choices
+        self.multiSelect = multiSelect
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: ProtocolKey.self)
         id = try c.decode(String.self, forKey: "id")
         prompt = try c.decode(String.self, forKey: "prompt")
+        header = try c.decodeIfPresent(String.self, forKey: "header")
         choices = try c.decodeIfPresent([String].self, forKey: "choices")
+        multiSelect = try c.decodeIfPresent(Bool.self, forKey: "multiSelect")
     }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: ProtocolKey.self)
         try c.encode(id, forKey: "id")
         try c.encode(prompt, forKey: "prompt")
+        try c.encodeIfPresent(header, forKey: "header")
         try c.encodeIfPresent(choices, forKey: "choices")
+        try c.encodeIfPresent(multiSelect, forKey: "multiSelect")
     }
 }
 

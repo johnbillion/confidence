@@ -1,0 +1,104 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Client } from '../src/client.ts';
+import { originAllowed } from '../src/web.ts';
+import { deviceHeaders, PHONE_ID, startServer } from './helpers.ts';
+
+const own = 'https://box.tail1234.ts.net';
+
+test('origins: none, own, and other hosts on the same tailnet are allowed', () => {
+  assert.equal(originAllowed(undefined, own, undefined), true);
+  assert.equal(originAllowed('https://box.tail1234.ts.net', own, undefined), true);
+  assert.equal(originAllowed('https://laptop.tail1234.ts.net', own, undefined), true);
+  assert.equal(originAllowed('https://laptop.tail1234.ts.net:7443', own, undefined), true);
+  assert.equal(originAllowed('https://box.tail1234.ts.net:8443', null, 'box.tail1234.ts.net:8443'), true);
+});
+
+test('origins: other sites, other tailnets, plain http and junk are refused', () => {
+  assert.equal(originAllowed('https://evil.example.com', own, 'box.tail1234.ts.net'), false);
+  assert.equal(originAllowed('https://box.tail9999.ts.net', own, undefined), false);
+  assert.equal(originAllowed('https://a.b.tail1234.ts.net', own, undefined), false);
+  assert.equal(originAllowed('https://tail1234.ts.net.evil.com', own, undefined), false);
+  assert.equal(originAllowed('http://laptop.tail1234.ts.net', own, undefined), false);
+  assert.equal(originAllowed('null', own, undefined), false);
+  assert.equal(originAllowed('https://laptop.tail1234.ts.net', null, undefined), false);
+});
+
+async function get(url: string, headers: Record<string, string> = {}) {
+  const res = await fetch(url, { headers });
+  return { status: res.status, type: res.headers.get('content-type'), body: await res.text(), etag: res.headers.get('etag') };
+}
+
+test('the server serves the web app to tailnet devices only', async () => {
+  const server = await startServer();
+  try {
+    const dir = join(server.dir, 'web');
+    mkdirSync(join(dir, 'app'), { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>Confidence</title>');
+    writeFileSync(join(dir, 'app', 'main.js'), 'export {};');
+    server.app.config.webDir = dir;
+    const base = server.url.replace('ws://', 'http://').replace(/\/ws$/, '');
+
+    const index = await get(`${base}/`, deviceHeaders);
+    assert.equal(index.status, 200);
+    assert.match(index.type ?? '', /text\/html/);
+    assert.match(index.body, /Confidence/);
+
+    const js = await get(`${base}/app/main.js`, deviceHeaders);
+    assert.equal(js.status, 200);
+    assert.match(js.type ?? '', /text\/javascript/);
+
+    // The app's own routes load index.html.
+    assert.match((await get(`${base}/settings`, deviceHeaders)).body, /Confidence/);
+    assert.match((await get(`${base}/%2e%2e/%2e%2e/etc/passwd`, deviceHeaders)).body, /Confidence/);
+
+    const cached = await fetch(`${base}/app/main.js`, { headers: { ...deviceHeaders, 'if-none-match': js.etag ?? '' } });
+    assert.equal(cached.status, 304);
+
+    assert.equal((await get(`${base}/`)).status, 401);
+    assert.equal((await get(`${base}/`, { 'tailscale-user-login': 'someone-else@example.com', 'x-forwarded-for': '100.64.0.9' })).status, 403);
+    assert.equal((await get(`${base}/`, { ...deviceHeaders, origin: 'https://evil.example.com' })).status, 403);
+    assert.equal((await get(`${base}/healthz`)).status, 200);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a missing web build says how to build it', async () => {
+  const server = await startServer();
+  try {
+    server.app.config.webDir = join(server.dir, 'nothing-here');
+    const base = server.url.replace('ws://', 'http://').replace(/\/ws$/, '');
+    const res = await get(`${base}/`, deviceHeaders);
+    assert.equal(res.status, 404);
+    assert.match(res.body, /npm run build -w web/);
+  } finally {
+    await server.close();
+  }
+});
+
+test('WebSocket connections from other web origins are refused', async () => {
+  const server = await startServer();
+  try {
+    await assert.rejects(Client.connect(server.url, { ...deviceHeaders, origin: 'https://evil.example.com' }), /403/);
+    const fromTailnet = await Client.connect(server.url, { ...deviceHeaders, origin: 'https://laptop.tail1234.ts.net' });
+    fromTailnet.close();
+  } finally {
+    await server.close();
+  }
+});
+
+test('a browser connecting with client=web is a device of its own', async () => {
+  const server = await startServer();
+  try {
+    const web = await Client.connect(`${server.url}?client=web`, { ...deviceHeaders, origin: 'https://box.tail1234.ts.net' });
+    assert.equal(web.welcome.deviceId, `${PHONE_ID}:web`);
+    web.close();
+    const phone = await server.device();
+    assert.equal(phone.welcome.deviceId, PHONE_ID);
+  } finally {
+    await server.close();
+  }
+});

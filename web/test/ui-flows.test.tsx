@@ -1,0 +1,430 @@
+// The flows of Android's FlowsTest, in the web app. Scrolling isn't covered: happy-dom has no layout.
+import { fireEvent, screen } from './ui.tsx';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Network } from '../src/core/platform.ts';
+import { operations, PROTOCOL_VERSION, type OperationName } from '../src/core/protocol.ts';
+import { sessionLinkText } from '../src/core/links.ts';
+import { absent, allTestIds, byTestId, eventually, gone, launch, settle, type Launched } from './ui.tsx';
+
+async function home(t: Launched) {
+  await eventually(() => byTestId('new-session'));
+  void t;
+}
+
+function type(testId: string, text: string) {
+  fireEvent.input(byTestId(testId), { target: { value: text } });
+}
+
+async function startSession(prompt: string) {
+  await eventually(() => byTestId('new-session'));
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', prompt);
+  fireEvent.click(byTestId('send'));
+}
+
+const back = () => fireEvent.click(byTestId('back'));
+const noProjectRow = () => eventually(() => screen.getAllByTestId('project-row').find((r) => r.textContent?.includes('No project')) ?? assert.fail('no row'));
+const said = (text: string) => eventually(() => screen.getByText(`You said: ${text}`));
+
+async function settleOne(t: Launched, prompt: string) {
+  await startSession(prompt);
+  await said(prompt);
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('settle'));
+  await eventually(() => byTestId('open-settled'));
+  // The settle is only sent once the row has collapsed.
+  await eventually(() => gone('session-swipe'));
+  await eventually(() => assert.equal([...t.server.sessions.values()][0]?.status, 'settled'));
+}
+
+/** A drag by mouse, from the left edge to `dx` pixels across. */
+function swipe(el: HTMLElement, dx: number) {
+  fireEvent.pointerDown(el, { button: 0, pointerId: 1, clientX: 200, clientY: 10 });
+  for (let i = 1; i <= 10; i++) fireEvent.pointerMove(el, { pointerId: 1, clientX: 200 + (dx * i) / 10, clientY: 10 });
+  fireEvent.pointerUp(el, { pointerId: 1, clientX: 200 + dx, clientY: 10 });
+}
+
+async function run(name: string, body: (t: Launched) => Promise<void>, options: Parameters<typeof launch>[0] = {}) {
+  // ONLY=<part of a name> runs just the matching flows.
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  await test(name, async () => {
+    const t = await launch(options);
+    try {
+      await body(t);
+    } finally {
+      t.close();
+    }
+  });
+}
+
+await run('the app pairs itself with the server that served it', async (t) => {
+  await home(t);
+  assert.deepEqual(
+    t.hub.state.servers.map((s) => [s.key, s.url]),
+    [['fake', 'https://box.tail1234.ts.net']],
+  );
+});
+
+await run('start a session offline, then reconnect', async (t) => {
+  // Paired earlier; offline now.
+  await home(t);
+  t.network.set(Network.offline);
+  await settle();
+  await startSession('hello from the train');
+  await eventually(() => assert.equal(byTestId('user-message').textContent, 'hello from the train'));
+  assert.equal(byTestId('message-status').textContent, 'Queued');
+  await eventually(() => screen.getByText(/No network/), 4_000);
+  // Starting a session is a create: it can be deleted later, so there is no Undo.
+  gone('undo');
+  const sentBefore = t.server.received.length;
+
+  t.network.set(Network.online);
+  await said('hello from the train');
+  await eventually(() => gone('message-status'));
+  const changes = t.server.ran.slice(sentBefore).map((c) => c.op).filter((op) => op.startsWith('sessions.') && operations[op as OperationName]?.kind !== 'read');
+  assert.deepEqual(changes, ['sessions.create']);
+});
+
+await run('an unsent new session is kept as a draft', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  type('message-input', 'half a thought');
+  back();
+  await eventually(() => screen.getByText(/Draft/));
+  fireEvent.click(screen.getByText('half a thought'));
+  await eventually(() => assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, 'half a thought'));
+  fireEvent.click(byTestId('send'));
+  await said('half a thought');
+  back();
+  await eventually(() => screen.getByText(/Unsettled/));
+  absent(screen.queryByText(/Draft/), 'Draft');
+  assert.equal(t.server.sessions.size, 1);
+});
+
+await run('an unsent message is put back', async () => {
+  await startSession('first');
+  await said('first');
+  type('message-input', 'second, not sent');
+  back();
+  await eventually(() => byTestId('session-row'));
+  fireEvent.click(byTestId('session-row').querySelector('.session-row-main')!);
+  await said('first');
+  assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, 'second, not sent');
+});
+
+await run('an attached file is kept in the draft and sent with the message', async (t) => {
+  await startSession('first');
+  await said('first');
+  const input = byTestId('file-input') as HTMLInputElement;
+  const file = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+  fireEvent.change(input);
+  await eventually(() => byTestId('draft-attachment'));
+  back();
+  await eventually(() => byTestId('session-row'));
+  fireEvent.click(byTestId('session-row').querySelector('.session-row-main')!);
+  await eventually(() => byTestId('draft-attachment'));
+  const send = byTestId('send') as HTMLButtonElement;
+  assert.equal(send.disabled, false);
+  fireEvent.click(send);
+  await eventually(() => byTestId('message-attachment'));
+  gone('draft-attachment');
+  const send2 = await eventually(() => t.server.received.findLast((c) => c.op === 'sessions.send') ?? assert.fail('not sent'));
+  const sent = send2.input as { attachments: { data: string }[] };
+  assert.equal(Buffer.from(sent.attachments[0]!.data, 'base64').toString(), 'hello');
+});
+
+await run('a server with a newer API version shows a warning', async (t) => {
+  t.server.protocol = PROTOCOL_VERSION + 1;
+  await home(t);
+  await eventually(() => byTestId('version-banner'));
+});
+
+await run('a server with the same API version shows no warning', async (t) => {
+  await home(t);
+  await eventually(() => assert.ok(t.hub.isConnected('fake')));
+  await settle();
+  gone('version-banner');
+});
+
+await run('answer an approval', async (t) => {
+  await startSession('approve: rm -rf build');
+  await eventually(() => byTestId('option-allow'));
+  screen.getByText('rm -rf build');
+  fireEvent.click(byTestId('option-allow'));
+  await eventually(() => screen.getByText('Approved'));
+  await eventually(() => screen.getByText('Answered: Allow'));
+  assert.ok(t.server.ran.some((c) => c.op === 'approvals.answer' && JSON.stringify(c.input).includes('"allow"')));
+});
+
+await run('several questions are shown one at a time, and one takes more than one choice', async (t) => {
+  await startSession('hi');
+  await said('hi');
+  const sessionId = [...t.server.sessions.keys()][0]!;
+  t.server.emit(sessionId, {
+    type: 'approvalRequested',
+    requestId: 'q-1',
+    kind: 'question',
+    title: 'The agent has some questions',
+    options: [
+      { id: 'answer', label: 'Send', kind: 'allow' },
+      { id: 'skip', label: 'Skip', kind: 'deny' },
+    ],
+    questions: [
+      { id: 'db', prompt: 'Which database?', header: 'Database', choices: ['SQLite', 'Postgres'] },
+      { id: 'features', prompt: 'Which features?', header: 'Features', choices: ['Search', 'Export', 'Sync'], multiSelect: true },
+    ],
+  });
+  await eventually(() => screen.getByText('1 of 2'));
+  screen.getByText('Which database?');
+  fireEvent.click(byTestId('choice-db-SQLite'));
+  // Picking the only choice moves on to the next question.
+  await eventually(() => screen.getByText('2 of 2'));
+  screen.getByText('Which features?');
+  fireEvent.click(byTestId('choice-features-Sync'));
+  fireEvent.click(byTestId('choice-features-Search'));
+  fireEvent.click(byTestId('option-answer'));
+  const answer = await eventually(() => t.server.ran.find((c) => c.op === 'approvals.answer') ?? assert.fail('not answered'));
+  const answers = (answer.input as { answers: Record<string, string> }).answers;
+  assert.equal(answers.db, 'SQLite');
+  assert.equal(answers.features, 'Search, Sync');
+});
+
+await run('settle a session', async (t) => {
+  await startSession('tidy up');
+  await said('tidy up');
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('settle'));
+  await eventually(() => assert.equal([...t.server.sessions.values()][0]!.status, 'settled'));
+  await eventually(() => byTestId('new-session'));
+  gone('session-menu');
+});
+
+await run("new session from a session's menu keeps its project", async () => {
+  await startSession('first one');
+  await said('first one');
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('new-session-here'));
+  await eventually(() => byTestId('project-picker'));
+  assert.equal(byTestId('project-picker').textContent, 'No project');
+  assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, '');
+});
+
+await run('replies are rendered as Markdown', async (t) => {
+  await startSession('format it');
+  await said('format it');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'message', itemId: 'md', text: '# Title\n\nSome **bold** and `code`.\n\n- first\n- second\n\n```\nval x = 1\n```' });
+  await eventually(() => screen.getByText('Title'));
+  const md = allTestIds('assistant-message').at(-1)!;
+  // Chat headings are smaller tags, styled by level.
+  assert.equal(md.querySelector('.md-h1')?.textContent, 'Title');
+  assert.equal(md.querySelector('strong')?.textContent, 'bold');
+  assert.equal(md.querySelector('p code')?.textContent, 'code');
+  assert.deepEqual([...md.querySelectorAll('li')].map((li) => li.textContent), ['first', 'second']);
+  assert.equal(md.querySelector('pre')?.textContent?.trim(), 'val x = 1');
+  assert.ok(!md.textContent!.includes('**'));
+});
+
+await run("a message's copy button copies its text", async () => {
+  await startSession('copy me');
+  await said('copy me');
+  fireEvent.click(allTestIds('copy-message')[1]!);
+  await eventually(async () => assert.equal(await navigator.clipboard.readText(), 'You said: copy me'));
+});
+
+await run('a session link opens the session', async (t) => {
+  await startSession('link to me');
+  await said('link to me');
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('copy-link'));
+  const id = [...t.server.sessions.keys()][0]!;
+  const link = await eventually(async () => {
+    const text = await navigator.clipboard.readText();
+    assert.ok(text.startsWith('confidence://session?'));
+    return text;
+  });
+  assert.equal(link, sessionLinkText({ serverId: 'fake', sessionId: id }));
+  back();
+  await eventually(() => byTestId('new-session'));
+
+  // Pasted anywhere but a text box, it opens the session.
+  const paste = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+  paste.clipboardData = { getData: () => link };
+  document.body.dispatchEvent(paste);
+  await said('link to me');
+  byTestId('message-input');
+});
+
+await run('a session address opens the session', async (t) => {
+  await startSession('address me');
+  await said('address me');
+  const id = [...t.server.sessions.keys()][0]!;
+  back();
+  await eventually(() => byTestId('new-session'));
+  t.router.open(`#/session/fake/${id}`);
+  await said('address me');
+  // Back goes to Home.
+  back();
+  await eventually(() => byTestId('new-session'));
+});
+
+await run("a project's icon shows next to its name", async (t) => {
+  // A 1×1 PNG.
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+  t.server.projects.set('p-icon', { id: 'p-icon', name: 'Iconic', path: '/code/iconic', kind: 'project', createdAt: 1, icon: { hash: 'h1', mimeType: 'image/png' } });
+  t.server.iconData.set('p-icon', png);
+  await eventually(() => screen.getByText('Iconic'));
+  await eventually(() => byTestId('project-icon'));
+  assert.equal(t.server.ran.filter((c) => c.op === 'projects.icon').length, 1);
+});
+
+await run('swipe a session to settle it', async (t) => {
+  await startSession('swipe me');
+  await said('swipe me');
+  back();
+  await eventually(() => byTestId('session-swipe'));
+
+  swipe(byTestId('session-swipe'), -300);
+  await settle(300);
+  assert.ok(t.server.ran.every((c) => c.op !== 'sessions.settle'));
+
+  swipe(byTestId('session-swipe'), 300);
+  await eventually(() => gone('session-swipe'));
+  await eventually(() => assert.equal([...t.server.sessions.values()][0]!.status, 'settled'));
+});
+
+await run('undoing a swiped settle brings the row back without settling again', async (t) => {
+  await startSession('swipe and undo');
+  await said('swipe and undo');
+  back();
+  await eventually(() => byTestId('session-swipe'));
+  swipe(byTestId('session-swipe'), 300);
+  await eventually(() => byTestId('undo'));
+  fireEvent.click(byTestId('undo'));
+  await eventually(() => assert.notEqual([...t.server.sessions.values()][0]!.status, 'settled'));
+  t.server.announceChanged('sessions');
+  await eventually(() => screen.getByText('swipe and undo'));
+  // A restored swipe state would settle it again a moment later.
+  await settle(1_000);
+  assert.equal(t.server.ran.filter((c) => c.op === 'sessions.settle').length, 1);
+  absent(screen.queryByText('Settled'), 'Settled');
+});
+
+await run('unsettle a settled session from its menu', async (t) => {
+  await settleOne(t, 'menu unsettle');
+  fireEvent.click(byTestId('open-settled'));
+  fireEvent.click(screen.getByText('menu unsettle'));
+  await eventually(() => byTestId('session-menu'));
+  fireEvent.click(byTestId('session-menu'));
+  gone('settle');
+  fireEvent.click(byTestId('unsettle'));
+  await eventually(() => assert.notEqual([...t.server.sessions.values()][0]!.status, 'settled'));
+  byTestId('session-menu');
+});
+
+await run('swipe a settled session to unsettle it', async (t) => {
+  await settleOne(t, 'swipe unsettle');
+  fireEvent.click(byTestId('open-settled'));
+  await eventually(() => byTestId('session-swipe'));
+  swipe(byTestId('session-swipe'), 300);
+  await eventually(() => gone('session-swipe'));
+  await eventually(() => assert.notEqual([...t.server.sessions.values()][0]!.status, 'settled'));
+});
+
+await run('swipe a settled session to delete it', async (t) => {
+  await settleOne(t, 'swipe delete');
+  fireEvent.click(byTestId('open-settled'));
+  await eventually(() => byTestId('session-swipe'));
+  swipe(byTestId('session-swipe'), -300);
+  await eventually(() => gone('session-swipe'));
+  await eventually(() => assert.notEqual([...t.server.sessions.values()][0]!.trashedAt, undefined));
+});
+
+await run('the menu beside Send sends the message in a fork', async (t) => {
+  await startSession('before the fork');
+  await said('before the fork');
+  type('message-input', 'after the fork');
+  fireEvent.click(byTestId('send-more'));
+  assert.equal((byTestId('send-queue') as HTMLButtonElement).disabled, true);
+  fireEvent.click(byTestId('send-fork'));
+  await said('after the fork');
+  const fork = t.server.received.findLast((c) => c.op === 'sessions.fork')!.input as { text: string };
+  assert.equal(fork.text, 'after the fork');
+  assert.equal(t.server.sessions.size, 2);
+});
+
+await run('Ctrl-Enter sends', async (t) => {
+  await startSession('keys');
+  await said('keys');
+  type('message-input', 'by keyboard');
+  fireEvent.keyDown(byTestId('message-input'), { key: 'Enter', ctrlKey: true });
+  await said('by keyboard');
+  assert.ok(t.server.ran.some((c) => c.op === 'sessions.send'));
+});
+
+await run('a session swiped to settle in a project list comes back settled', async () => {
+  await startSession('swipe me here');
+  await said('swipe me here');
+  back();
+  await eventually(() => screen.getByText('Unsettled'));
+  fireEvent.click(await noProjectRow());
+  await eventually(() => byTestId('session-swipe'));
+  swipe(byTestId('session-swipe'), 300);
+  await eventually(() => screen.getByText('Settled'));
+  screen.getByText('swipe me here');
+});
+
+await run('session lists show status, and hide the project inside a project', async () => {
+  await startSession('status please');
+  await said('status please');
+  back();
+  await eventually(() => screen.getByText('Unsettled'));
+  screen.getByText(/No project · /);
+  fireEvent.click(await noProjectRow());
+  await eventually(() => byTestId('session-row'));
+  screen.getByText('Unsettled');
+  absent(screen.queryByText(/No project · /), 'project name');
+});
+
+await run('permanent delete asks first, and Cancel changes nothing', async (t) => {
+  await startSession('short lived');
+  await said('short lived');
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('delete'));
+  await eventually(() => byTestId('open-trash'));
+  fireEvent.click(byTestId('open-trash'));
+  await eventually(() => screen.getByText('30 days left'));
+  fireEvent.click(byTestId('purge'));
+  await eventually(() => screen.getByText('Are you sure?'));
+  fireEvent.click(byTestId('confirm-no'));
+  await eventually(() => gone('confirm-no'));
+  assert.ok(t.server.ran.every((c) => c.op !== 'sessions.purge'));
+  assert.equal(t.server.sessions.size, 1);
+});
+
+await run("the terminal opens from a session's menu and sends commands", async (t) => {
+  await startSession('shell');
+  await said('shell');
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('open-terminal'));
+  await eventually(() => assert.equal(byTestId('terminal-output').textContent, '$ '));
+  type('terminal-input', 'ls');
+  fireEvent.submit(byTestId('terminal-input').closest('form')!);
+  await eventually(() => assert.ok(t.server.terminalInput.some((i) => i.data === 'ls\r')));
+  assert.equal((byTestId('terminal-input') as HTMLInputElement).value, '');
+});
+
+await run('a notification shows when a session needs you while the tab is hidden', async (t) => {
+  await startSession('approve: deploy');
+  await eventually(() => t.notifier.shown.find((n) => n.title === 'Needs you') ?? assert.fail('no notification'));
+}, { visible: false });
+
+await run('no notification for the session on screen', async (t) => {
+  await startSession('approve: deploy');
+  await eventually(() => byTestId('option-allow'));
+  await settle(200);
+  assert.deepEqual(t.notifier.shown, []);
+});

@@ -14,3 +14,7 @@ android/.kotlin/
 macos/**/.build/
 macos/**/.swiftpm/
 xcuserdata/
+
+# Web
+web/dist/
+web/build/

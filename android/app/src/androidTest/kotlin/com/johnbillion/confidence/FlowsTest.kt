@@ -23,7 +23,12 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import com.johnbillion.confidence.protocol.ApprovalKind
+import com.johnbillion.confidence.protocol.ApprovalOption
+import com.johnbillion.confidence.protocol.ApprovalOptionKind
+import com.johnbillion.confidence.protocol.ApprovalRequestedEvent
 import com.johnbillion.confidence.protocol.EventBody
+import com.johnbillion.confidence.protocol.Question
 import com.johnbillion.confidence.protocol.MessageEvent
 import com.johnbillion.confidence.protocol.Project
 import com.johnbillion.confidence.protocol.ProjectIconInfo
@@ -191,6 +196,44 @@ class FlowsTest {
             compose.waitUntilAtLeastOneExists(hasText("Approved"), 10_000)
             compose.waitUntilAtLeastOneExists(hasText("Answered: Allow"), 5_000)
             assertTrue(t.onServer { ran.any { it.op == "approvals.answer" && it.input.toString().contains("\"allow\"") } })
+        }
+    }
+
+    @Test
+    fun severalQuestionsAreShownOneAtATimeAndOneTakesMoreThanOneChoice() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("hi")
+            compose.waitUntilAtLeastOneExists(hasText("You said: hi"), 10_000)
+            val sessionId = t.onServer { sessions.keys.single() }
+            agentSends(
+                t,
+                sessionId,
+                ApprovalRequestedEvent(
+                    requestId = "q-1",
+                    kind = ApprovalKind.Question,
+                    title = "The agent has some questions",
+                    options = listOf(ApprovalOption("answer", "Send", ApprovalOptionKind.Allow), ApprovalOption("skip", "Skip", ApprovalOptionKind.Deny)),
+                    questions = listOf(
+                        Question(id = "db", prompt = "Which database?", header = "Database", choices = listOf("SQLite", "Postgres")),
+                        Question(id = "features", prompt = "Which features?", header = "Features", choices = listOf("Search", "Export", "Sync"), multiSelect = true),
+                    ),
+                ),
+            )
+            compose.onNodeWithText("1 of 2").assertExists()
+            compose.onNodeWithText("Which database?").assertIsDisplayed()
+            compose.onNodeWithTag("choice-db-SQLite").performClick()
+            // Picking the only choice moves on to the next question.
+            compose.waitUntil(5_000) { shown("2 of 2") && shown("Which features?") }
+            compose.onNodeWithTag("choice-features-Sync").performClick()
+            compose.onNodeWithTag("choice-features-Search").performClick()
+            compose.onNodeWithTag("option-answer").performClick()
+            compose.waitUntil(10_000) {
+                t.onServer { ran.any { it.op == "approvals.answer" } }
+            }
+            val answers = t.onServer { ran.single { it.op == "approvals.answer" }.input.jsonObject["answers"]!!.jsonObject }
+            assertEquals("SQLite", answers["db"]!!.jsonPrimitive.content)
+            assertEquals("Search, Sync", answers["features"]!!.jsonPrimitive.content)
         }
     }
 
@@ -415,6 +458,31 @@ class FlowsTest {
             compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
             compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
             assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
+        }
+    }
+
+    @Test
+    fun undoASwipedSettleBringsTheRowBackWithoutSettlingAgain() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("swipe and undo")
+            compose.waitUntilAtLeastOneExists(hasText("You said: swipe and undo"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-swipe"), 5_000)
+
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
+            compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
+            // What the toast's Undo button calls. The toast itself times out on the test clock before it can be tapped.
+            t.graph.hub.undo(t.onServer { ran.single { it.op == "sessions.settle" }.commandId })
+            compose.waitUntil(10_000) { t.onServer { sessions.values.single().status } != SessionStatus.Settled }
+            t.onServer { announceChanged("sessions") }
+            compose.waitUntilAtLeastOneExists(hasText("swipe and undo"), 10_000)
+            compose.onNodeWithText("swipe and undo").assertIsDisplayed()
+            // A restored swipe state would settle it again a moment later.
+            Thread.sleep(1_000)
+            compose.waitForIdle()
+            assertEquals(1, t.onServer { ran.count { it.op == "sessions.settle" } })
+            compose.onNodeWithText("Settled").assertDoesNotExist()
         }
     }
 

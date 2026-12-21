@@ -1,7 +1,8 @@
 # Confidence
 
 Run coding agents (Claude, Codex and others) on your own Ubuntu server and drive them from your
-Android phone over Tailscale. A macOS app is in progress (build it from source, see CONTRIBUTING.md).
+Android phone or a web browser over Tailscale. A macOS app is in progress (build it from source, see
+CONTRIBUTING.md).
 
 There is no sign-in. Only your own Tailscale devices can connect.
 
@@ -15,8 +16,11 @@ Requirements: Ubuntu with Node 24, git, Tailscale, and the `claude` and `codex` 
 git clone https://github.com/johnbillion/confidence.git
 cd confidence
 npm ci
+npm run build
 node server/bin/confidence.js install
 ```
+
+`npm run build` builds the web app, which the server serves. Run it again after you update.
 
 This sets the server up as a service and starts it. To keep it running while you are logged out:
 
@@ -64,6 +68,19 @@ On first start, scan the QR code from `confidence pair`, pick a screenshot of it
 link. You can add more servers later in Settings.
 
 The app works offline. What you do is sent to the server once it can be reached.
+
+## Use the web app
+
+Open the server's `tailscale serve` address, for example `https://box.tail1234.ts.net/` (add the
+port if it isn't 443), in a browser on a device in your tailnet. It works in the latest Chrome,
+Firefox and Safari.
+
+The web app connects to the server it came from on its own, with no pairing step. To add another
+server, go to Settings, then Add another server, and paste the link from `confidence pair` or pick
+or paste an image of its QR code.
+
+It has the same features as the Android app and keeps working offline while the tab is open.
+Notifications show only while a tab is open: allow them in Settings when the browser asks.
 
 ## The `confidence` command
 

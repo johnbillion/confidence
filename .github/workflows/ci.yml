@@ -27,9 +27,11 @@ jobs:
       - run: npm ci
       - name: Generated code is up to date
         run: npm run codegen:check
-      - name: Typecheck
+      - name: Typecheck the server and the web app
         run: npm run typecheck
-      - name: Tests
+      - name: Build the web app
+        run: npm run build
+      - name: Server and web app tests
         run: npm test
 
   android:

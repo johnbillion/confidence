@@ -1,0 +1,161 @@
+// Pairing, adding servers and device settings: the flows of Android's PairingTest, as they work in a browser.
+import { fireEvent, screen } from './ui.tsx';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { FakeServer } from '../src/core/fake-server.ts';
+import { realClock } from '../src/core/platform.ts';
+import { byTestId, eventually, FakePermissions, gone, launch, settle, type Launched, type LaunchOptions } from './ui.tsx';
+
+const LINK = 'confidence://pair?v=1&url=https%3A%2F%2Fralph.tail1234.ts.net%3A7443&name=ralph&id=srv-test';
+
+const paired = (t: Launched) => t.hub.state.servers.map((s) => [s.key, s.url]);
+const type = (testId: string, text: string) => fireEvent.input(byTestId(testId), { target: { value: text } });
+
+async function run(name: string, body: (t: Launched) => Promise<void>, options: LaunchOptions = {}) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  await test(name, async () => {
+    const t = await launch(options);
+    try {
+      await body(t);
+    } finally {
+      t.close();
+    }
+  });
+}
+
+async function openAddServer() {
+  await eventually(() => byTestId('open-settings'));
+  fireEvent.click(byTestId('open-settings'));
+  fireEvent.click(byTestId('add-server'));
+  await eventually(() => byTestId('link-input'));
+}
+
+const unreachable = () => {
+  const s = new FakeServer(realClock);
+  s.reachable = false;
+  return s;
+};
+
+await run(
+  "when its own server can't be reached, first run says so and a pasted link pairs",
+  async (t) => {
+    await eventually(() => byTestId('self-pair-error'));
+    type('link-input', 'ralph.tail1234.ts.net');
+    fireEvent.click(byTestId('pair'));
+    await eventually(() => screen.getByText(/isn't a Confidence pairing link/));
+    assert.deepEqual(paired(t), []);
+
+    type('link-input', LINK);
+    fireEvent.click(byTestId('pair'));
+    await eventually(() => byTestId('new-session'));
+    assert.deepEqual(paired(t), [['srv-test', 'https://ralph.tail1234.ts.net:7443']]);
+  },
+  { server: unreachable() },
+);
+
+await run('add another server from Settings with its link', async (t) => {
+  await openAddServer();
+  type('link-input', LINK);
+  fireEvent.click(byTestId('pair'));
+  await eventually(() => screen.getByText('Paired with ralph'));
+  await eventually(() => assert.equal(screen.getAllByTestId('server-row').length, 2));
+  assert.equal(t.hub.state.currentKey, 'srv-test');
+  // With two servers, Home names the current one and can switch.
+  fireEvent.click(byTestId('back'));
+  await eventually(() => byTestId('server-switch'));
+});
+
+await run('pairing the same server again updates it instead of adding it twice', async (t) => {
+  await openAddServer();
+  type('link-input', LINK);
+  fireEvent.click(byTestId('pair'));
+  await eventually(() => assert.equal(paired(t).length, 2));
+
+  // The server moved to port 443.
+  fireEvent.click(byTestId('add-server'));
+  await eventually(() => byTestId('link-input'));
+  type('link-input', LINK.replace('%3A7443', ''));
+  fireEvent.click(byTestId('pair'));
+  await eventually(() => assert.ok(paired(t).some(([, url]) => url === 'https://ralph.tail1234.ts.net')));
+  assert.equal(paired(t).length, 2);
+});
+
+let qrCode: string | null = 'https://example.com/not-a-pairing-code';
+await run(
+  'a QR code image pairs when it holds a pairing link',
+  async (t) => {
+    await openAddServer();
+    const input = byTestId('qr-file-input') as HTMLInputElement;
+    const pick = () => {
+      Object.defineProperty(input, 'files', { configurable: true, value: [new File(['png'], 'qr.png', { type: 'image/png' })] });
+      fireEvent.change(input);
+    };
+    pick();
+    await eventually(() => screen.getByText("That QR code isn't a Confidence pairing code."));
+
+    qrCode = null;
+    pick();
+    await eventually(() => screen.getByText('No QR code found in that image.'));
+
+    qrCode = LINK;
+    pick();
+    await eventually(() => assert.equal(paired(t).length, 2));
+  },
+  { qr: { decode: async () => qrCode } },
+);
+
+await run('a pasted QR code image pairs too', async (t) => {
+  await openAddServer();
+  const paste = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+  paste.clipboardData = { files: [new File(['png'], 'qr.png', { type: 'image/png' })], getData: () => '' };
+  byTestId('link-input').dispatchEvent(paste);
+  await eventually(() => assert.equal(paired(t).length, 2));
+}, { qr: { decode: async () => LINK } });
+
+await run('a session link pasted in the link box opens the session', async (t) => {
+  await eventually(() => byTestId('new-session'));
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', 'find me');
+  fireEvent.click(byTestId('send'));
+  await eventually(() => screen.getByText('You said: find me'));
+  const id = [...t.server.sessions.keys()][0]!;
+  fireEvent.click(byTestId('back'));
+  await openAddServer();
+  type('link-input', `confidence://session?server=fake&id=${id}`);
+  fireEvent.click(byTestId('pair'));
+  await eventually(() => screen.getByText('You said: find me'));
+  assert.equal(paired(t).length, 1);
+});
+
+const permissions = new FakePermissions();
+await run(
+  'Settings asks for notification permission when the browser has not been asked',
+  async (t) => {
+    await eventually(() => byTestId('open-settings'));
+    fireEvent.click(byTestId('open-settings'));
+    await eventually(() => byTestId('setting-notifications.enabled'));
+    // Android's other device settings don't show in a browser.
+    gone('setting-notifications.importance');
+    gone('setting-battery.unrestricted');
+    fireEvent.click(byTestId('allow-notifications'));
+    await eventually(() => gone('notification-permission'));
+    assert.equal(permissions.asked, 1);
+    await settle();
+    void t;
+  },
+  { permissions },
+);
+
+const denied = new FakePermissions();
+denied.value = 'denied';
+await run(
+  'Settings says how to allow notifications when the browser blocks them',
+  async () => {
+    await eventually(() => byTestId('open-settings'));
+    fireEvent.click(byTestId('open-settings'));
+    await eventually(() => screen.getByText(/blocks notifications for this site/));
+    gone('allow-notifications');
+  },
+  { permissions: denied },
+);
