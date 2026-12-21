@@ -85,6 +85,7 @@ struct ChatScreen: View {
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
+                .accessibilityIdentifier("session-menu")
             }
         }
         .alert("Rename", isPresented: $renaming) {
@@ -329,7 +330,7 @@ private struct ChatRow: View {
             }
             HStack {
                 if u.status != .sent {
-                    Text(statusLabel(u.status)).font(.caption)
+                    Text(statusLabel(u.status)).font(.caption).accessibilityIdentifier("message-status")
                     if u.status == .failed, let o = server.outbox.first(where: { $0.lane == sessionId && $0.input["messageId"]?.stringValue == String(u.key.dropFirst(2)) }) {
                         Button("Retry") { model.retry(o.commandId, server: server.key) }.hoverHighlight()
                         Button("Discard") { model.dismiss(o.commandId, server: server.key) }.hoverHighlight()
@@ -456,6 +457,7 @@ private struct ApprovalCard: View {
                 HStack {
                     ForEach(item.options, id: \.id) { o in
                         Button(o.label) { answer(o.id) }
+                            .accessibilityIdentifier("option-\(o.id)")
                             .buttonStyle(.borderedProminent)
                             .tint(o.kind == .deny ? .secondary : .accentColor)
                             .hoverHighlight()

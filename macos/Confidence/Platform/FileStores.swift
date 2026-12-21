@@ -5,7 +5,12 @@ import Foundation
 nonisolated enum Storage {
     static let root: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("Confidence", isDirectory: true)
+        // CONFIDENCE_PROFILE gives a test instance its own data, next to the real app's.
+        let env = ProcessInfo.processInfo.environment
+        let profile = env["CONFIDENCE_PROFILE"].map { "Confidence-\($0)" } ?? "Confidence"
+        let dir = base.appendingPathComponent(profile, isDirectory: true)
+        // UI tests start from nothing. Only ever a test profile, never the real data.
+        if env["CONFIDENCE_PROFILE"] != nil, env["CONFIDENCE_RESET"] == "1" { try? FileManager.default.removeItem(at: dir) }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()

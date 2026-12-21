@@ -40,6 +40,7 @@ struct MainView: View {
                     } label: {
                         Label("New Session", systemImage: "square.and.pencil")
                     }
+                    .accessibilityIdentifier("new-session")
                 }
             }
         }
@@ -113,7 +114,7 @@ private struct Sidebar: View {
                 HStack {
                     Text("Projects")
                     Spacer()
-                    Button { addingProject = true } label: { Image(systemName: "plus") }
+                    Button { addingProject = true } label: { Image(systemName: "plus").accessibilityLabel("Add project") }
                         .buttonStyle(QuietButtonStyle(padding: 2))
                         .help("Add project")
                 }
@@ -190,6 +191,8 @@ struct SessionRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
         .hoverBackground()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("session-row")
         .contextMenu { SessionMenu(session: session, server: server) }
         .swipeActions(edge: .leading) {
             if !unsent && !draft {

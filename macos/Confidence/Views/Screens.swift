@@ -193,7 +193,9 @@ struct TrashScreen: View {
                     Spacer()
                     Button("Restore") { model.run(Operations.sessionsRestore, ["sessionId": .string(s.id)], done: "Restored") }.hoverHighlight()
                     // Permanent: the engine asks "Are you sure?" before anything is queued.
-                    Button("Delete", role: .destructive) { model.run(Operations.sessionsPurge, ["sessionId": .string(s.id)]) }.hoverHighlight()
+                    Button("Delete", role: .destructive) { model.run(Operations.sessionsPurge, ["sessionId": .string(s.id)]) }
+                        .hoverHighlight()
+                        .accessibilityIdentifier("purge")
                 }
             }
             ForEach(projects, id: \.id) { p in

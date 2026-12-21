@@ -132,8 +132,22 @@ nonisolated final class NetworkMonitor: @unchecked Sendable {
     private let queue = DispatchQueue(label: "confidence.network")
     var onChange: ((NetworkState) -> Void)?
     private(set) var state = NetworkState.offline
+    /// In test mode the network is whatever the UI tests say, and names always resolve.
+    let fake: Bool
+
+    init(fake: NetworkState? = nil) {
+        self.fake = fake != nil
+        if let fake { state = fake }
+    }
+
+    /// Test mode only.
+    func set(_ s: NetworkState) {
+        state = s
+        onChange?(s)
+    }
 
     func start() {
+        if fake { return }
         monitor.pathUpdateHandler = { [weak self] path in
             let s = NetworkState(hasNetwork: path.status == .satisfied, hasVpn: Self.onTailnet())
             onMain {

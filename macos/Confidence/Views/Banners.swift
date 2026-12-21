@@ -14,6 +14,7 @@ struct ConnectionBanner: View {
         VStack(spacing: 0) {
             if server.serverNewer {
                 bar("This server runs a newer version of Confidence than this app, so some things may not work. Update the app.", color: .red)
+                    .accessibilityIdentifier("version-banner")
             }
             if due, let content {
                 bar(content.text, color: .orange) {

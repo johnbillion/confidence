@@ -31,6 +31,7 @@ struct Composer<Trailing: View>: View {
                 TextField("", text: $text, selection: $selection, axis: .vertical)
                     .textFieldStyle(.plain)
                     .focused($focused)
+                    .accessibilityIdentifier("message-input")
                     // As in Slack: ↩ sends, ⇧↩ adds a line. Other modifiers fall through to the shortcuts.
                     .onKeyPress(.return, phases: .down) { press in
                         if press.modifiers == .shift {
@@ -54,6 +55,7 @@ struct Composer<Trailing: View>: View {
                     .disabled(!hasMessage)
                     .help("Send (↩)")
                     .hoverHighlight()
+                    .accessibilityIdentifier("send")
                 if let fork {
                     Menu {
                         Button("Queue After This Turn") { send(true) }

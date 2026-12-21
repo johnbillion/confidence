@@ -21,6 +21,7 @@ struct PairingView: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 TextField("confidence://pair?…", text: $link)
+                    .accessibilityIdentifier("pairing-link")
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(pairFromText)
                 Button("Pair", action: pairFromText).disabled(link.trimmingCharacters(in: .whitespaces).isEmpty).hoverHighlight()

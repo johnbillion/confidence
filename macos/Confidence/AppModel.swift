@@ -101,9 +101,11 @@ final class AppModel {
     /// Bumped on every `changed` topic from a server, so open lists (undo history) refetch.
     private(set) var topicTick = 0
 
-    @ObservationIgnored private let clock = LiveClock()
-    @ObservationIgnored private let transport = WebSocketTransport()
-    @ObservationIgnored private let network = NetworkMonitor()
+    @ObservationIgnored private let clock: LiveClock
+    @ObservationIgnored private let transport: Transport
+    @ObservationIgnored private let network: NetworkMonitor
+    /// The in-process server UI tests run against, as Android's TestGraph does.
+    @ObservationIgnored let fakeServer: FakeServer?
     @ObservationIgnored private let outbox = FileOutbox()
     @ObservationIgnored private let cache = FileCache()
     @ObservationIgnored private let prefs = Prefs()
@@ -121,9 +123,27 @@ final class AppModel {
     @ObservationIgnored private var publishScheduled = false
     @ObservationIgnored private var started = false
 
+    init() {
+        let clock = LiveClock()
+        self.clock = clock
+        if TestMode.enabled {
+            let server = FakeServer(clock: clock)
+            fakeServer = server
+            transport = server
+            network = NetworkMonitor(fake: TestMode.network)
+        } else {
+            fakeServer = nil
+            transport = WebSocketTransport()
+            network = NetworkMonitor()
+        }
+    }
+
     func start() {
         guard !started else { return }
         started = true
+        if TestMode.enabled, TestMode.paired, prefs.servers.isEmpty {
+            prefs.putServer(ServerRow(key: "srv-fake", url: "wss://box.tail1234.ts.net/ws", name: "box"))
+        }
         for row in prefs.servers { addEngine(row) }
         network.onChange = { [weak self] s in
             guard let self else { return }
@@ -144,7 +164,7 @@ final class AppModel {
                 for key in self.order where self.engines[key]?.isConnected == true { self.reportDevice(key) }
             }
         }
-        if !prefs.servers.isEmpty { notifier.requestPermission() }
+        if !prefs.servers.isEmpty && !TestMode.enabled { notifier.requestPermission() }
         publishNow()
     }
 
@@ -158,7 +178,7 @@ final class AppModel {
 
     /// Applies the settings this Mac can change itself: launch at login.
     private func applyDeviceSettings(_ key: String) {
-        guard let deviceId = state.servers.first(where: { $0.key == key })?.deviceId,
+        guard !TestMode.enabled, let deviceId = state.servers.first(where: { $0.key == key })?.deviceId,
               let entry = settings(key).first(where: { $0.key == "app.launchAtLogin" && $0.scope == "device:\(deviceId)" }),
               let wanted = entry.value.boolValue, appliedLaunchAtLogin[key] != wanted
         else { return }
@@ -186,7 +206,7 @@ final class AppModel {
     /// Applies a network change, checking off the main thread whether the server's name resolves.
     private func networkChanged(_ key: String, _ s: NetworkState) {
         guard let engine = engines[key] else { return }
-        guard s.hasNetwork, s.hasVpn, let host = URLComponents(string: engine.url)?.host else {
+        guard s.hasNetwork, s.hasVpn, !network.fake, let host = URLComponents(string: engine.url)?.host else {
             engine.onNetworkChanged(s)
             return
         }
@@ -352,7 +372,7 @@ final class AppModel {
             addEngine(row)
         }
         prefs.set("currentServer", row.key)
-        notifier.requestPermission()
+        if !TestMode.enabled { notifier.requestPermission() }
         publishNow()
     }
 
@@ -506,6 +526,10 @@ final class AppModel {
         let text = url.absoluteString
         // Only brings the main window forward (from the Dock menu).
         if url.host == "open" { return }
+        if TestMode.enabled, url.host == "test" {
+            testHook(url.pathComponents.dropFirst().map { $0 })
+            return
+        }
         if let link = SessionLink.parse(text) {
             openSessionLink(link)
             return
@@ -525,6 +549,24 @@ final class AppModel {
         }
         setPref("currentServer", key)
         route = .session(link.sessionId)
+    }
+
+    /// What UI tests change from outside: `confidence://test/network/offline`, `…/network/online`,
+    /// `…/network/noVpn`, `…/server/unreachable`, `…/server/reachable`, `…/server/protocol/<n>`.
+    private func testHook(_ parts: [String]) {
+        switch parts {
+        case ["network", "offline"]: network.set(.offline)
+        case ["network", "online"]: network.set(.online)
+        case ["network", "noVpn"]: network.set(.noVpn)
+        case ["server", "unreachable"]:
+            fakeServer?.reachable = false
+            fakeServer?.cutAll()
+        case ["server", "reachable"]: fakeServer?.reachable = true
+        case let p where p.count == 3 && p[0] == "server" && p[1] == "protocol":
+            fakeServer?.`protocol` = Int(p[2]) ?? protocolVersion
+            fakeServer?.cutAll()
+        default: break
+        }
     }
 
     // MARK: Helpers
