@@ -1,5 +1,6 @@
 package com.johnbillion.confidence.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -132,13 +133,16 @@ class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, pri
 /** Set by the session menu: Settle collapses the row out of the Active list, Unsettle grows it in. */
 enum class RowMotion { Collapse, Expand }
 
-const val UNDO_SNACKBAR_MS = 4_000
+const val UNDO_SNACKBAR_MS = 3_000
 
 /** Indefinite because [AppSnackbarHost] times it out itself, in step with the countdown ring. */
 class UndoSnackbarVisuals(override val message: String) : SnackbarVisuals {
     override val actionLabel = "Undo"
     override val withDismissAction = false
     override val duration = SnackbarDuration.Indefinite
+
+    /** Kept here because each screen has its own host, so the snackbar is recomposed from scratch on navigation. */
+    var shownAt: Long? = null
 }
 
 @Composable
@@ -150,11 +154,17 @@ fun AppSnackbarHost(state: SnackbarHostState) {
 
 @Composable
 private fun UndoSnackbar(data: SnackbarData) {
-    val progress = remember(data) { Animatable(1f) }
+    val remaining = remember(data) {
+        val visuals = data.visuals as UndoSnackbarVisuals
+        val now = SystemClock.uptimeMillis()
+        val shownAt = visuals.shownAt ?: now.also { visuals.shownAt = it }
+        (UNDO_SNACKBAR_MS - (now - shownAt)).coerceIn(0, UNDO_SNACKBAR_MS.toLong()).toInt()
+    }
+    val progress = remember(data) { Animatable(remaining.toFloat() / UNDO_SNACKBAR_MS) }
     LaunchedEffect(data) {
-        launch { progress.animateTo(0f, tween(UNDO_SNACKBAR_MS, easing = LinearEasing)) }
+        launch { progress.animateTo(0f, tween(remaining, easing = LinearEasing)) }
         // Timed separately from the ring, which finishes at once when system animations are off.
-        delay(UNDO_SNACKBAR_MS.toLong())
+        delay(remaining.toLong())
         data.dismiss()
     }
     val actionColor = SnackbarDefaults.actionColor
