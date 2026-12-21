@@ -413,6 +413,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
 - [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
 - [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
+- [x] App: Undo after swiping a session to settle (or unsettle) brings the row back, instead of it coming back swiped away and settling again
 - [x] App: the message box has no placeholder text
 - [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
 - [x] App: a session's menu has New session, which opens the start screen with that session's project preselected

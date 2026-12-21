@@ -419,6 +419,31 @@ class FlowsTest {
     }
 
     @Test
+    fun undoASwipedSettleBringsTheRowBackWithoutSettlingAgain() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("swipe and undo")
+            compose.waitUntilAtLeastOneExists(hasText("You said: swipe and undo"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-swipe"), 5_000)
+
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
+            compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
+            // What the toast's Undo button calls. The toast itself times out on the test clock before it can be tapped.
+            t.graph.hub.undo(t.onServer { ran.single { it.op == "sessions.settle" }.commandId })
+            compose.waitUntil(10_000) { t.onServer { sessions.values.single().status } != SessionStatus.Settled }
+            t.onServer { announceChanged("sessions") }
+            compose.waitUntilAtLeastOneExists(hasText("swipe and undo"), 10_000)
+            compose.onNodeWithText("swipe and undo").assertIsDisplayed()
+            // A restored swipe state would settle it again a moment later.
+            Thread.sleep(1_000)
+            compose.waitForIdle()
+            assertEquals(1, t.onServer { ran.count { it.op == "sessions.settle" } })
+            compose.onNodeWithText("Settled").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun unsettleASettledSessionFromItsMenu() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {
