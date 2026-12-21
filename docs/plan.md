@@ -553,9 +553,9 @@ The web app has the same features and behaviour as the Android app. This section
 - [x] Server serves the built app at `/`, with the Tailscale check on every HTTP request
 - [x] Server accepts WebSocket and HTTP requests only from its own origin or another `*.ts.net` origin on the same tailnet; requests with no `Origin` are unaffected
 - [x] `/ws?client=web` gives the browser the device id `<node id>:web`
-- [ ] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
-- [ ] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
-- [ ] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+- [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
+- [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
+- [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
 - [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline
 - [ ] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
 - [ ] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
