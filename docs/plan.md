@@ -3,7 +3,8 @@
 The plan and its status in one place. Each area ends with its status: `[x]` is built and tested,
 `[ ]` is open. The status covers what is built so far, the Linux server and the Android app. Plan
 items with no status line, such as the macOS app, are not built yet. Every change updates this file
-in the same commit.
+in the same commit. Status items are ordered lists, so each one can be referred to by its section
+and number.
 
 ## Scope
 
@@ -19,25 +20,26 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 
 **Status: pairing**
 
-- [x] `confidence://pair?v=1&url=...&name=...&id=...` link with the server's tailnet HTTPS address and port, name and id; no secret, Tailscale whois stays the access check
-- [x] Server finds its address in the `tailscale serve` config; `--url` overrides it
-- [x] `confidence pair` prints the link and a terminal QR code and saves `~/.confidence/pairing.png`
-- [x] `server.pair` operation in the registry, so the link and QR code are also available over MCP
-- [x] The server prints the link and QR code at start until a phone has connected
-- [x] App registers `confidence://pair`; opening a link asks "Pair with <name>?" before pairing
-- [x] First-run pairing screen: scan the QR code with the camera (CameraX + ZXing, camera permission asked only on Scan)
-- [x] Pick a QR code image with the Android photo picker (no storage permission)
-- [x] Paste the link as a fallback
-- [x] Typing an address is only a hidden fallback in the menu, not the first-run path
-- [x] "Add another server" in settings uses the same pairing screen
-- [x] Pairing again with the same server id updates it instead of adding it twice
-- [x] Tests: server tests for the link, serve-config lookup, terminal QR text, PNG and start-up print, plus `server.pair` contract cases
-- [x] Tests: Android unit tests for link parsing and bad links, and ZXing decoding of the exact QR text the server prints (a server test keeps that fixture in sync)
-- [x] Tests: Compose `PairingTest` with a fake scanner (first run, scan, paste, deep link confirm, re-pair, cancel)
+1. [x] `confidence://pair?v=1&url=...&name=...&id=...` link with the server's tailnet HTTPS address and port, name and id; no secret, Tailscale whois stays the access check
+1. [x] Server finds its address in the `tailscale serve` config; `--url` overrides it
+1. [x] `confidence pair` prints the link and a terminal QR code and saves `~/.confidence/pairing.png`
+1. [x] `server.pair` operation in the registry, so the link and QR code are also available over MCP
+1. [x] The server prints the link and QR code at start until a phone has connected
+1. [x] App registers `confidence://pair`; opening a link asks "Pair with <name>?" before pairing
+1. [x] First-run pairing screen: scan the QR code with the camera (CameraX + ZXing, camera permission asked only on Scan)
+1. [x] Pick a QR code image with the Android photo picker (no storage permission)
+1. [x] Paste the link as a fallback
+1. [x] Typing an address is only a hidden fallback in the menu, not the first-run path
+1. [x] "Add another server" in settings uses the same pairing screen
+1. [x] Pairing again with the same server id updates it instead of adding it twice
+1. [x] Tests: server tests for the link, serve-config lookup, terminal QR text, PNG and start-up print, plus `server.pair` contract cases
+1. [x] Tests: Android unit tests for link parsing and bad links, and ZXing decoding of the exact QR text the server prints (a server test keeps that fixture in sync)
+1. [x] Tests: Compose `PairingTest` with a fake scanner (first run, scan, paste, deep link confirm, re-pair, cancel)
+1. [ ] Every client (Android, macOS, web) can show a paired server's pairing link and QR code from its settings (from `server.pair`), with Copy link and, where the platform allows, Share and Save image, so the next device can pair from it
 
 **Status: Android 17**
 
-- [x] minSdk and targetSdk 37 (Android 17; the owner changed this from 36); application id `com.johnbillion.confidence`
+1. [x] minSdk and targetSdk 37 (Android 17; the owner changed this from 36); application id `com.johnbillion.confidence`
 
 ## Decisions
 
@@ -52,29 +54,33 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 | Terminal | A plain terminal in the client, separate from chat. No switching between a chat view and a terminal view of the same agent. |
 | Agent connections | Claude Agent SDK and `codex app-server` directly; ACP for other agents. |
 | Servers | Built for several servers throughout. With one server (the default) the UI never mentions servers; they appear once a second one is added in client settings. |
+| Hover and focus | In every client, everything clickable has a visible hover state (where the platform has a pointer) and everything focusable has a visible focus state, including custom controls, rows, cards that open, and text fields styled without a border. Anything clickable can also be reached and used from the keyboard. |
 | Visual design | One visual language for every client, in [design.md](design.md): Material 3 Expressive, with session cards tinted by status, a status shape per status, project tiles, tool calls as chips and a pill-shaped message box. It is option A of the mockups in `docs/mockups/modern-design.html`. Android takes its base colours from dynamic colour; macOS and web use the fixed palette in the spec. Status colours, shapes, type and spacing are the same everywhere. |
 
 **Status**
 
-- [x] No sign-in; each connection checked with Tailscale-User-Login headers plus a LocalAPI whois lookup
-- [x] Only devices owned by the same Tailscale user are accepted
-- [x] Auth checkable in tests with a fake Tailscale
-- [x] One WebSocket per client, JSON messages
-- [x] `tailscale serve` command documented
-- [x] One JSON Schema defines every message and operation
-- [x] TypeScript types generated from the schema
-- [x] Kotlin types generated from the schema
-- [x] Example messages for every type
-- [x] Major API version in `hello` and `welcome`; Android warns when the server's is newer
-- [x] Claude via `@anthropic-ai/claude-agent-sdk` with partial messages on
-- [x] Codex via `codex app-server` JSON-RPC over stdio
-- [x] Other agents via ACP (JSON-RPC over stdio)
-- [x] Multi-server ready data model (everything keyed by server)
-- [x] With one server the UI never mentions servers; a second server can be added in settings
-- [x] Design spec for every client in `docs/design.md`: colour roles and a fixed palette for macOS and web, status tones, shapes, type, spacing, components, status text and platform notes
-- [x] Android follows the design spec: status colours and shapes in `ui/Theme.kt`; home screen with a collapsing large title, Active and Settled chips, session cards tinted by status with a status shape and tag, and sideways project tiles; session screen with the status under the title, agent options and project as pills under it, filled message bubbles, tool calls as chips, plan cards with progress, approval cards in the waiting colour, and a pill message box that shows focus with an outline
-- [ ] macOS app follows the design spec
-- [ ] Web app follows the design spec
+1. [x] No sign-in; each connection checked with Tailscale-User-Login headers plus a LocalAPI whois lookup
+1. [x] Only devices owned by the same Tailscale user are accepted
+1. [x] Auth checkable in tests with a fake Tailscale
+1. [x] One WebSocket per client, JSON messages
+1. [x] `tailscale serve` command documented
+1. [x] One JSON Schema defines every message and operation
+1. [x] TypeScript types generated from the schema
+1. [x] Kotlin types generated from the schema
+1. [x] Example messages for every type
+1. [x] Major API version in `hello` and `welcome`; Android warns when the server's is newer
+1. [x] Claude via `@anthropic-ai/claude-agent-sdk` with partial messages on
+1. [x] Codex via `codex app-server` JSON-RPC over stdio
+1. [x] Other agents via ACP (JSON-RPC over stdio)
+1. [x] Multi-server ready data model (everything keyed by server)
+1. [x] With one server the UI never mentions servers; a second server can be added in settings
+1. [ ] Android: hover (mouse, trackpad, stylus) and focus states (keyboard, D-pad) on everything clickable or focusable, and anything clickable reachable from the keyboard
+1. [ ] Web: hover and `:focus-visible` states on everything clickable or focusable, and anything clickable reachable from the keyboard
+1. [x] macOS: hover and focus states on everything clickable or focusable (PR #25)
+1. [x] Design spec for every client in `docs/design.md`: colour roles and a fixed palette for macOS and web, status tones, shapes, type, spacing, components, status text and platform notes
+1. [x] Android follows the design spec: status colours and shapes in `ui/Theme.kt`; home screen with a collapsing large title, Active and Settled chips, session cards tinted by status with a status shape and tag, and sideways project tiles; session screen with the status under the title, agent options and project as pills under it, filled message bubbles, tool calls as chips, plan cards with progress, approval cards in the waiting colour, and a pill message box that shows focus with an outline
+1. [ ] macOS app follows the design spec
+1. [ ] Web app follows the design spec
 
 ## Network fault tolerance
 
@@ -118,29 +124,29 @@ The client tells these apart and shows each plainly:
 
 **Status (Android)**
 
-- [x] Offline first: every action written to a local Room database with client ids, then sent
-- [x] Items show queued, sending, sent or failed
-- [x] A failed message stays where it was sent in the chat, with Retry and Discard; queued and sending ones stay at the end
-- [x] A failed message shows the server's error; receipts carry the error too, so it survives a lost result and reconnect
-- [x] A thread started offline is a local draft with its first message queued
-- [x] App: any other action the server refused (for example adding a folder that is already a project) shows on the home screen with Retry and Dismiss
-- [x] Every command carries a client-made id; receipts make a resent command run once (server)
-- [x] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
-- [x] Show no network
-- [x] Show internet up but Tailscale down (no VPN transport, or MagicDNS name does not resolve), with a button to open the Tailscale app
-- [x] Show server unreachable
-- [x] Show agent stopped
-- [x] Less layout shift: the connection banner shows only after the connection has been down for 2 s (no flash of "Connecting…" or "No network" at start-up or on a quick reconnect) and slides in and out; the system splash stays up until local data has loaded; a session opens at its end without scrolling; the fork and status notes scroll with the chat instead of sitting above it; Fork shows on a message while it streams; a tool card keeps its height when its spinner turns into a tick; Force stop is an icon the same size as Stop
-- [x] Tailscale down: no retry loop; retry on network or VPN change plus a slow probe every 60 s
-- [x] Heartbeats
-- [x] Jittered backoff 1 s to 30 s in the foreground, longer in the background
-- [x] Reset and retry at once on network change, VPN change or foreground
-- [x] On foreground, probe the old socket and race a new one if it does not answer quickly
-- [x] Per-session cursor resume
-- [x] Clients catch up from `afterSequence`; snapshot when the gap is too big (server)
-- [x] Local cache readable offline
-- [x] App: settings and the server's agent list are cached on the device, so settings show and a session's agent options can be changed while offline
-- [x] WorkManager job with a network constraint flushes the outbox in the background
+1. [x] Offline first: every action written to a local Room database with client ids, then sent
+1. [x] Items show queued, sending, sent or failed
+1. [x] A failed message stays where it was sent in the chat, with Retry and Discard; queued and sending ones stay at the end
+1. [x] A failed message shows the server's error; receipts carry the error too, so it survives a lost result and reconnect
+1. [x] A thread started offline is a local draft with its first message queued
+1. [x] App: any other action the server refused (for example adding a folder that is already a project) shows on the home screen with Retry and Dismiss
+1. [x] Every command carries a client-made id; receipts make a resent command run once (server)
+1. [x] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
+1. [x] Show no network
+1. [x] Show internet up but Tailscale down (no VPN transport, or MagicDNS name does not resolve), with a button to open the Tailscale app
+1. [x] Show server unreachable
+1. [x] Show agent stopped
+1. [x] Less layout shift: the connection banner shows only after the connection has been down for 2 s (no flash of "Connecting…" or "No network" at start-up or on a quick reconnect) and slides in and out; the system splash stays up until local data has loaded; a session opens at its end without scrolling; the fork and status notes scroll with the chat instead of sitting above it; Fork shows on a message while it streams; a tool card keeps its height when its spinner turns into a tick; Force stop is an icon the same size as Stop
+1. [x] Tailscale down: no retry loop; retry on network or VPN change plus a slow probe every 60 s
+1. [x] Heartbeats
+1. [x] Jittered backoff 1 s to 30 s in the foreground, longer in the background
+1. [x] Reset and retry at once on network change, VPN change or foreground
+1. [x] On foreground, probe the old socket and race a new one if it does not answer quickly
+1. [x] Per-session cursor resume
+1. [x] Clients catch up from `afterSequence`; snapshot when the gap is too big (server)
+1. [x] Local cache readable offline
+1. [x] App: settings and the server's agent list are cached on the device, so settings show and a session's agent options can be changed while offline
+1. [x] WorkManager job with a network constraint flushes the outbox in the background
 
 ## Undo and confirmation
 
@@ -165,24 +171,24 @@ Every destructive action can be undone, and anything that destroys data for good
 
 **Status**
 
-- [x] Operation registry: name, input, output, kind (read, change, create, reversible, permanent)
-- [x] Owner rule change: creating something (project create, clone, add; session create, fork) is a `create` operation with no undo, as long as a delete or archive operation can remove it. Destructive but reversible actions keep Undo, and permanent ones keep "Are you sure?"
-- [x] Code generator fails if a reversible operation names no undo operation
-- [x] Code generator fails if a permanent operation has no confirmation text
-- [x] Code generator fails if a create operation names no reversible or permanent operation that deletes or archives what it creates (`removedBy`)
-- [x] Every reversible action returns an undo entry; history list can undo later (server)
-- [x] App: short-lived Undo button
-- [x] App: undo history list
-- [x] App: the Undo toast lasts 4 s, with a ring around the Undo button that counts down (no numbers)
-- [x] App: the Undo ring fits inside the toast
-- [x] App: the Undo toast's countdown keeps running when you move to another screen, instead of starting again
-- [x] App: the Undo toast lasts 3 s instead of 4 s
-- [x] App: a new action dismisses any visible toast at once, instead of queueing its own toast behind it
-- [x] Undoing an action still in the outbox cancels it (reversible actions only; creates have no undo)
-- [x] Delete moves to trash (undo); trash empties after 30 days
-- [x] App shows days left in the trash
-- [x] Permanent delete from trash asks "Are you sure?" (server and CLI)
-- [x] App asks "Are you sure?" before permanent delete
+1. [x] Operation registry: name, input, output, kind (read, change, create, reversible, permanent)
+1. [x] Owner rule change: creating something (project create, clone, add; session create, fork) is a `create` operation with no undo, as long as a delete or archive operation can remove it. Destructive but reversible actions keep Undo, and permanent ones keep "Are you sure?"
+1. [x] Code generator fails if a reversible operation names no undo operation
+1. [x] Code generator fails if a permanent operation has no confirmation text
+1. [x] Code generator fails if a create operation names no reversible or permanent operation that deletes or archives what it creates (`removedBy`)
+1. [x] Every reversible action returns an undo entry; history list can undo later (server)
+1. [x] App: short-lived Undo button
+1. [x] App: undo history list
+1. [x] App: the Undo toast lasts 4 s, with a ring around the Undo button that counts down (no numbers)
+1. [x] App: the Undo ring fits inside the toast
+1. [x] App: the Undo toast's countdown keeps running when you move to another screen, instead of starting again
+1. [x] App: the Undo toast lasts 3 s instead of 4 s
+1. [x] App: a new action dismisses any visible toast at once, instead of queueing its own toast behind it
+1. [x] Undoing an action still in the outbox cancels it (reversible actions only; creates have no undo)
+1. [x] Delete moves to trash (undo); trash empties after 30 days
+1. [x] App shows days left in the trash
+1. [x] Permanent delete from trash asks "Are you sure?" (server and CLI)
+1. [x] App asks "Are you sure?" before permanent delete
 
 ## Testing
 
@@ -216,25 +222,25 @@ Everything has test coverage. Tests describing client behaviour are written once
 
 **Status**
 
-- [x] Shared YAML scenario files in one folder at the repo root, each with an id, steps and expected results
-- [x] Android JUnit runner plays them against the sync core with a fake clock and fake network
-- [x] Runner and format documented so a Swift runner can use the same files
-- [x] Every reversible operation has a do-undo-original-state scenario, online and offline (enforced by `ScenarioCoverageTest`)
-- [x] Every create operation has a scenario, online and offline, that expects no Undo and removes the result with its `removedBy` operation (enforced by `ScenarioCoverageTest`)
-- [x] Every permanent operation has a cancel-at-the-prompt scenario that expects nothing changed (enforced by `ScenarioCoverageTest`)
-- [x] Server decodes and re-encodes every example unchanged (test)
-- [x] Android decodes and re-encodes every example unchanged (test)
-- [x] Server unit tests per operation
-- [x] Contract tests generated from the registry (every operation has at least one)
-- [x] Test mode with a fake agent that emits a scripted event stream
-- [x] Fault-injection proxy (drop, delay, duplicate, cut mid-stream) used by integration tests
-- [x] Compose UI tests on the emulator: start a session offline, reconnect, answer an approval, settle
-- [x] CI: server tests and schema/codegen checks
-- [x] CI: Android unit tests and build
-- [x] CI: Kotlin compiler warnings fail the Android build (`allWarningsAsErrors` in `core` and `app`, which also covers the emulator test sources)
-- [x] CI: workflow files linted with actionlint and zizmor, actions pinned and checked against `.github/workflows/actions.lock`; zizmor findings fail the run (no SARIF upload, since code scanning needs GitHub Advanced Security on a private repo)
-- [x] README says which tests (emulator) run locally only, if CI cannot run them
-- [x] CONTRIBUTING: every pull request with a visual change has Android and web screenshots in its description, with how to take them (the fake server on the emulator for Android, a test-mode server and Chrome on the emulator for the web), how Tailscale works on the emulator, and how to attach them with `gh`
+1. [x] Shared YAML scenario files in one folder at the repo root, each with an id, steps and expected results
+1. [x] Android JUnit runner plays them against the sync core with a fake clock and fake network
+1. [x] Runner and format documented so a Swift runner can use the same files
+1. [x] Every reversible operation has a do-undo-original-state scenario, online and offline (enforced by `ScenarioCoverageTest`)
+1. [x] Every create operation has a scenario, online and offline, that expects no Undo and removes the result with its `removedBy` operation (enforced by `ScenarioCoverageTest`)
+1. [x] Every permanent operation has a cancel-at-the-prompt scenario that expects nothing changed (enforced by `ScenarioCoverageTest`)
+1. [x] Server decodes and re-encodes every example unchanged (test)
+1. [x] Android decodes and re-encodes every example unchanged (test)
+1. [x] Server unit tests per operation
+1. [x] Contract tests generated from the registry (every operation has at least one)
+1. [x] Test mode with a fake agent that emits a scripted event stream
+1. [x] Fault-injection proxy (drop, delay, duplicate, cut mid-stream) used by integration tests
+1. [x] Compose UI tests on the emulator: start a session offline, reconnect, answer an approval, settle
+1. [x] CI: server tests and schema/codegen checks
+1. [x] CI: Android unit tests and build
+1. [x] CI: Kotlin compiler warnings fail the Android build (`allWarningsAsErrors` in `core` and `app`, which also covers the emulator test sources)
+1. [x] CI: workflow files linted with actionlint and zizmor, actions pinned and checked against `.github/workflows/actions.lock`; zizmor findings fail the run (no SARIF upload, since code scanning needs GitHub Advanced Security on a private repo)
+1. [x] README says which tests (emulator) run locally only, if CI cannot run them
+1. [x] CONTRIBUTING: every pull request with a visual change has Android and web screenshots in its description, with how to take them (the fake server on the emulator for Android, a test-mode server and Chrome on the emulator for the web), how Tailscale works on the emulator, and how to attach them with `gh`
 
 ## Architecture
 
@@ -249,14 +255,14 @@ The event log (highlighted) is what lets clients recover: every client resumes f
 
 **Status**
 
-- [x] Node + TypeScript server
-- [x] systemd user unit and an install command (`confidence install`)
-- [x] Listens on localhost only
-- [x] One event model: messages, reasoning, tool calls and results, file changes, plans/todos, approvals and questions, turn start and end
-- [x] SQLite event log with per-session sequence numbers
-- [x] Batched writes; streamed text coalesced (about 50 ms) and saved at intervals
-- [x] Android app: Kotlin, Gradle wrapper checked in
-- [x] Android app: Jetpack Compose UI
+1. [x] Node + TypeScript server
+1. [x] systemd user unit and an install command (`confidence install`)
+1. [x] Listens on localhost only
+1. [x] One event model: messages, reasoning, tool calls and results, file changes, plans/todos, approvals and questions, turn start and end
+1. [x] SQLite event log with per-session sequence numbers
+1. [x] Batched writes; streamed text coalesced (about 50 ms) and saved at intervals
+1. [x] Android app: Kotlin, Gradle wrapper checked in
+1. [x] Android app: Jetpack Compose UI
 
 ## Control by prompt
 
@@ -278,19 +284,19 @@ Every server and client feature, settings included, is an operation in one regis
 
 **Status**
 
-- [x] WebSocket API generated from the registry
-- [x] CLI (`confidence ...`) generated from the registry
-- [x] CLI output is written in full when piped (it waits for stdout and stderr to drain before exiting)
-- [x] MCP server generated from the registry
-- [x] Agent sessions get the MCP server by default
-- [x] Agent sessions get the CLI on PATH
-- [x] Reads run freely
-- [x] Reversible operations run without approval and show Undo
-- [x] Permanent operations always ask for confirmation in a client
-- [x] An agent changing any setting always asks first, checked server-side before the operation runs
-- [x] Codex and ACP sessions with approvals off do not get the settings tools
-- [x] Agents can never change guard rails or their own permissions
-- [x] Audit log of agent-run operations
+1. [x] WebSocket API generated from the registry
+1. [x] CLI (`confidence ...`) generated from the registry
+1. [x] CLI output is written in full when piped (it waits for stdout and stderr to drain before exiting)
+1. [x] MCP server generated from the registry
+1. [x] Agent sessions get the MCP server by default
+1. [x] Agent sessions get the CLI on PATH
+1. [x] Reads run freely
+1. [x] Reversible operations run without approval and show Undo
+1. [x] Permanent operations always ask for confirmation in a client
+1. [x] An agent changing any setting always asks first, checked server-side before the operation runs
+1. [x] Codex and ACP sessions with approvals off do not get the settings tools
+1. [x] Agents can never change guard rails or their own permissions
+1. [x] Audit log of agent-run operations
 
 ## Settings
 
@@ -317,11 +323,11 @@ One server-side check sits in front of every agent tool call. When a call looks 
 
 **Status**
 
-- [x] Settings: typed, self-describing entries, scoped `server` or `device:<id>`, with type, allowed values, description, scope and who may change them
-- [x] Device settings store desired and actual values
-- [x] App reports actual OS state (notification permission, channel importance, battery optimisation)
-- [x] App: settings screen with this device's settings (wanted and actual values), the server's settings, a link to undo history, a "Waiting to send" list of the outbox with Retry, and the server list once there is more than one
-- [x] App offers to open the right system screen for what only the user can change
+1. [x] Settings: typed, self-describing entries, scoped `server` or `device:<id>`, with type, allowed values, description, scope and who may change them
+1. [x] Device settings store desired and actual values
+1. [x] App reports actual OS state (notification permission, channel importance, battery optimisation)
+1. [x] App: settings screen with this device's settings (wanted and actual values), the server's settings, a link to undo history, a "Waiting to send" list of the outbox with Retry, and the server list once there is more than one
+1. [x] App offers to open the right system screen for what only the user can change
 
 ## Features
 
@@ -337,16 +343,16 @@ One server-side check sits in front of every agent tool call. When a call looks 
 
 **Status**
 
-- [x] List
-- [x] Create (empty, optional `git init`)
-- [x] Clone a git repo
-- [x] Add an existing folder
-- [x] Rename
-- [x] Remove to trash, undoable
-- [x] No duplicate projects
-- [x] Server folder picker starting in the home folder (server side: `fs.list`)
-- [x] Folder picker in the Android app for new and cloned projects
-- [x] Project icon: the server detects a favicon or app icon in the project folder and the apps show it next to the project name. The server checks a fixed list of places (root `icon.png` and `logo.png`, `.github`, WordPress.org assets, `public/` and `static/` favicons and touch icons, Next.js `app/` icons, Flutter web, Android launcher icons, root favicons), bitmaps only and up to 512 KB. `Project.icon` holds its hash and type, and `projects.icon` returns the bytes. The app caches each icon by its hash and shows it in the project list, under session titles, on the project screen and in the new session project picker
+1. [x] List
+1. [x] Create (empty, optional `git init`)
+1. [x] Clone a git repo
+1. [x] Add an existing folder
+1. [x] Rename
+1. [x] Remove to trash, undoable
+1. [x] No duplicate projects
+1. [x] Server folder picker starting in the home folder (server side: `fs.list`)
+1. [x] Folder picker in the Android app for new and cloned projects
+1. [x] Project icon: the server detects a favicon or app icon in the project folder and the apps show it next to the project name. The server checks a fixed list of places (root `icon.png` and `logo.png`, `.github`, WordPress.org assets, `public/` and `static/` favicons and touch icons, Next.js `app/` icons, Flutter web, Android launcher icons, root favicons), bitmaps only and up to 512 KB. `Project.icon` holds its hash and type, and `projects.icon` returns the bytes. The app caches each icon by its hash and shows it in the project list, under session titles, on the project screen and in the new session project picker
 
 **Sessions and agents**
 
@@ -359,23 +365,23 @@ One server-side check sits in front of every agent tool call. When a call looks 
 
 **Status**
 
-- [x] Send during a turn: steer if supported, otherwise queue
-- [x] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead (`sessions.send` takes `queue`)
-- [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
-- [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts and the agent did not survive it
-- [x] Sessions survive a server restart: a session that was running, waiting or in the background when the server stopped keeps going afterwards, instead of losing its Claude process and its turn and dropping to `idle`. Each agent adapter runs in its own detached host process (`server/src/agents/host-process.ts`, its own session via `setsid`), which the server talks to over a unix socket with JSON lines at `~/.confidence/agents/<hash of session id>.sock`. The host buffers what the agent reports until the server acknowledges it, and keeps unanswered approvals open. A normal stop detaches from the hosts and leaves each one the turn id, whether a turn is running and the queued messages; the next server reconnects to every live socket, restores that state and the pending approvals, and replays the buffered events into the log. If a host has gone, its open turn ends as `interrupted` with a notice and any open approval is resolved by the system. After a crash, the open turn is read from the event log instead. Settle, delete, force stop and agent switches still stop the host; a host with no server and nothing running stops by itself after 30 minutes. Per-session tokens are an HMAC of the local token and the session id, so they stay valid. The systemd unit uses `KillMode=process` so a restart stops only the server; re-run `confidence install` to pick it up. `CONFIDENCE_AGENT_HOSTS=0` runs agents in the server process as before; tests do that unless they ask for hosts.
-- [x] Sessions survive a restart: a stopping server ignores events a host sends after it detaches, instead of writing them to its closed database; the host resends them to the next server
-- [x] A session whose agent died in a server restart during its first turn continues with its history: the agent's own session id is saved as soon as the agent reports it, not only when a turn ends, and an agent started with no session to resume is given the history so far by replay, with a notice saying so
-- [x] App: label, icon and colour for the `background` status
-- [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
-- [x] App: the Unsettled status icon is a green check
-- [x] App: the Waiting status icon shakes every few seconds
-- [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
-- [ ] App: make it more visually obvious when a session is waiting on a background process, in the session lists and in the session itself, on Android, web and macOS, with the look added to `docs/design.md`
-- [x] CONTRIBUTING: stop the emulator after the UI tests, since one left running holds up a server restart
-- [x] Stop a turn; force stop if the agent does not confirm within about 2 s
-- [x] Approvals and questions answered from the client (server side)
-- [x] App UI for approvals and questions
+1. [x] Send during a turn: steer if supported, otherwise queue
+1. [x] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead (`sessions.send` takes `queue`)
+1. [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
+1. [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts and the agent did not survive it
+1. [x] Sessions survive a server restart: a session that was running, waiting or in the background when the server stopped keeps going afterwards, instead of losing its Claude process and its turn and dropping to `idle`. Each agent adapter runs in its own detached host process (`server/src/agents/host-process.ts`, its own session via `setsid`), which the server talks to over a unix socket with JSON lines at `~/.confidence/agents/<hash of session id>.sock`. The host buffers what the agent reports until the server acknowledges it, and keeps unanswered approvals open. A normal stop detaches from the hosts and leaves each one the turn id, whether a turn is running and the queued messages; the next server reconnects to every live socket, restores that state and the pending approvals, and replays the buffered events into the log. If a host has gone, its open turn ends as `interrupted` with a notice and any open approval is resolved by the system. After a crash, the open turn is read from the event log instead. Settle, delete, force stop and agent switches still stop the host; a host with no server and nothing running stops by itself after 30 minutes. Per-session tokens are an HMAC of the local token and the session id, so they stay valid. The systemd unit uses `KillMode=process` so a restart stops only the server; re-run `confidence install` to pick it up. `CONFIDENCE_AGENT_HOSTS=0` runs agents in the server process as before; tests do that unless they ask for hosts.
+1. [x] Sessions survive a restart: a stopping server ignores events a host sends after it detaches, instead of writing them to its closed database; the host resends them to the next server
+1. [x] A session whose agent died in a server restart during its first turn continues with its history: the agent's own session id is saved as soon as the agent reports it, not only when a turn ends, and an agent started with no session to resume is given the history so far by replay, with a notice saying so
+1. [x] App: label, icon and colour for the `background` status
+1. [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
+1. [x] App: the Unsettled status icon is a green check
+1. [x] App: the Waiting status icon shakes every few seconds
+1. [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
+1. [ ] App: make it more visually obvious when a session is waiting on a background process, in the session lists and in the session itself, on Android, web and macOS, with the look added to `docs/design.md`
+1. [x] CONTRIBUTING: stop the emulator after the UI tests, since one left running holds up a server restart
+1. [x] Stop a turn; force stop if the agent does not confirm within about 2 s
+1. [x] Approvals and questions answered from the client (server side)
+1. [x] App UI for approvals and questions
 
 **Session flow (modelled on T3 Code)**
 
@@ -394,38 +400,38 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 
 **Status**
 
-- [x] Start: pick a project or No project, type, send (server)
-- [x] Start screen in the app, last-used project preselected
-- [x] Title generated from the first prompt, editable
-- [x] "No project" sessions run in one shared hidden folder (`~/.confidence/home`)
-- [x] It holds its own AGENTS.md (no CLAUDE.md), skills and memory files
-- [x] It is a git repo with a commit after each turn
-- [x] It shows as "No project" and cannot be removed
-- [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
-- [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
-- [x] App: the dropdown moves out of the crowded top bar to a pill under the session title, next to a project pill
-- [x] Changing agent mid-session continues on the new agent by replaying history
-- [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
-- [x] Settle is reversible with Undo: `sessions.reopen` puts a settled session back in the active list and emits a `reopened` event; settling an already settled session offers no Undo
-- [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
-- [x] Active list screen in the app
-- [x] App: "Settled sessions" row under the active list opens a list of settled sessions across projects, newest activity first
-- [x] App: swipe a session left to right in a session list to settle it; right to left has no action yet
-- [x] App: settling a session from its menu returns to the home screen
-- [x] App: session rows show the status as an icon in a left column; no project name in a project's own list
-- [x] App: a row swiped to settle stays swiped away until the session is settled, instead of sliding back as it leaves the Active list
-- [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
-- [x] App: a settled session's menu has Unsettle (`sessions.reopen`) in place of Settle; in a session list, swipe a settled session left to right to unsettle it and right to left to delete it
-- [x] App: an unsent message in an existing session is saved and put back in the message box
-- [x] App: a new session's agent, model, effort and permissions start from the server's `defaults.*` settings (not yet the project's last choice, as Start above says)
-- [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
-- [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
-- [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
-- [x] App: Undo after swiping a session to settle (or unsettle) brings the row back, instead of it coming back swiped away and settling again
-- [x] App: the message box has no placeholder text
-- [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
-- [x] App: a session's menu has New session, which opens the start screen with that session's project preselected
-- [x] Deep links to sessions: a `confidence://session?server=<server id>&id=<session id>` link opens a session in the app. `sessions.get` returns the link, so agents can hand it out, and a session's menu has Copy link. A link for a server the phone isn't paired with says so; with only one server paired, any link opens on it, since a server added by address may have a different key
+1. [x] Start: pick a project or No project, type, send (server)
+1. [x] Start screen in the app, last-used project preselected
+1. [x] Title generated from the first prompt, editable
+1. [x] "No project" sessions run in one shared hidden folder (`~/.confidence/home`)
+1. [x] It holds its own AGENTS.md (no CLAUDE.md), skills and memory files
+1. [x] It is a git repo with a commit after each turn
+1. [x] It shows as "No project" and cannot be removed
+1. [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
+1. [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
+1. [x] App: the dropdown moves out of the crowded top bar to a pill under the session title, next to a project pill
+1. [x] Changing agent mid-session continues on the new agent by replaying history
+1. [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
+1. [x] Settle is reversible with Undo: `sessions.reopen` puts a settled session back in the active list and emits a `reopened` event; settling an already settled session offers no Undo
+1. [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
+1. [x] Active list screen in the app
+1. [x] App: "Settled sessions" row under the active list opens a list of settled sessions across projects, newest activity first
+1. [x] App: swipe a session left to right in a session list to settle it; right to left has no action yet
+1. [x] App: settling a session from its menu returns to the home screen
+1. [x] App: session rows show the status as an icon in a left column; no project name in a project's own list
+1. [x] App: a row swiped to settle stays swiped away until the session is settled, instead of sliding back as it leaves the Active list
+1. [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
+1. [x] App: a settled session's menu has Unsettle (`sessions.reopen`) in place of Settle; in a session list, swipe a settled session left to right to unsettle it and right to left to delete it
+1. [x] App: an unsent message in an existing session is saved and put back in the message box
+1. [x] App: a new session's agent, model, effort and permissions start from the server's `defaults.*` settings (not yet the project's last choice, as Start above says)
+1. [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
+1. [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
+1. [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
+1. [x] App: Undo after swiping a session to settle (or unsettle) brings the row back, instead of it coming back swiped away and settling again
+1. [x] App: the message box has no placeholder text
+1. [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
+1. [x] App: a session's menu has New session, which opens the start screen with that session's project preselected
+1. [x] Deep links to sessions: a `confidence://session?server=<server id>&id=<session id>` link opens a session in the app. `sessions.get` returns the link, so agents can hand it out, and a session's menu has Copy link. A link for a server the phone isn't paired with says so; with only one server paired, any link opens on it, since a server added by address may have a different key
 
 **Fork a session**
 
@@ -440,15 +446,15 @@ A long press on the send button offers Fork. It makes a new session with the his
 
 **Status**
 
-- [x] Fork natively: Claude `forkSession` with `upToMessageId`, Codex `thread/fork` with `lastTurnId`, ACP `session/fork` only if advertised
-- [x] Otherwise fork by replay, marked "forked by replay"
-- [x] Fork stays in the same project and shares the working folder
-- [x] Fork during a running turn says why it cannot run
-- [x] App never hides the fork action and shows why when it cannot run
-- [x] App: fork moves to the send button's long press menu (alongside queueing a message), and messages no longer have their own Fork button
-- [x] `sessions.fork` takes an optional first message (text and attachments) for the new session
-- [x] App: opening the send button's long press menu keeps the keyboard up, so the layout doesn't jump
-- [x] App: a fork opens on "Making the fork…" until the server has made it, instead of "This session is gone"
+1. [x] Fork natively: Claude `forkSession` with `upToMessageId`, Codex `thread/fork` with `lastTurnId`, ACP `session/fork` only if advertised
+1. [x] Otherwise fork by replay, marked "forked by replay"
+1. [x] Fork stays in the same project and shares the working folder
+1. [x] Fork during a running turn says why it cannot run
+1. [x] App never hides the fork action and shows why when it cannot run
+1. [x] App: fork moves to the send button's long press menu (alongside queueing a message), and messages no longer have their own Fork button
+1. [x] `sessions.fork` takes an optional first message (text and attachments) for the new session
+1. [x] App: opening the send button's long press menu keeps the keyboard up, so the layout doesn't jump
+1. [x] App: a fork opens on "Making the fork…" until the server has made it, instead of "This session is gone"
 
 **Server**
 
@@ -470,20 +476,27 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 **Status**
 
-- [x] Plain terminal per session (PTY on the server)
-- [x] Shell keeps running across disconnects; scrollback replayed on reconnect
-- [x] Terminal screen in the app, opened from the session menu: plain text with escape codes stripped (no terminal emulation), a fixed 80×40 size, a one-line command box, and Ctrl-C, Tab and ↑ buttons
-- [x] Chat scrolling while a response streams: follow it only until the top of the latest response reaches the top of the screen, so a reply taller than the screen can be read from its start, instead of always scrolling to the bottom. Opening a session still shows the end of a reply already under way, and once the user scrolls to the bottom or taps jump to bottom, the chat follows the bottom until the next message
-- [x] Chat scrolling: the stop is at the top of the latest agent message, not of everything since the user's message, so in a long turn with tool calls following only pauses while one message is taller than the screen, and the agent's next message picks it up again. A new agent message no longer overrides a pause from scrolling up
-- [x] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
-- [x] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
-- [x] Chat scrolling: while a turn runs, the chat always follows the bottom, and only scrolling up pauses it. When the turn ends (finished or waiting for the user) on an agent message taller than the screen, the chat scrolls back once to the message's top. Replaces the stop at the top of the latest agent message
-- [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
-- [x] Question cards show the question text once, not as both the title and the prompt
-- [x] Answered question cards show the chosen answers, not "Send"
-- [x] Several questions in one request show one at a time as a carousel (swipe, tabs named by each question's `header`, Back and Next; picking a single choice moves on), instead of stacked
-- [x] Questions that take more than one choice (`multiSelect`, from Claude's AskUserQuestion). The answer is the picked choices joined with ", ", the format Claude expects. Codex has no multi-choice questions; its `header` is passed through
-- [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
+1. [x] Plain terminal per session (PTY on the server)
+1. [x] Shell keeps running across disconnects; scrollback replayed on reconnect
+1. [x] Terminal screen in the app, opened from the session menu: plain text with escape codes stripped (no terminal emulation), a fixed 80×40 size, a one-line command box, and Ctrl-C, Tab and ↑ buttons
+1. [x] Chat scrolling while a response streams: follow it only until the top of the latest response reaches the top of the screen, so a reply taller than the screen can be read from its start, instead of always scrolling to the bottom. Opening a session still shows the end of a reply already under way, and once the user scrolls to the bottom or taps jump to bottom, the chat follows the bottom until the next message
+1. [x] Chat scrolling: the stop is at the top of the latest agent message, not of everything since the user's message, so in a long turn with tool calls following only pauses while one message is taller than the screen, and the agent's next message picks it up again. A new agent message no longer overrides a pause from scrolling up
+1. [x] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
+1. [x] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
+1. [x] Chat scrolling: while a turn runs, the chat always follows the bottom, and only scrolling up pauses it. When the turn ends (finished or waiting for the user) on an agent message taller than the screen, the chat scrolls back once to the message's top. Replaces the stop at the top of the latest agent message
+1. [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
+1. [x] Question cards show the question text once, not as both the title and the prompt
+1. [x] Answered question cards show the chosen answers, not "Send"
+1. [x] Several questions in one request show one at a time as a carousel (swipe, tabs named by each question's `header`, Back and Next; picking a single choice moves on), instead of stacked
+1. [x] Questions that take more than one choice (`multiSelect`, from Claude's AskUserQuestion). The answer is the picked choices joined with ", ", the format Claude expects. Codex has no multi-choice questions; its `header` is passed through
+1. [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
+1. [ ] Group runs of tool call and file change cards between agent messages into one collapsed card with a summary (for example "Read 4 files, edited 3 files"; repeated calls on the same file counted once), tap to open the full list. A running call shows in the summary line, and errors and approvals stay visible outside the group. Replaces a long stack of near-identical cards like read, update, read, update on the same file
+1. [ ] Server op to fetch an attachment's bytes by session and attachment id (read only), so clients can show files they did not send themselves
+1. [ ] Image and video attachments on user messages show inline as a preview (tap for full screen, videos play in place), in place of the file chip; other files keep the chip. The sending device uses its local copy, other devices fetch and cache the file
+1. [ ] Image attachments go to the agent as images, not only as a path in the text. Claude: `image` content blocks next to the text in the SDK user message. Codex: `localImage` input items with the saved path in `turn/start`. ACP: `image` content blocks in `session/prompt` when the agent's `promptCapabilities.image` is true, otherwise the path note as now. Other files keep the path note on every agent. Videos stay as a path, since none of the three takes video
+1. [ ] Other attachment types go to the agent in its own content types where it has one. Claude: PDFs and plain text files as `document` blocks. Codex: audio as `localAudio` items, any other file as a `mention` item with its path. ACP: audio as `audio` blocks when `promptCapabilities.audio` is true, other files as embedded `resource` blocks when `promptCapabilities.embeddedContext` is true, otherwise as `resource_link` blocks, which every ACP agent accepts. A file type with no match keeps the path note
+1. [ ] Images the agent sees or makes are kept in the events instead of dropped: image blocks in Claude tool results (now only text is kept), Codex `imageView` and `imageGeneration` items, and ACP image content in tool calls
+1. [ ] Images and videos in agent entries show inline too: image content in tool results, and Markdown images or links that point to a file the server can read
 
 **Notifications**
 
@@ -495,9 +508,9 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 **Status**
 
-- [x] Push sender behind an interface, with a fake FCM sender
-- [x] Android push token registration as a stub behind the same interface
-- [ ] Android: a question notification has one-click answer buttons, one per choice, that answer from the notification centre without opening the app. Android shows at most three actions and cuts off long labels, so fall back to a plain notification that opens the question when there are more than three choices, a choice is too long, the question takes more than one choice, or the request has several questions
+1. [x] Push sender behind an interface, with a fake FCM sender
+1. [x] Android push token registration as a stub behind the same interface
+1. [ ] Android: a question notification has one-click answer buttons, one per choice, that answer from the notification centre without opening the app. Android shows at most three actions and cuts off long labels, so fall back to a plain notification that opens the question when there are more than three choices, a choice is too long, the question takes more than one choice, or the request has several questions
 
 ### Possibly v1
 
@@ -519,20 +532,21 @@ To be added from the owner’s list.
 
 **Status**
 
-- [x] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule. Built: the server's own scheduler, not cron or systemd timers. A schedule is stored on its session (`schedule` column, migration 3) and one timer waits for the next run, capped at a minute so a suspended machine or clock change can't delay a run for long. `sessions.create` takes a `schedule` (the session is `scheduled` until it runs); `sessions.schedule` (reversible) sets, changes or clears one. Repeats (`every` N minutes, hours, days, weeks on chosen weekdays, or months) are counted from the first run in the client's time zone, so local times hold through daylight saving and a run on the 31st falls on the last day of shorter months. Each repeat picks a new session per run (the next run waits in a new `scheduled` session, with its own copy of attached files) or the same session (queued after a running turn). Runs missed while the server was off run once at start. Schedules of trashed sessions wait until the session is restored. Android: a "Start now" button and a "Schedule…" send option in New session, a schedule card in the session to edit, cancel or stop it, "Schedule…" in a started session's send menu, and a Scheduled status in lists
-- [ ] Scheduled sessions: Compose UI tests in `FlowsTest` (schedule a new session, edit and cancel it, stop a repeat)
-- [ ] Scheduled sessions: keep a picked schedule in a new session's draft
-- [x] Scheduled sessions: the web and macOS fake servers handle `sessions.schedule` and scheduled `sessions.create`, their scenario runners check `runAt`, and both show the `scheduled` status, so the shared scenarios pass on every client
-- [x] Scheduled sessions: scheduling UI in the web app (schedule a new session, edit and cancel it, schedule a message, stop a repeat). The same picker, card and send option as Android, with the browser's date and time inputs, and flows in `ui-flows.test.tsx`
-- [ ] Scheduled sessions: scheduling UI in the macOS app
-- [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
-- [x] Markdown rendering of chat messages
-- [x] Markdown: plain URLs (`https://…`, `http://…`, `www.…`) become links, leaving out trailing punctuation as GFM does
-- [ ] Suggested next prompt, offered in the composer after each turn. Claude: Agent SDK `promptSuggestions: true` sends a `prompt_suggestion` message after `result` (none on the first turn, in plan mode, or near the usage limit). ACP: unstable `clientCapabilities.session.promptSuggestions` with a `prompt_suggestions_update` notification. Codex: no native support yet (`thread/prediction/*` is declared but not implemented), so wait for it
-- [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, using `customTitle`, which the SDK fills from Claude's ai-title (its summary falls back to a prompt). Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
-- [x] Fix Claude session titles never being applied: the SDK reports Claude's ai-title as `customTitle`, which the adapter skipped as a user rename
-- [ ] Android: actions in the long press menu on the app icon (app shortcuts)
-- [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
+1. [x] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule. Built: the server's own scheduler, not cron or systemd timers. A schedule is stored on its session (`schedule` column, migration 3) and one timer waits for the next run, capped at a minute so a suspended machine or clock change can't delay a run for long. `sessions.create` takes a `schedule` (the session is `scheduled` until it runs); `sessions.schedule` (reversible) sets, changes or clears one. Repeats (`every` N minutes, hours, days, weeks on chosen weekdays, or months) are counted from the first run in the client's time zone, so local times hold through daylight saving and a run on the 31st falls on the last day of shorter months. Each repeat picks a new session per run (the next run waits in a new `scheduled` session, with its own copy of attached files) or the same session (queued after a running turn). Runs missed while the server was off run once at start. Schedules of trashed sessions wait until the session is restored. Android: a "Start now" button and a "Schedule…" send option in New session, a schedule card in the session to edit, cancel or stop it, "Schedule…" in a started session's send menu, and a Scheduled status in lists
+1. [ ] Scheduled sessions: Compose UI tests in `FlowsTest` (schedule a new session, edit and cancel it, stop a repeat)
+1. [ ] Scheduled sessions: keep a picked schedule in a new session's draft
+1. [x] Scheduled sessions: the web and macOS fake servers handle `sessions.schedule` and scheduled `sessions.create`, their scenario runners check `runAt`, and both show the `scheduled` status, so the shared scenarios pass on every client
+1. [x] Scheduled sessions: scheduling UI in the web app (schedule a new session, edit and cancel it, schedule a message, stop a repeat). The same picker, card and send option as Android, with the browser's date and time inputs, and flows in `ui-flows.test.tsx`
+1. [ ] Scheduled sessions: scheduling UI in the macOS app
+1. [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
+1. [x] Markdown rendering of chat messages
+1. [x] Markdown: plain URLs (`https://…`, `http://…`, `www.…`) become links, leaving out trailing punctuation as GFM does
+1. [ ] Suggested next prompt, offered in the composer after each turn. Claude: Agent SDK `promptSuggestions: true` sends a `prompt_suggestion` message after `result` (none on the first turn, in plan mode, or near the usage limit). ACP: unstable `clientCapabilities.session.promptSuggestions` with a `prompt_suggestions_update` notification. Codex: no native support yet (`thread/prediction/*` is declared but not implemented), so wait for it
+1. [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, using `customTitle`, which the SDK fills from Claude's ai-title (its summary falls back to a prompt). Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
+1. [x] Fix Claude session titles never being applied: the SDK reports Claude's ai-title as `customTitle`, which the adapter skipped as a user rename
+1. [ ] Android: actions in the long press menu on the app icon (app shortcuts)
+1. [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
+1. [ ] Web: path-based URLs (such as `/sessions/<id>`) instead of URL hashes
 
 ## macOS app
 
@@ -559,50 +573,51 @@ The macOS app has the same features and behaviour as the Android app. This secti
 
 **Status**
 
-- [x] Swift types generated from the schema by `npm run codegen`, checked by `codegen:check`
-- [x] macOS decodes and re-encodes every schema example unchanged (test)
-- [x] `ConfidenceCore` builds and tests on Linux in the `swift:6.2` Docker image until the Mac is reachable over SSH
-- [x] `ConfidenceCore` sync engine: outbox, receipts, reconnect, backoff, heartbeats, cursor resume (a port of `android/core`, with the chat model, session and pairing links, and the fake clock and fake server; the chat model is `ChatState`, since the schema already has a `SessionView` enum)
-- [x] Swift scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server (all 54 pass)
-- [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
-- [x] Swift ports of the Android core tests: backoff, API version, chat model, attachments, session and pairing links
-- [x] CI: `macos-26` job runs the Swift unit tests and scenarios
-- [x] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either (the reports pass between jobs as job outputs, so no new actions are needed)
-- [x] CI: the macOS job also builds the app and its UI tests
-- [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container, live WebSocket transport
-- [x] Startup states: with no server paired, the pairing screen; with a server paired that has never synced, "Connecting to <name>" with what the app is waiting for (no network, Tailscale off, server not answering), Open Tailscale and Pair with a Different Server, instead of empty sessions and projects
-- [x] Chat follows the bottom when a message arrives from another client: it follows the laid-out content height, and a new user message from any device turns following back on (as in Android's `ChatScroll`)
-- [x] Hover and focus states on everything clickable or focusable: system-styled controls brighten on hover, icon buttons and disclosure headers have a fill on hover and press and an accent ring when focused, list rows have a hover fill, and the message box shows focus with an accent border. Thinking and tool output open from real buttons, so they can be reached from the keyboard
-- [x] Message box: Return sends and Shift-Return adds a line at the cursor, as in Slack; Cmd-Return still sends
-- [x] Shift-Return no longer crashes the app: the new line is added to a copy of the text, since the field's text read back straight after a change can still be the old one
-- [x] Opening a session this Mac hasn't seen loads it in one go: incoming messages are handed over in batches, and the chat shows "Loading the conversation…" until it reaches the session's last sequence (or 10 s pass), instead of redrawing for every replayed event
-- [x] Storage behind the core's store protocols (JSON files, written atomically); local cache readable offline
-- [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
-- [ ] Outbox keeps flushing with the window closed and after sleep
-- [ ] Pairing: open a `confidence://pair` link, paste the link, paste a QR image, select a QR image file; re-pair updates; another server from Settings
-- [x] Main window: sidebar with Active and Settled sessions and projects, chat in the detail pane
-- [ ] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
-- [ ] Session options dropdown in the session toolbar
-- [ ] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions, chat scrolling as decided above, jump to bottom
-- [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
-- [ ] Session rows: status column, project icon and name, context menu, swipe actions, collapse on settle
-- [x] Attachments from the file picker, paste and drag and drop
-- [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
-- [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker, project icons, projects in the trash
-- [x] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
-- [x] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server. A device setting can belong to one platform (`platform` in the definition) and is listed for a device only once that device has reported it, so the Mac doesn't show battery settings and Android doesn't show login items
-- [x] Launch at login applied by the app itself (SMAppService) from the wanted value, and reported back
-- [x] Local notifications: a session needs you, finished, or its turn failed, unless it's the one on screen; off when `push.enabled` is off; clicking opens the session
-- [x] Settings shows the pairing link and its QR code, with Copy Link, Save Image and Share, so the next device can pair from this Mac
-- [x] Terminal, opened from the session menu, same as Android
-- [x] `confidence://session` links open the session
-- [x] Warning when the server's API version is newer
-- [x] Dock menu actions (see Further features)
-- [x] XCUITest flows matching `FlowsTest` and `PairingTest`, against the in-process fake server (`CONFIDENCE_FAKE_SERVER=1`)
-- [ ] Run the UI tests on the Mac: needs Automation Mode turned on once by the owner (`sudo automationmodetool enable-automationmode-without-authentication`)
-- [x] README and CONTRIBUTING: build, run and test the macOS app
-- [x] Release script: Developer ID signing, notarization and stapling (`macos/scripts/release.sh`)
-- [ ] First notarized release: needs notary credentials saved on the Mac by the owner
+1. [x] Swift types generated from the schema by `npm run codegen`, checked by `codegen:check`
+1. [x] macOS decodes and re-encodes every schema example unchanged (test)
+1. [x] `ConfidenceCore` builds and tests on Linux in the `swift:6.2` Docker image until the Mac is reachable over SSH
+1. [x] `ConfidenceCore` sync engine: outbox, receipts, reconnect, backoff, heartbeats, cursor resume (a port of `android/core`, with the chat model, session and pairing links, and the fake clock and fake server; the chat model is `ChatState`, since the schema already has a `SessionView` enum)
+1. [x] Swift scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server (all 54 pass)
+1. [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+1. [x] Swift ports of the Android core tests: backoff, API version, chat model, attachments, session and pairing links
+1. [x] CI: `macos-26` job runs the Swift unit tests and scenarios
+1. [x] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either (the reports pass between jobs as job outputs, so no new actions are needed)
+1. [x] CI: the macOS job also builds the app and its UI tests
+1. [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container, live WebSocket transport
+1. [x] Startup states: with no server paired, the pairing screen; with a server paired that has never synced, "Connecting to <name>" with what the app is waiting for (no network, Tailscale off, server not answering), Open Tailscale and Pair with a Different Server, instead of empty sessions and projects
+1. [x] Chat follows the bottom when a message arrives from another client: it follows the laid-out content height, and a new user message from any device turns following back on (as in Android's `ChatScroll`)
+1. [x] Hover and focus states on everything clickable or focusable: system-styled controls brighten on hover, icon buttons and disclosure headers have a fill on hover and press and an accent ring when focused, list rows have a hover fill, and the message box shows focus with an accent border. Thinking and tool output open from real buttons, so they can be reached from the keyboard
+1. [x] Message box: Return sends and Shift-Return adds a line at the cursor, as in Slack; Cmd-Return still sends
+1. [x] Shift-Return no longer crashes the app: the new line is added to a copy of the text, since the field's text read back straight after a change can still be the old one
+1. [x] Opening a session this Mac hasn't seen loads it in one go: incoming messages are handed over in batches, and the chat shows "Loading the conversation…" until it reaches the session's last sequence (or 10 s pass), instead of redrawing for every replayed event
+1. [x] Storage behind the core's store protocols (JSON files, written atomically); local cache readable offline
+1. [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
+1. [ ] Outbox keeps flushing with the window closed and after sleep
+1. [ ] Pairing: open a `confidence://pair` link, paste the link, paste a QR image, select a QR image file; re-pair updates; another server from Settings
+1. [x] Main window: sidebar with Active and Settled sessions and projects, chat in the detail pane
+1. [ ] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
+1. [ ] Session options dropdown in the session toolbar
+1. [ ] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions, chat scrolling as decided above, jump to bottom
+1. [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
+1. [ ] Session rows: status column, project icon and name, context menu, swipe actions, collapse on settle
+1. [x] Attachments from the file picker, paste and drag and drop
+1. [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+1. [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker, project icons, projects in the trash
+1. [x] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
+1. [x] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server. A device setting can belong to one platform (`platform` in the definition) and is listed for a device only once that device has reported it, so the Mac doesn't show battery settings and Android doesn't show login items
+1. [x] Launch at login applied by the app itself (SMAppService) from the wanted value, and reported back
+1. [x] Local notifications: a session needs you, finished, or its turn failed, unless it's the one on screen; off when `push.enabled` is off; clicking opens the session
+1. [x] Settings shows the pairing link and its QR code, with Copy Link, Save Image and Share, so the next device can pair from this Mac
+1. [x] Terminal, opened from the session menu, same as Android
+1. [x] `confidence://session` links open the session
+1. [x] Warning when the server's API version is newer
+1. [x] Dock menu actions (see Further features)
+1. [x] XCUITest flows matching `FlowsTest` and `PairingTest`, against the in-process fake server (`CONFIDENCE_FAKE_SERVER=1`)
+1. [ ] Run the UI tests on the Mac: needs Automation Mode turned on once by the owner (`sudo automationmodetool enable-automationmode-without-authentication`)
+1. [x] README and CONTRIBUTING: build, run and test the macOS app
+1. [x] Release script: Developer ID signing, notarization and stapling (`macos/scripts/release.sh`)
+1. [ ] First notarized release: needs notary credentials saved on the Mac by the owner
+1. [ ] Self-update from GitHub releases: check for a newer signed release, download, verify and install it
 
 ## Web app
 
@@ -633,48 +648,49 @@ The web app has the same features and behaviour as the Android app. This section
 
 **Status**
 
-- [x] `web/` workspace builds with `tsc`, `npm run build -w web`; CI builds it and runs its tests
-- [x] Server serves the built app at `/`, with the Tailscale check on every HTTP request
-- [x] Server accepts WebSocket and HTTP requests only from its own origin or another `*.ts.net` origin on the same tailnet; requests with no `Origin` are unaffected
-- [x] `/ws?client=web` gives the browser the device id `<node id>:web`
-- [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
-- [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
-- [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
-- [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline
-- [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
-- [ ] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
-- [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
-- [x] Home: Active sessions, Settled sessions, projects
-- [x] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
-- [x] Session options dropdown in the session toolbar
-- [x] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions (carousel, multiple choice), chat scrolling, jump to bottom
-- [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
-- [x] Session rows: status column, project icon and name, menu, swipe actions, collapse on settle
-- [x] Attachments from the file picker, paste and drag and drop
-- [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
-- [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
-- [x] Settings: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one
-- [ ] Browser notifications while a tab is open
-- [x] Terminal, opened from the session menu, same as Android
-- [x] `/#/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
-- [x] Warning when the server's API version is newer
-- [x] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows (chat scrolling needs real layout, so it is checked by hand)
-- [x] README and CONTRIBUTING: use, build and test the web app
-- [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
+1. [x] `web/` workspace builds with `tsc`, `npm run build -w web`; CI builds it and runs its tests
+1. [x] Server serves the built app at `/`, with the Tailscale check on every HTTP request
+1. [x] Server accepts WebSocket and HTTP requests only from its own origin or another `*.ts.net` origin on the same tailnet; requests with no `Origin` are unaffected
+1. [x] `/ws?client=web` gives the browser the device id `<node id>:web`
+1. [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
+1. [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
+1. [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+1. [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline
+1. [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
+1. [ ] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
+1. [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
+1. [x] Home: Active sessions, Settled sessions, projects
+1. [x] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
+1. [x] Session options dropdown in the session toolbar
+1. [x] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions (carousel, multiple choice), chat scrolling, jump to bottom
+1. [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
+1. [x] Session rows: status column, project icon and name, menu, swipe actions, collapse on settle
+1. [x] Attachments from the file picker, paste and drag and drop
+1. [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+1. [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
+1. [x] Settings: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one
+1. [ ] Browser notifications while a tab is open
+1. [x] Terminal, opened from the session menu, same as Android
+1. [x] `/#/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
+1. [x] Warning when the server's API version is newer
+1. [x] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows (chat scrolling needs real layout, so it is checked by hand)
+1. [x] README and CONTRIBUTING: use, build and test the web app
+1. [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
 
 ## Delivery
 
 **Status**
 
-- [x] PR 1: server milestone (https://github.com/johnbillion/confidence/pull/1)
-- [x] PR 2: Android milestone, stacked on PR 1 (https://github.com/johnbillion/confidence/pull/2)
-- [x] Both PRs green, reviews answered, ready to merge (not merged)
-- [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
-- [x] README and CONTRIBUTING: build, run and test the Android app
-- [x] README holds end user information only; repository layout, architecture and test mode moved to CONTRIBUTING
-- [x] README trimmed of technical detail: install internals, pairing link format, MCP and token details
-- [x] worker_done with what was built, test results, what was left out and why, and PR links
+1. [x] PR 1: server milestone (https://github.com/johnbillion/confidence/pull/1)
+1. [x] PR 2: Android milestone, stacked on PR 1 (https://github.com/johnbillion/confidence/pull/2)
+1. [x] Both PRs green, reviews answered, ready to merge (not merged)
+1. [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
+1. [x] README and CONTRIBUTING: build, run and test the Android app
+1. [x] README holds end user information only; repository layout, architecture and test mode moved to CONTRIBUTING
+1. [x] README trimmed of technical detail: install internals, pairing link format, MCP and token details
+1. [x] worker_done with what was built, test results, what was left out and why, and PR links
+1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
 
 ## Open questions
 
-- [ ] None at the moment.
+1. [ ] None at the moment.
