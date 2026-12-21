@@ -550,8 +550,10 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
 - [x] Swift ports of the Android core tests: backoff, API version, chat model, attachments, session and pairing links
 - [x] CI: `macos-26` job runs the Swift unit tests and scenarios
-- [ ] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either
+- [x] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either (the reports pass between jobs as job outputs, so no new actions are needed)
+- [x] CI: the macOS job also builds the app and its UI tests
 - [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container standing in for GRDB, live WebSocket transport
+- [x] Startup states: with no server paired, the pairing screen; with a server paired that has never synced, "Connecting to <name>" with what the app is waiting for (no network, Tailscale off, server not answering), Open Tailscale and Pair with a Different Server, instead of empty sessions and projects
 - [x] Chat follows the bottom when a message arrives from another client: it follows the laid-out content height, and a new user message from any device turns following back on (as in Android's `ChatScroll`)
 - [x] Hover and focus states on everything clickable or focusable: system-styled controls brighten on hover, icon buttons and disclosure headers have a fill on hover and press and an accent ring when focused, list rows have a hover fill, and the message box shows focus with an accent border. Thinking and tool output open from real buttons, so they can be reached from the keyboard
 - [x] Message box: Return sends and Shift-Return adds a line at the cursor, as in Slack; Cmd-Return still sends
@@ -577,9 +579,11 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [x] `confidence://session` links open the session
 - [x] Warning when the server's API version is newer
 - [x] Dock menu actions (see Further features)
-- [ ] XCUITest flows matching `FlowsTest` and `PairingTest`, run locally on the Mac
-- [ ] README and CONTRIBUTING: build, run and test the macOS app
-- [ ] Developer ID signing and notarization
+- [x] XCUITest flows matching `FlowsTest` and `PairingTest`, against the in-process fake server (`CONFIDENCE_FAKE_SERVER=1`)
+- [ ] Run the UI tests on the Mac: needs Automation Mode turned on once by the owner (`sudo automationmodetool enable-automationmode-without-authentication`)
+- [x] README and CONTRIBUTING: build, run and test the macOS app
+- [x] Release script: Developer ID signing, notarization and stapling (`macos/scripts/release.sh`)
+- [ ] First notarized release: needs notary credentials saved on the Mac by the owner
 
 ## Delivery
 

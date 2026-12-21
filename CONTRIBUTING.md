@@ -3,9 +3,10 @@
 [docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
 commit: tick what is built, add new items, and note decisions next to the area they belong to.
 
-CI runs the server tests, the Android unit tests and shared scenarios, the Android build, and the
-macOS core tests and shared scenarios. The Compose UI tests need an emulator, so they run locally
-only.
+CI runs the server tests, the Android unit tests and shared scenarios, the Android build, the
+macOS core tests and shared scenarios, the macOS app build, and a check that every shared scenario
+passes on both Android and macOS. The Compose UI tests need an emulator and the macOS UI tests need
+a logged-in Mac, so they run locally only.
 
 ## Repository layout
 
@@ -211,7 +212,8 @@ The app is `macos/Confidence.xcodeproj`, a SwiftUI app that uses the `macos/Conf
 Its sources are in `macos/Confidence` (the project picks up every file in that folder, so adding a
 file needs no project change). `macos/Info.plist` registers the `confidence://` scheme and
 `macos/Confidence.entitlements` turns on the App Sandbox with outgoing network connections and
-read-only access to files you pick. Debug builds are signed to run locally.
+access to files you pick (read for attachments, write for saving the pairing QR code). Debug builds
+are signed to run locally.
 
 ```sh
 cd macos
@@ -228,6 +230,33 @@ The app keeps its data in its sandbox container,
 and `cache/` (projects, sessions and events per server). To try it against a test server, run one
 on another port with `CONFIDENCE_TEST_MODE=1`, publish it with `tailscale serve --bg --https=<port>`,
 and pair with the link from `confidence pair --url https://<machine>.<tailnet>.ts.net:<port>`.
+Set `CONFIDENCE_PROFILE=<name>` when launching the app (`open -n --env CONFIDENCE_PROFILE=test …`)
+to keep that instance's data in `Confidence-<name>` instead, next to your real data.
+
+### UI tests
+
+`macos/ConfidenceUITests` holds the UI tests, the counterpart of Android's `FlowsTest` and
+`PairingTest`. They launch the real app with `CONFIDENCE_FAKE_SERVER=1`, which runs it against the
+in-process `FakeServer` from the core, with its own empty data (`CONFIDENCE_PROFILE=uitest`). The
+tests change the network and server through `confidence://test/…` links (see `AppModel.testHook`).
+
+```sh
+cd macos
+xcodebuild -project Confidence.xcodeproj -scheme Confidence -derivedDataPath build test
+```
+
+They drive the real screen, so run them on a Mac you're logged in to, and expect them to quit any
+running copy of Confidence first. macOS asks you to authenticate the first time; to run them over
+SSH, turn on Automation Mode once with
+`sudo automationmodetool enable-automationmode-without-authentication`. CI builds the UI tests but
+doesn't run them.
+
+### Releases
+
+`macos/scripts/release.sh` archives a Release build, signs it with your Developer ID Application
+certificate, notarizes and staples it, and writes `macos/build/release/Confidence.zip`. It needs
+notary credentials saved once with
+`xcrun notarytool store-credentials confidence-notary --apple-id <apple id> --team-id <team id>`.
 
 `macos/ConfidenceCore` is a Swift package, the macOS counterpart of `android/core`: generated
 protocol types, the sync engine (outbox, receipts, reconnect, backoff, heartbeats, cursor resume),
@@ -253,9 +282,16 @@ Run the Docker command from the repository root. The tests:
 - `ScenarioCoverageTests`: the same coverage rules as Android's `ScenarioCoverageTest`.
 - `CoreTests.swift`: backoff, API version, the chat model, attachments, and session and pairing
   links, ported from the Android core tests.
+- `MarkdownTests`: the Markdown blocks the chat draws and bare URL links, ported from Android's
+  `AutolinkTest`.
 
-The only dependency is Yams, for reading the scenario files in tests. It is pinned to an exact
-version in `Package.swift` and `Package.resolved`.
+The dependencies are swift-markdown (with swift-cmark), which parses chat messages, and Yams, for
+reading the scenario files in tests. Both are pinned to exact versions in `Package.swift` and
+`Package.resolved`.
+
+CI runs these on a `macos-26` runner and builds the app and its UI tests. A parity job then
+compares which shared scenarios passed on Android and on macOS (`.github/scripts/scenario-parity.mjs`)
+and fails on any scenario missing, skipped or failing on either.
 
 ## Changing the protocol
 

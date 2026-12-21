@@ -21,7 +21,10 @@ struct MainView: View {
 
     var body: some View {
         @Bindable var model = model
-        if let server = model.state.current {
+        // A server that has never synced has no projects yet ("No project" always exists once it has).
+        if let server = model.state.current, server.projects.isEmpty {
+            ConnectingView(server: server)
+        } else if let server = model.state.current {
             NavigationSplitView {
                 Sidebar(server: server)
                     .navigationSplitViewColumnWidth(min: 240, ideal: 300)
