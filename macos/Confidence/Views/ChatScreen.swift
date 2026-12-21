@@ -113,7 +113,7 @@ struct ChatScreen: View {
                 Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
             }
             .help("Force stop")
-            .buttonStyle(.borderless)
+            .buttonStyle(QuietButtonStyle())
         } else {
             Button {
                 stopAt = Date()
@@ -123,7 +123,7 @@ struct ChatScreen: View {
             }
             .help("Stop")
             .keyboardShortcut(".", modifiers: .command)
-            .buttonStyle(.borderless)
+            .buttonStyle(QuietButtonStyle())
         }
     }
 
@@ -230,9 +230,9 @@ private struct ChatList: View {
                     following = true
                     withAnimation { position.scrollTo(edge: .bottom) }
                 } label: {
-                    Image(systemName: "arrow.down").padding(8)
+                    Image(systemName: "arrow.down").frame(width: 16, height: 16)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(QuietButtonStyle(padding: 8, cornerRadius: 16))
                 .glassEffect(in: .circle)
                 .help("Jump to bottom")
                 .padding(12)
@@ -323,8 +323,8 @@ private struct ChatRow: View {
                 if u.status != .sent {
                     Text(statusLabel(u.status)).font(.caption)
                     if u.status == .failed, let o = server.outbox.first(where: { $0.lane == sessionId && $0.input["messageId"]?.stringValue == String(u.key.dropFirst(2)) }) {
-                        Button("Retry") { model.retry(o.commandId, server: server.key) }
-                        Button("Discard") { model.dismiss(o.commandId, server: server.key) }
+                        Button("Retry") { model.retry(o.commandId, server: server.key) }.hoverHighlight()
+                        Button("Discard") { model.dismiss(o.commandId, server: server.key) }.hoverHighlight()
                     }
                 }
                 switch u.delivery {
@@ -351,7 +351,7 @@ private struct CopyButton: View {
         } label: {
             Image(systemName: "doc.on.doc").font(.caption)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(QuietButtonStyle(padding: 3))
         .foregroundStyle(.secondary)
         .help("Copy")
     }
@@ -362,10 +362,17 @@ private struct Reasoning: View {
     @State private var open = false
 
     var body: some View {
-        Text(open ? text : "Thinking…")
-            .font(.callout.italic())
-            .foregroundStyle(.secondary)
-            .onTapGesture { open.toggle() }
+        VStack(alignment: .leading, spacing: 4) {
+            Button { open.toggle() } label: {
+                Label("Thinking", systemImage: open ? "chevron.down" : "chevron.right")
+            }
+            .buttonStyle(QuietButtonStyle())
+            if open {
+                Text(text).textSelection(.enabled)
+            }
+        }
+        .font(.callout.italic())
+        .foregroundStyle(.secondary)
     }
 }
 
@@ -375,26 +382,34 @@ private struct ToolCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                // A fixed-size slot, so the title stays put when the spinner turns into a tick.
-                ZStack {
-                    if !tool.done {
-                        ProgressView().controlSize(.mini)
-                    } else if tool.isError {
-                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
-                    } else {
-                        Image(systemName: "checkmark").foregroundStyle(.secondary)
-                    }
+            if let output = tool.output {
+                Button { open.toggle() } label: { header.frame(maxWidth: .infinity, alignment: .leading) }
+                    .buttonStyle(QuietButtonStyle(padding: 2))
+                if open {
+                    Text(String(output.prefix(4000))).font(.caption.monospaced()).textSelection(.enabled)
                 }
-                .frame(width: 16, height: 16)
-                Text(tool.title ?? tool.name).font(.callout.weight(.medium)).foregroundStyle(tool.isError ? .red : .primary)
-            }
-            if open, let output = tool.output {
-                Text(String(output.prefix(4000))).font(.caption.monospaced()).textSelection(.enabled)
+            } else {
+                header.padding(2)
             }
         }
         .card()
-        .onTapGesture { open.toggle() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            // A fixed-size slot, so the title stays put when the spinner turns into a tick.
+            ZStack {
+                if !tool.done {
+                    ProgressView().controlSize(.mini)
+                } else if tool.isError {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+                } else {
+                    Image(systemName: "checkmark").foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 16, height: 16)
+            Text(tool.title ?? tool.name).font(.callout.weight(.medium)).foregroundStyle(tool.isError ? .red : .primary)
+        }
     }
 }
 
@@ -439,6 +454,7 @@ private struct ApprovalCard: View {
                         Button(o.label) { answer(o.id) }
                             .buttonStyle(.borderedProminent)
                             .tint(o.kind == .deny ? .secondary : .accentColor)
+                            .hoverHighlight()
                     }
                 }
             }
@@ -472,20 +488,28 @@ struct Composer<Trailing: View>: View {
     var fork: (() -> Void)?
     @ViewBuilder var trailing: () -> Trailing
 
+    @FocusState private var focused: Bool
+
     var body: some View {
         let hasMessage = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         HStack(alignment: .bottom, spacing: 8) {
+            // A plain field has no focus ring of its own, so the border shows focus.
             TextField("", text: $text, axis: .vertical)
                 .textFieldStyle(.plain)
+                .focused($focused)
                 .lineLimit(1...10)
                 .padding(8)
                 .background(.background, in: .rect(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(focused ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.separator), lineWidth: focused ? 2 : 1)
+                }
             trailing()
             Button { send(false) } label: { Image(systemName: "paperplane.fill") }
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!hasMessage)
                 .help("Send (⌘↩)")
+                .hoverHighlight()
             if let fork {
                 Menu {
                     Button("Queue After This Turn") { send(true) }
@@ -499,6 +523,7 @@ struct Composer<Trailing: View>: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("More ways to send")
+                .hoverHighlight()
             }
         }
         .padding(12)

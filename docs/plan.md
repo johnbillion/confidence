@@ -553,6 +553,7 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [ ] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either
 - [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container standing in for GRDB, live WebSocket transport
 - [x] Chat follows the bottom when a message arrives from another client: it follows the laid-out content height, and a new user message from any device turns following back on (as in Android's `ChatScroll`)
+- [x] Hover and focus states on everything clickable or focusable: system-styled controls brighten on hover, icon buttons and disclosure headers have a fill on hover and press and an accent ring when focused, list rows have a hover fill, and the message box shows focus with an accent border. Thinking and tool output open from real buttons, so they can be reached from the keyboard
 - [ ] GRDB storage behind the core's store protocols; local cache readable offline
 - [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
 - [ ] Outbox keeps flushing with the window closed and after sleep

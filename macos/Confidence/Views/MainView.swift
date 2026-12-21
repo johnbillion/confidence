@@ -72,6 +72,7 @@ private struct Sidebar: View {
                 Picker("Server", selection: Binding(get: { server.key }, set: { model.setCurrentServer($0) })) {
                     ForEach(model.state.servers, id: \.key) { Text($0.name).tag($0.key) }
                 }
+                .hoverHighlight()
             }
             Section("Active") {
                 if active.isEmpty {
@@ -83,17 +84,21 @@ private struct Sidebar: View {
             }
             Section {
                 Label("Settled sessions", systemImage: "checkmark.circle")
+                    .sidebarHover()
                     .badge(settledSessions(server).count)
                     .tag(Route.settled)
                 Label("Trash", systemImage: "trash")
+                    .sidebarHover()
                     .tag(Route.trash)
                 Label("Undo history", systemImage: "arrow.uturn.backward")
+                    .sidebarHover()
                     .tag(Route.undoHistory)
             }
             Section("Projects") {
                 ForEach(sortedProjects(server), id: \.id) { p in
                     let count = server.sessions.filter { $0.trashedAt == nil && ($0.projectId == p.id || (p.kind == .home && $0.projectId == nil)) }.count
                     Label(p.name, systemImage: p.kind == .home ? "house" : "folder")
+                        .sidebarHover()
                         .badge(count)
                         .help(p.kind == .home ? "Sessions without a project" : p.path)
                         .tag(Route.project(p.id))
@@ -125,6 +130,10 @@ struct SessionRow: View {
             }
         }
         .padding(.vertical, 2)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .hoverBackground()
         .contextMenu { SessionMenu(session: session, server: server) }
         .swipeActions(edge: .leading) {
             if !unsent && !draft {

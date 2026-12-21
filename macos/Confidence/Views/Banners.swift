@@ -18,7 +18,7 @@ struct ConnectionBanner: View {
             if due, let content {
                 bar(content.text, color: .orange) {
                     if content.tailscale {
-                        Button("Open Tailscale") { Self.openTailscale() }
+                        Button("Open Tailscale") { Self.openTailscale() }.hoverHighlight()
                     }
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -76,8 +76,8 @@ struct FailedActions: View {
             HStack {
                 Text("\(opLabel(f.op)) failed: \(f.error?.message ?? "unknown error")")
                 Spacer()
-                Button("Retry") { model.retry(f.commandId, server: server.key) }
-                Button("Dismiss") { model.dismiss(f.commandId, server: server.key) }
+                Button("Retry") { model.retry(f.commandId, server: server.key) }.hoverHighlight()
+                Button("Dismiss") { model.dismiss(f.commandId, server: server.key) }.hoverHighlight()
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -103,7 +103,7 @@ struct ToastView: View {
                             .padding(10)
                             .overlay(Circle().trim(from: 0, to: progress).stroke(Color.accentColor, lineWidth: 2).rotationEffect(.degrees(-90)))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(QuietButtonStyle(padding: 0, cornerRadius: 22))
                     .foregroundStyle(Color.accentColor)
                 }
             }

@@ -23,11 +23,11 @@ struct PairingView: View {
                 TextField("confidence://pair?…", text: $link)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(pairFromText)
-                Button("Pair", action: pairFromText).disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Pair", action: pairFromText).disabled(link.trimmingCharacters(in: .whitespaces).isEmpty).hoverHighlight()
             }
             HStack {
-                Button("Paste QR Image", action: pasteImage)
-                Button("Choose QR Image…") { choosing = true }
+                Button("Paste QR Image", action: pasteImage).hoverHighlight()
+                Button("Choose QR Image…") { choosing = true }.hoverHighlight()
             }
             if let error {
                 Text(error).foregroundStyle(.red)

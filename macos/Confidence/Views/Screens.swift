@@ -23,6 +23,7 @@ struct NewSessionScreen: View {
                     ForEach(projects, id: \.id) { p in Text(p.name).tag(Optional(p.id)) }
                 }
                 .fixedSize()
+                .hoverHighlight()
                 Spacer()
             }
             .padding(16)
@@ -170,8 +171,8 @@ struct TrashScreen: View {
                         Text(daysLeft(s.purgeAt)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Restore") { model.run(Operations.sessionsRestore, ["sessionId": .string(s.id)], done: "Restored") }
-                    Button("Delete Permanently", role: .destructive) { model.run(Operations.sessionsPurge, ["sessionId": .string(s.id)]) }
+                    Button("Restore") { model.run(Operations.sessionsRestore, ["sessionId": .string(s.id)], done: "Restored") }.hoverHighlight()
+                    Button("Delete Permanently", role: .destructive) { model.run(Operations.sessionsPurge, ["sessionId": .string(s.id)]) }.hoverHighlight()
                 }
             }
         }
@@ -206,7 +207,7 @@ struct UndoHistoryScreen: View {
                     if e.undone {
                         Text("Undone").foregroundStyle(.secondary)
                     } else {
-                        Button("Undo") { model.run(Operations.undoRun, ["undoId": .string(e.undoId)]) }
+                        Button("Undo") { model.run(Operations.undoRun, ["undoId": .string(e.undoId)]) }.hoverHighlight()
                     }
                 }
             }
@@ -250,7 +251,7 @@ struct SettingsView: View {
                             Text(opLabel(o.op))
                             Spacer()
                             Text(statusLabel(o.status)).foregroundStyle(.secondary)
-                            if o.status == .failed { Button("Retry") { model.retry(o.commandId, server: server.key) } }
+                            if o.status == .failed { Button("Retry") { model.retry(o.commandId, server: server.key) }.hoverHighlight() }
                         }
                     }
                 }
@@ -260,7 +261,7 @@ struct SettingsView: View {
                             LabeledContent(s.name, value: AppModel.status(s.connection))
                         }
                     }
-                    Button("Add Another Server…") { addingServer = true }
+                    Button("Add Another Server…") { addingServer = true }.hoverHighlight()
                 }
             }
             .formStyle(.grouped)
@@ -295,13 +296,14 @@ private struct SettingRow: View {
         let editable = entry.changeableBy != .user || entry.scope == "server" || entry.scope == "device:\(server.deviceId ?? "")"
         switch entry.type {
         case .boolean:
-            Toggle("", isOn: Binding(get: { entry.value.boolValue ?? false }, set: { set(.bool($0)) })).labelsHidden().disabled(!editable)
+            Toggle("", isOn: Binding(get: { entry.value.boolValue ?? false }, set: { set(.bool($0)) })).labelsHidden().disabled(!editable).hoverHighlight()
         case .enum:
             Picker("", selection: Binding(get: { entry.value.stringValue ?? "" }, set: { set(.string($0)) })) {
                 ForEach(entry.allowed ?? [], id: \.self) { Text($0).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
+            .hoverHighlight()
         default:
             Text(display(entry.value)).foregroundStyle(.secondary)
         }
