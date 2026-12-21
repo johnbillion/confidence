@@ -194,7 +194,7 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
                 }
             }
             Spacer(Modifier.weight(1f))
-            MessageBox(input, files, ::send, "What should the agent do?")
+            MessageBox(input, files, ::send)
         }
     }
 }
@@ -220,7 +220,6 @@ fun MessageBox(
     text: TextFieldState,
     files: MutableState<List<DraftAttachment>>,
     onSend: () -> Unit,
-    hint: String,
     trailing: @Composable () -> Unit = {},
 ) {
     val picker = rememberAttachmentPicker(files)
@@ -231,7 +230,6 @@ fun MessageBox(
             OutlinedTextField(
                 state = text,
                 modifier = Modifier.weight(1f).testTag("message-input").contentReceiver { picker.receive(it) },
-                placeholder = { Text(hint) },
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
             )
             trailing()
@@ -377,7 +375,7 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                     item(key = "note:status") { Note(text, if (tag != null) Modifier.testTag(tag) else Modifier) }
                 }
             }
-            MessageBox(input, files, ::send, if (view.turnRunning) "Steer or queue a message" else "Message") {
+            MessageBox(input, files, ::send) {
                 if (view.turnRunning) {
                     // An icon, not a text button, so switching to it doesn't narrow the text field.
                     if (forceStop) {
