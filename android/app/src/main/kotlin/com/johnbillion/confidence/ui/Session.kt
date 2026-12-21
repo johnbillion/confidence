@@ -86,6 +86,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
@@ -116,6 +126,7 @@ import com.johnbillion.confidence.protocol.SettingsListOutput
 import com.johnbillion.confidence.sync.ChatItem
 import com.johnbillion.confidence.sync.OutboxStatus
 import com.johnbillion.confidence.sync.buildSessionView
+import com.johnbillion.confidence.sync.previousMessage
 import com.johnbillion.confidence.sync.stringField
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -281,6 +292,8 @@ fun MessageBox(
     files: MutableState<List<DraftAttachment>>,
     onSend: () -> Unit,
     sendOptions: List<SendOption> = emptyList(),
+    /** Filled in by a hardware keyboard's Up key when the box is empty. */
+    previous: String? = null,
     trailing: @Composable () -> Unit = {},
 ) {
     val picker = rememberAttachmentPicker(files)
@@ -301,7 +314,16 @@ fun MessageBox(
             AttachButton(picker)
             TextField(
                 state = text,
-                modifier = Modifier.weight(1f).testTag("message-input").contentReceiver { picker.receive(it) },
+                modifier = Modifier.weight(1f).testTag("message-input").contentReceiver { picker.receive(it) }
+                    .onPreviewKeyEvent { e ->
+                        val plain = !e.isCtrlPressed && !e.isAltPressed && !e.isShiftPressed && !e.isMetaPressed
+                        if (previous != null && plain && e.key == Key.DirectionUp && text.text.isEmpty() && files.value.isEmpty()) {
+                            if (e.type == KeyEventType.KeyDown) text.setTextAndPlaceCursorAtEnd(previous)
+                            true
+                        } else {
+                            false
+                        }
+                    },
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                 interactionSource = interaction,
                 colors = TextFieldDefaults.colors(
@@ -615,7 +637,7 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                 )
             }
             // A session that hasn't started takes no messages; its schedule card says what it will send.
-            if (!pending) MessageBox(input, files, { send() }, sendOptions) {
+            if (!pending) MessageBox(input, files, { send() }, sendOptions, previous = view.previousMessage()) {
                 if (view.turnRunning) {
                     // An icon, not a text button, so switching to it doesn't narrow the text field.
                     if (forceStop) {

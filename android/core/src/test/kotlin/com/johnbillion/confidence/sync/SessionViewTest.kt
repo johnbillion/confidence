@@ -51,6 +51,20 @@ class SessionViewTest {
     }
 
     @Test
+    fun `the previous message is the latest one sent, queued ones included`() {
+        val events = listOf(
+            event(1, 100, UserMessageEvent(messageId = "first", text = "first")),
+            event(2, 110, MessageEvent(itemId = "a1", text = "reply one")),
+        )
+        assertEquals("first", buildSessionView(events, emptyList(), "s-1").previousMessage())
+        val queued = listOf(send("waiting", OutboxStatus.Queued, createdAt = 400, order = 1))
+        assertEquals("waiting", buildSessionView(events, queued, "s-1").previousMessage())
+        val filesOnly = events + event(3, 200, UserMessageEvent(messageId = "files", text = ""))
+        assertEquals("first", buildSessionView(filesOnly, emptyList(), "s-1").previousMessage())
+        assertEquals(null, buildSessionView(listOf(events[1]), emptyList(), "s-1").previousMessage())
+    }
+
+    @Test
     fun `a failed message from before any event goes first`() {
         val events = listOf(event(1, 500, MessageEvent(itemId = "a1", text = "hi")))
         val outbox = listOf(send("early", OutboxStatus.Failed, createdAt = 100, order = 1))

@@ -187,3 +187,6 @@ fun buildSessionView(events: List<StoredEvent>, outbox: List<OutboxItem>, sessio
 
     return SessionView(items, running, stopped && !running, pendingApprovals.isNotEmpty(), settled, title)
 }
+
+/** The text of the latest message the user sent, queued ones included, for the Up key in an empty message box. */
+fun SessionView.previousMessage(): String? = items.filterIsInstance<ChatItem.User>().lastOrNull { it.text.isNotEmpty() }?.text
