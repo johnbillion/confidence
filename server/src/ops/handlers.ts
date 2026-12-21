@@ -11,6 +11,7 @@ import { invalid, newId, notFound, OpError, titleFromPrompt } from '../util.ts';
 import { decodeAttachments, saveAttachments, sessionAttachmentsDir } from '../attachments.ts';
 import { SERVER_VERSION } from '../config.ts';
 import { pairing, sessionLink } from '../pairing.ts';
+import { findProjectIcon, readProjectIcon } from '../project-icon.ts';
 import { qrText } from '../qr.ts';
 import type { App } from '../app.ts';
 
@@ -64,7 +65,7 @@ function addProject(app: App, path: string, name: string): Project {
   const project: Project = { id: newId('p-'), name, path, kind: 'project', createdAt: now, lastUsedAt: now };
   app.store.insertProject(project);
   app.changed('projects', project.id);
-  return project;
+  return app.store.getProject(project.id)!;
 }
 
 /** Applies a patch; an empty string for model or effort means the agent's default. */
@@ -122,6 +123,14 @@ export const handlers: Handlers = {
   },
 
   'projects.list': ({ includeTrashed }, { app }) => ({ output: { projects: app.store.listProjects(!!includeTrashed) } }),
+
+  'projects.icon': ({ projectId }, { app }) => {
+    const p = app.store.getProject(projectId);
+    if (!p) throw notFound('project', projectId);
+    const icon = p.kind === 'project' ? findProjectIcon(p.path) : null;
+    if (!icon) throw new OpError('not_found', `${p.name} has no icon`);
+    return { output: { hash: icon.hash, mimeType: icon.mimeType, data: readProjectIcon(icon) } };
+  },
 
   'projects.create': async ({ parentPath, name, gitInit }, { app }) => {
     const parent = requireDir(parentPath);

@@ -120,7 +120,17 @@ $defs:
         type: integer
       purgeAt:
         type: integer
+      icon:
+        $ref: '#/$defs/ProjectIconInfo'
     required: [id, name, path, kind, createdAt]
+
+  ProjectIconInfo:
+    type: object
+    description: An icon found in the project folder (a favicon, app icon or logo). Fetch it with projects.icon; `hash` changes when the file does.
+    properties:
+      hash: {type: string}
+      mimeType: {type: string}
+    required: [hash, mimeType]
 
   FsEntry:
     type: object
@@ -888,6 +898,23 @@ x-operations:
           type: array
           items: {$ref: '#/$defs/Project'}
       required: [projects]
+
+  projects.icon:
+    kind: read
+    agent: allow
+    description: Get a project's icon, base64 encoded. Fails with not_found when the project has none.
+    input:
+      type: object
+      properties:
+        projectId: {type: string}
+      required: [projectId]
+    output:
+      type: object
+      properties:
+        hash: {type: string}
+        mimeType: {type: string}
+        data: {type: string, description: The file's bytes, base64 encoded.}
+      required: [hash, mimeType, data]
 
   projects.create:
     kind: create

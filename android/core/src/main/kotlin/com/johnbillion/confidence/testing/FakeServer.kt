@@ -89,6 +89,9 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
     val ran = mutableListOf<CommandMessage>()
     val connections = mutableListOf<Conn>()
     val projects = linkedMapOf<String, Project>()
+
+    /** Icon bytes, base64 encoded, by project id. A project's `icon` field says it has one. */
+    val iconData = mutableMapOf<String, String>()
     val sessions = linkedMapOf<String, Session>()
     val settings = mutableMapOf<String, JsonElement>("server:server.name" to JsonPrimitive("fake"))
     val events = mutableMapOf<String, MutableList<StoredEvent>>()
@@ -286,6 +289,15 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 val view = i.str("view")
                 val list = sessions.values.filter { if (view == "trash") it.trashedAt != null else it.trashedAt == null && (view != "active" || it.status != SessionStatus.Settled) }
                 buildJsonObject { put("sessions", JsonArray(list.map { ProtocolJson.encodeToJsonElement(Session.serializer(), it) })) } to null
+            }
+            "projects.icon" -> {
+                val p = project(i.str("projectId")!!)
+                val icon = p.icon ?: throw OpFail("not_found", "${p.name} has no icon")
+                buildJsonObject {
+                    put("hash", icon.hash)
+                    put("mimeType", icon.mimeType)
+                    put("data", iconData[p.id] ?: "")
+                } to null
             }
             "sessions.get" -> buildJsonObject {
                 val s = session(i.str("sessionId")!!)

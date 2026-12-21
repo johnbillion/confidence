@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -202,11 +203,16 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
             ConnectionBanner(server)
             Box(Modifier.padding(16.dp)) {
                 OutlinedButton(onClick = { projectMenu = true }, modifier = Modifier.testTag("project-picker")) {
-                    Text(projects.firstOrNull { it.id == picked }?.name ?: "No project")
+                    val p = projects.firstOrNull { it.id == picked }
+                    if (p?.icon != null) {
+                        ProjectIcon(p, 18.dp, fallback = false)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(p?.name ?: "No project")
                 }
                 DropdownMenu(projectMenu, { projectMenu = false }) {
                     projects.sortedWith(compareBy({ it.kind != ProjectKind.Home }, { it.name.lowercase() })).forEach { p ->
-                        DropdownMenuItem(text = { Text(p.name) }, onClick = { picked = p.id; projectMenu = false })
+                        DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { ProjectIcon(p, 20.dp) }, onClick = { picked = p.id; projectMenu = false })
                     }
                 }
             }

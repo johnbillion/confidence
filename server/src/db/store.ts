@@ -1,4 +1,5 @@
 import type { Db } from './db.ts';
+import { findProjectIcon } from '../project-icon.ts';
 import type { AgentConfig, AuditEntry, ForkInfo, Project, Receipt, ResultMessage, Session, SessionStatus, UndoEntry, Actor } from '../generated/protocol.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -54,6 +55,8 @@ export class Store {
   private project(r: ProjectRow): Project {
     const p: Project = { id: r.id, name: r.name, path: r.path, kind: r.kind, createdAt: r.created_at };
     if (r.last_used_at != null) p.lastUsedAt = r.last_used_at;
+    const icon = r.kind === 'project' ? findProjectIcon(r.path) : null;
+    if (icon) p.icon = { hash: icon.hash, mimeType: icon.mimeType };
     if (r.trashed_at != null) {
       p.trashedAt = r.trashed_at;
       p.purgeAt = r.trashed_at + this.trashDays * DAY;

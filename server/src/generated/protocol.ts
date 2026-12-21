@@ -54,6 +54,13 @@ export type Project = {
   lastUsedAt?: number;
   trashedAt?: number;
   purgeAt?: number;
+  icon?: ProjectIconInfo;
+};
+
+/** An icon found in the project folder (a favicon, app icon or logo). Fetch it with projects.icon; `hash` changes when the file does. */
+export type ProjectIconInfo = {
+  hash: string;
+  mimeType: string;
 };
 
 export type FsEntry = {
@@ -518,6 +525,17 @@ export type ProjectsListOutput = {
   projects: Project[];
 };
 
+export type ProjectsIconInput = {
+  projectId: string;
+};
+
+export type ProjectsIconOutput = {
+  hash: string;
+  mimeType: string;
+  /** The file's bytes */
+  data: string;
+};
+
 export type ProjectsCreateInput = {
   parentPath: string;
   name: string;
@@ -829,6 +847,7 @@ export interface OperationMap {
   "agents.list": { input: AgentsListInput; output: AgentsListOutput };
   "fs.list": { input: FsListInput; output: FsListOutput };
   "projects.list": { input: ProjectsListInput; output: ProjectsListOutput };
+  "projects.icon": { input: ProjectsIconInput; output: ProjectsIconOutput };
   "projects.create": { input: ProjectsCreateInput; output: ProjectsCreateOutput };
   "projects.clone": { input: ProjectsCloneInput; output: ProjectsCloneOutput };
   "projects.add": { input: ProjectsAddInput; output: ProjectsAddOutput };
@@ -883,6 +902,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "agents.list": {"name":"agents.list","kind":"read","agent":"allow","setting":false,"description":"Agents this server can run, with their models and effort levels.","inputType":"AgentsListInput","outputType":"AgentsListOutput"},
   "fs.list": {"name":"fs.list","kind":"read","agent":"allow","setting":false,"description":"List folders on the server, for the folder picker. Starts in the home folder.","inputType":"FsListInput","outputType":"FsListOutput"},
   "projects.list": {"name":"projects.list","kind":"read","agent":"allow","setting":false,"description":"List projects, including \"No project\". Trashed projects are listed only when asked.","inputType":"ProjectsListInput","outputType":"ProjectsListOutput"},
+  "projects.icon": {"name":"projects.icon","kind":"read","agent":"allow","setting":false,"description":"Get a project's icon, base64 encoded. Fails with not_found when the project has none.","inputType":"ProjectsIconInput","outputType":"ProjectsIconOutput"},
   "projects.create": {"name":"projects.create","kind":"create","agent":"allow","setting":false,"removedBy":"projects.remove","description":"Make a new empty folder inside parentPath and add it as a project, optionally running git init.","inputType":"ProjectsCreateInput","outputType":"ProjectsCreateOutput"},
   "projects.clone": {"name":"projects.clone","kind":"create","agent":"allow","setting":false,"removedBy":"projects.remove","description":"Clone a git repository into parentPath and add it as a project.","inputType":"ProjectsCloneInput","outputType":"ProjectsCloneOutput"},
   "projects.add": {"name":"projects.add","kind":"create","agent":"allow","setting":false,"removedBy":"projects.remove","description":"Add an existing folder as a project. A folder can only be added once.","inputType":"ProjectsAddInput","outputType":"ProjectsAddOutput"},
@@ -1073,6 +1093,9 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "purgeAt": {
         "type": "integer"
+      },
+      "icon": {
+        "$ref": "#/$defs/ProjectIconInfo"
       }
     },
     "required": [
@@ -1081,6 +1104,22 @@ export const schemaTypes: Record<string, unknown> = {
       "path",
       "kind",
       "createdAt"
+    ]
+  },
+  "ProjectIconInfo": {
+    "type": "object",
+    "description": "An icon found in the project folder (a favicon, app icon or logo). Fetch it with projects.icon; `hash` changes when the file does.",
+    "properties": {
+      "hash": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "hash",
+      "mimeType"
     ]
   },
   "FsEntry": {
@@ -2623,6 +2662,38 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "projects"
+    ]
+  },
+  "ProjectsIconInput": {
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "projectId"
+    ]
+  },
+  "ProjectsIconOutput": {
+    "type": "object",
+    "properties": {
+      "hash": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      },
+      "data": {
+        "type": "string",
+        "description": "The file's bytes",
+        "base64 encoded.": null
+      }
+    },
+    "required": [
+      "hash",
+      "mimeType",
+      "data"
     ]
   },
   "ProjectsCreateInput": {

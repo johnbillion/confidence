@@ -76,6 +76,14 @@ data class Project(
     val lastUsedAt: Long? = null,
     val trashedAt: Long? = null,
     val purgeAt: Long? = null,
+    val icon: ProjectIconInfo? = null,
+)
+
+/** An icon found in the project folder (a favicon, app icon or logo). Fetch it with projects.icon; `hash` changes when the file does. */
+@Serializable
+data class ProjectIconInfo(
+    val hash: String,
+    val mimeType: String,
 )
 
 @Serializable
@@ -691,6 +699,19 @@ data class ProjectsListOutput(
 )
 
 @Serializable
+data class ProjectsIconInput(
+    val projectId: String,
+)
+
+@Serializable
+data class ProjectsIconOutput(
+    val hash: String,
+    val mimeType: String,
+    /** The file's bytes */
+    val data: String,
+)
+
+@Serializable
 data class ProjectsCreateInput(
     val parentPath: String,
     val name: String,
@@ -1079,6 +1100,7 @@ object Operations {
     const val AGENTS_LIST: String = "agents.list"
     const val FS_LIST: String = "fs.list"
     const val PROJECTS_LIST: String = "projects.list"
+    const val PROJECTS_ICON: String = "projects.icon"
     const val PROJECTS_CREATE: String = "projects.create"
     const val PROJECTS_CLONE: String = "projects.clone"
     const val PROJECTS_ADD: String = "projects.add"
@@ -1118,6 +1140,7 @@ object Operations {
         OperationSpec("agents.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Agents this server can run, with their models and effort levels.", AgentsListInput.serializer(), AgentsListOutput.serializer()),
         OperationSpec("fs.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List folders on the server, for the folder picker. Starts in the home folder.", FsListInput.serializer(), FsListOutput.serializer()),
         OperationSpec("projects.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List projects, including \"No project\". Trashed projects are listed only when asked.", ProjectsListInput.serializer(), ProjectsListOutput.serializer()),
+        OperationSpec("projects.icon", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get a project's icon, base64 encoded. Fails with not_found when the project has none.", ProjectsIconInput.serializer(), ProjectsIconOutput.serializer()),
         OperationSpec("projects.create", OperationKind.Create, AgentPolicy.Allow, false, null, "projects.remove", null, "Make a new empty folder inside parentPath and add it as a project, optionally running git init.", ProjectsCreateInput.serializer(), ProjectsCreateOutput.serializer()),
         OperationSpec("projects.clone", OperationKind.Create, AgentPolicy.Allow, false, null, "projects.remove", null, "Clone a git repository into parentPath and add it as a project.", ProjectsCloneInput.serializer(), ProjectsCloneOutput.serializer()),
         OperationSpec("projects.add", OperationKind.Create, AgentPolicy.Allow, false, null, "projects.remove", null, "Add an existing folder as a project. A folder can only be added once.", ProjectsAddInput.serializer(), ProjectsAddOutput.serializer()),
@@ -1163,6 +1186,7 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "AgentInfo" to AgentInfo.serializer(),
     "ProjectKind" to ProjectKind.serializer(),
     "Project" to Project.serializer(),
+    "ProjectIconInfo" to ProjectIconInfo.serializer(),
     "FsEntry" to FsEntry.serializer(),
     "SessionStatus" to SessionStatus.serializer(),
     "ForkMethod" to ForkMethod.serializer(),
@@ -1241,6 +1265,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "FsListOutput" to FsListOutput.serializer(),
     "ProjectsListInput" to ProjectsListInput.serializer(),
     "ProjectsListOutput" to ProjectsListOutput.serializer(),
+    "ProjectsIconInput" to ProjectsIconInput.serializer(),
+    "ProjectsIconOutput" to ProjectsIconOutput.serializer(),
     "ProjectsCreateInput" to ProjectsCreateInput.serializer(),
     "ProjectsCreateOutput" to ProjectsCreateOutput.serializer(),
     "ProjectsCloneInput" to ProjectsCloneInput.serializer(),

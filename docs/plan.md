@@ -335,7 +335,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] No duplicate projects
 - [x] Server folder picker starting in the home folder (server side: `fs.list`)
 - [x] Folder picker in the Android app for new and cloned projects
-- [ ] Project icon: the server detects a favicon or app icon in the project folder and the apps show it next to the project name
+- [x] Project icon: the server detects a favicon or app icon in the project folder and the apps show it next to the project name. The server checks a fixed list of places (root `icon.png` and `logo.png`, `.github`, WordPress.org assets, `public/` and `static/` favicons and touch icons, Next.js `app/` icons, Flutter web, Android launcher icons, root favicons), bitmaps only and up to 512 KB. `Project.icon` holds its hash and type, and `projects.icon` returns the bytes. The app caches each icon by its hash and shows it in the project list, under session titles, on the project screen and in the new session project picker
 
 **Sessions and agents**
 

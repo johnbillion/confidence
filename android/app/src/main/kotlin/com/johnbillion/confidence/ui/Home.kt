@@ -168,9 +168,14 @@ private fun Modifier.shake(): Modifier {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackBar(title: String, nav: Nav, actions: @Composable () -> Unit = {}) {
+fun BackBar(title: String, nav: Nav, icon: (@Composable () -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     TopAppBar(
-        title = { Text(title, maxLines = 1) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                icon?.invoke()
+                Text(title, maxLines = 1)
+            }
+        },
         navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         actions = { actions() },
     )
@@ -241,6 +246,7 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
                 items(projects, key = { "p:" + it.id }) { p ->
                     val count = server.sessions.count { s -> s.trashedAt == null && (s.projectId == p.id || (p.kind == ProjectKind.Home && s.projectId == null)) }
                     ListItem(
+                        leadingContent = { ProjectIcon(p, 32.dp) },
                         supportingContent = { Text(if (p.kind == ProjectKind.Home) "Sessions without a project" else p.path) },
                         trailingContent = { Text("$count") },
                         modifier = Modifier.clickable { nav.go(Screen.Project(p.id)) },
@@ -276,12 +282,22 @@ fun SectionTitle(text: String) {
 
 @Composable
 fun SessionRow(s: Session, server: ServerState, nav: Nav, showProject: Boolean = true, trailing: @Composable (() -> Unit)? = null) {
-    val project = server.projects.firstOrNull { it.id == s.projectId }?.name ?: "No project"
+    val p = server.projects.firstOrNull { it.id == s.projectId }
+    val project = p?.name ?: "No project"
     val draft = s.id in server.draftIds
     val unsent = server.sessionDrafts[s.id]
     ListItem(
         leadingContent = { SessionStatusColumn(s, draft, unsent != null) },
-        supportingContent = { Text(if (showProject) "$project · ${ago(s.lastActivityAt)}" else ago(s.lastActivityAt)) },
+        supportingContent = {
+            if (showProject) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ProjectIcon(p, 14.dp, fallback = false)
+                    Text("$project · ${ago(s.lastActivityAt)}")
+                }
+            } else {
+                Text(ago(s.lastActivityAt))
+            }
+        },
         trailingContent = trailing,
         modifier = Modifier.clickable {
             nav.go(if (unsent != null) Screen.NewSession(unsent.projectId, unsent.id) else Screen.Session(s.id))

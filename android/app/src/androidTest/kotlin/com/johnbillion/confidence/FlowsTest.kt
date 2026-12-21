@@ -25,6 +25,9 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import com.johnbillion.confidence.protocol.EventBody
 import com.johnbillion.confidence.protocol.MessageEvent
+import com.johnbillion.confidence.protocol.Project
+import com.johnbillion.confidence.protocol.ProjectIconInfo
+import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ToolCallEvent
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -327,6 +330,26 @@ class FlowsTest {
         t.launch(Intent(Intent.ACTION_VIEW, Uri.parse(link))).use {
             compose.waitUntilAtLeastOneExists(hasText("You said: link to me"), 10_000)
             compose.onNodeWithTag("message-input").assertExists()
+        }
+    }
+
+    @Test
+    fun aProjectsIconShowsNextToItsName() {
+        val t = TestGraph(NetworkState.Online)
+        File(t.app.filesDir, "project-icons").deleteRecursively()
+        // A 1×1 PNG.
+        val png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+        t.onServer {
+            projects["p-icon"] = Project(id = "p-icon", name = "Iconic", path = "/code/iconic", kind = ProjectKind.Project, createdAt = 1, icon = ProjectIconInfo(hash = "h1", mimeType = "image/png"))
+            iconData["p-icon"] = png
+        }
+        t.launch().use {
+            compose.waitUntilAtLeastOneExists(hasText("Iconic"), 10_000)
+            compose.waitUntil(10_000) { t.onServer { ran.any { it.op == "projects.icon" } } }
+            assertEquals("h1", t.graph.hub.state.value.current!!.projects.first { it.id == "p-icon" }.icon?.hash)
+            // The row merges its children's semantics.
+            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("project-icon"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(1, t.onServer { ran.count { it.op == "projects.icon" } })
         }
     }
 

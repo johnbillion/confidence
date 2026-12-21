@@ -13,6 +13,8 @@
 
   "ProjectsListInput": [{}, {"includeTrashed": true}],
   "ProjectsListOutput": [{"projects": [{"id": "home", "name": "No project", "path": "/home/me/.confidence/home", "kind": "home", "createdAt": 1}]}],
+  "ProjectsIconInput": [{"projectId": "p-1"}],
+  "ProjectsIconOutput": [{"hash": "3f2a9c01b7d4e865", "mimeType": "image/png", "data": "iVBORw0KGgo="}],
 
   "ProjectsCreateInput": [{"parentPath": "/home/me/code", "name": "new-thing", "gitInit": true}],
   "ProjectsCreateOutput": [{"project": {"id": "p-3", "name": "new-thing", "path": "/home/me/code/new-thing", "kind": "project", "createdAt": 1}}],
