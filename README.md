@@ -20,7 +20,7 @@ npm run build
 node server/bin/confidence.js install
 ```
 
-`npm run build` builds the web app, which the server serves. Run it again after you update.
+`npm run build` builds the web app, which the server serves.
 
 This sets the server up as a service and starts it. To keep it running while you are logged out:
 
@@ -36,6 +36,19 @@ tailscale serve --bg --https=443 http://127.0.0.1:7420
 
 If port 443 is already in use, pick another, for example `--https=7443`. To see the logs, run
 `journalctl --user -u confidence -f`.
+
+### Update the server
+
+```sh
+git pull
+npm ci
+npm run build
+systemctl --user restart confidence
+```
+
+Pulling doesn't change the web app the server sends until it's rebuilt, and the server keeps
+running the old code until it restarts. After a rebuild, reload the web app in the browser.
+Sessions keep running through a restart.
 
 ### Pair your phone
 
