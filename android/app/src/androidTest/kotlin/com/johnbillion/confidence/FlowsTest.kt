@@ -170,6 +170,20 @@ class FlowsTest {
     }
 
     @Test
+    fun newSessionFromASessionsMenuKeepsItsProject() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("first one")
+            compose.waitUntilAtLeastOneExists(hasText("You said: first one"), 10_000)
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("new-session-here").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("project-picker"), 5_000)
+            compose.onNodeWithTag("project-picker").assertTextEquals("No project")
+            compose.onNodeWithTag("message-input").assertTextEquals("")
+        }
+    }
+
+    @Test
     fun swipeASessionToSettleIt() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {

@@ -414,6 +414,10 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                 Box {
                     IconButton(onClick = { menu = true }, modifier = Modifier.testTag("session-menu")) { Icon(Icons.Default.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text("New session") }, modifier = Modifier.testTag("new-session-here"), onClick = {
+                            menu = false
+                            nav.go(Screen.NewSession(session.projectId ?: server.projects.firstOrNull { it.kind == ProjectKind.Home }?.id))
+                        })
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                         DropdownMenuItem(text = { Text("Terminal") }, onClick = { menu = false; nav.go(Screen.Terminal(sessionId)) })
                         if (isSettled) {
