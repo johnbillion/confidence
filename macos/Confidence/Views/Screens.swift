@@ -11,6 +11,7 @@ struct NewSessionScreen: View {
     @State private var sessionId = ""
     @State private var picked: String?
     @State private var text = ""
+    @State private var files: [DraftAttachment] = []
     @State private var patch = AgentConfigPatch()
     @State private var loaded = false
 
@@ -29,7 +30,7 @@ struct NewSessionScreen: View {
             .padding(16)
             Spacer()
             Divider()
-            Composer(text: $text) { _ in send() }
+            Composer(text: $text, files: $files) { _ in send() }
         }
         .navigationTitle("New Session")
         .toolbar {
@@ -39,6 +40,7 @@ struct NewSessionScreen: View {
                     Button(role: .destructive) {
                         model.discardSessionDraft(server.key, sessionId)
                         text = ""
+                        files = []
                         model.route = nil
                     } label: {
                         Label("Discard Draft", systemImage: "trash")
@@ -48,7 +50,7 @@ struct NewSessionScreen: View {
         }
         .onAppear(perform: load)
         .onDisappear(perform: save)
-        .task(id: "\(text)/\(picked ?? "")/\(patch.hashValue)") {
+        .task(id: "\(text)/\(picked ?? "")/\(patch.hashValue)/\(files.map(\.id))") {
             guard loaded else { return }
             try? await Task.sleep(for: .milliseconds(400))
             save()
@@ -66,26 +68,29 @@ struct NewSessionScreen: View {
             ?? server.home?.id
         picked = (projectId ?? saved?.projectId).flatMap { id in projects.contains { $0.id == id } ? id : nil } ?? lastUsed
         text = saved?.text ?? ""
+        files = saved?.attachments ?? []
         patch = saved?.config ?? AgentConfigPatch()
         loaded = true
     }
 
     private func save() {
         guard loaded else { return }
-        model.saveSessionDraft(server.key, SessionDraft(id: sessionId, projectId: picked, text: text, config: patch, updatedAt: Int(Date().timeIntervalSince1970 * 1000)))
+        model.saveSessionDraft(server.key, SessionDraft(id: sessionId, projectId: picked, text: text, config: patch, updatedAt: Int(Date().timeIntervalSince1970 * 1000), attachments: files))
     }
 
     private func send() {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else { return }
+        guard !prompt.isEmpty || !files.isEmpty else { return }
         let project = server.projects.first { $0.id == picked }
         if let picked { model.setPref("lastProject:\(server.key)", picked) }
         var input: [String: JSONValue] = ["sessionId": .string(sessionId), "prompt": .string(prompt), "messageId": .string(UUID().uuidString.lowercased())]
         if let project, project.kind == .project { input["projectId"] = .string(project.id) }
         if case .object(let c) = AppModel.json(patch), !c.isEmpty { input["config"] = .object(c) }
+        if !files.isEmpty { input["attachments"] = .array(files.map(\.input)) }
         model.run(Operations.sessionsCreate, .object(input))
         loaded = false
         text = ""
+        files = []
         model.discardSessionDraft(server.key, sessionId)
         model.route = .session(sessionId)
     }

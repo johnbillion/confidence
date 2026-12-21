@@ -42,8 +42,29 @@ struct SessionDraft: Codable, Hashable {
     var text = ""
     var config = AgentConfigPatch()
     var updatedAt = 0
+    var attachments: [DraftAttachment] = []
 
-    var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    init(id: String, projectId: String?, text: String, config: AgentConfigPatch, updatedAt: Int, attachments: [DraftAttachment]) {
+        self.id = id
+        self.projectId = projectId
+        self.text = text
+        self.config = config
+        self.updatedAt = updatedAt
+        self.attachments = attachments
+    }
+
+    // Drafts saved before attachments existed have no `attachments`.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        projectId = try c.decodeIfPresent(String.self, forKey: .projectId)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        config = try c.decodeIfPresent(AgentConfigPatch.self, forKey: .config) ?? AgentConfigPatch()
+        updatedAt = try c.decodeIfPresent(Int.self, forKey: .updatedAt) ?? 0
+        attachments = try c.decodeIfPresent([DraftAttachment].self, forKey: .attachments) ?? []
+    }
+
+    var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
 }
 
 /// Where the main window is.
@@ -83,6 +104,8 @@ final class AppModel {
     @ObservationIgnored private let outbox = FileOutbox()
     @ObservationIgnored private let cache = FileCache()
     @ObservationIgnored private let prefs = Prefs()
+    @ObservationIgnored let attachments = AttachmentFiles()
+    @ObservationIgnored private var referencedFiles: Set<String> = []
     @ObservationIgnored private var engines: [String: SyncEngine] = [:]
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var listeners: [String: EngineListener] = [:]
@@ -113,7 +136,7 @@ final class AppModel {
     func flush() { cache.flush() }
 
     private func addEngine(_ row: ServerRow) {
-        let engine = SyncEngine(serverKey: row.key, url: row.url, transport: transport, clock: clock, outbox: outbox, cache: cache)
+        let engine = SyncEngine(serverKey: row.key, url: row.url, transport: transport, clock: clock, outbox: outbox, cache: cache, attachments: attachments)
         let listener = EngineListener(self, key: row.key)
         engine.addListener(listener)
         engines[row.key] = engine
@@ -187,7 +210,7 @@ final class AppModel {
                 Session(
                     id: d.id,
                     projectId: projects.first { $0.id == d.projectId && $0.kind == .project }?.id,
-                    title: Self.sessionTitle(d.text),
+                    title: Self.sessionTitle(d.text, files: d.attachments.map(\.name)),
                     status: .idle,
                     config: AgentConfig(agent: "", permissions: .ask),
                     createdAt: d.updatedAt, lastActivityAt: d.updatedAt, lastSequence: 0
@@ -210,22 +233,44 @@ final class AppModel {
             )
         }
         state = AppState(loaded: true, servers: servers, currentKey: prefs["currentServer"], prefs: prefs.values)
+        collectAttachments(servers)
+    }
+
+    /// Deletes attachment copies once no draft or unsent message refers to them.
+    private func collectAttachments(_ servers: [ServerState]) {
+        var referenced = Set<String>()
+        for s in servers {
+            for o in s.outbox where o.status != .sent {
+                for a in o.input["attachments"]?.arrayValue ?? [] { if let id = a["id"]?.stringValue { referenced.insert(id) } }
+            }
+            for d in s.sessionDrafts.values { referenced.formUnion(d.attachments.map(\.id)) }
+        }
+        for (k, v) in prefs.values where k.hasPrefix("messageDraftFiles:") {
+            referenced.formUnion((Self.decode([DraftAttachment].self, v) ?? []).map(\.id))
+        }
+        guard referenced != referencedFiles else { return }
+        referencedFiles = referenced
+        let files = attachments
+        Task.detached { files.collect(referenced) }
     }
 
     private func draftSession(_ item: OutboxItem) -> Session? {
         guard let id = item.input["sessionId"]?.stringValue else { return nil }
+        let files = (item.input["attachments"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }
         return Session(
             id: id, projectId: item.input["projectId"]?.stringValue,
-            title: Self.sessionTitle(item.input["prompt"]?.stringValue ?? ""),
+            title: Self.sessionTitle(item.input["prompt"]?.stringValue ?? "", files: files),
             status: .idle, config: AgentConfig(agent: "", permissions: .ask),
             createdAt: item.createdAt, lastActivityAt: item.createdAt, lastSequence: 0
         )
     }
 
-    /// As the server makes it: the first line of the prompt.
-    static func sessionTitle(_ prompt: String) -> String {
+    /// As the server makes it: the first line of the prompt, else the attached files' names.
+    static func sessionTitle(_ prompt: String, files: [String] = []) -> String {
         let line = prompt.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        return line.isEmpty ? "New session" : String(line.prefix(60))
+        if !line.isEmpty { return String(line.prefix(60)) }
+        let names = String(files.joined(separator: ", ").prefix(60))
+        return names.isEmpty ? "New session" : names
     }
 
     private func sessionDrafts(_ key: String) -> [SessionDraft] {
@@ -278,10 +323,43 @@ final class AppModel {
 
     func discardSessionDraft(_ serverKey: String, _ id: String) { setPref("sessionDraft:\(serverKey):\(id)", nil) }
 
-    func messageDraft(_ serverKey: String, _ sessionId: String) -> String { prefs["messageDraft:\(serverKey):\(sessionId)"] ?? "" }
+    func messageDraft(_ serverKey: String, _ sessionId: String) -> (text: String, files: [DraftAttachment]) {
+        (prefs["messageDraft:\(serverKey):\(sessionId)"] ?? "",
+         prefs["messageDraftFiles:\(serverKey):\(sessionId)"].flatMap { Self.decode([DraftAttachment].self, $0) } ?? [])
+    }
 
-    func saveMessageDraft(_ serverKey: String, _ sessionId: String, _ text: String) {
-        setPref("messageDraft:\(serverKey):\(sessionId)", text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text)
+    func saveMessageDraft(_ serverKey: String, _ sessionId: String, _ text: String, _ files: [DraftAttachment]) {
+        let a = prefs.set("messageDraft:\(serverKey):\(sessionId)", text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text)
+        let b = prefs.set("messageDraftFiles:\(serverKey):\(sessionId)", files.isEmpty ? nil : Self.encode(files))
+        if a || b { publishNow() }
+    }
+
+    /// Copies files into the app's storage and adds them to `files`, within the per-message limits.
+    func attach(_ urls: [URL], to files: inout [DraftAttachment]) {
+        for url in urls {
+            guard files.count < maxAttachments else {
+                tell("Attach at most \(maxAttachments) files to one message")
+                return
+            }
+            do {
+                files.append(try attachments.importFile(url, budget: maxAttachmentBytes - files.reduce(0) { $0 + $1.size }))
+            } catch {
+                tell(error.localizedDescription)
+            }
+        }
+    }
+
+    /// For pasted images, which have no file of their own.
+    func attach(_ data: Data, name: String, mimeType: String, to files: inout [DraftAttachment]) {
+        guard files.count < maxAttachments else {
+            tell("Attach at most \(maxAttachments) files to one message")
+            return
+        }
+        do {
+            files.append(try attachments.importData(data, name: name, mimeType: mimeType, budget: maxAttachmentBytes - files.reduce(0) { $0 + $1.size }))
+        } catch {
+            tell(error.localizedDescription)
+        }
     }
 
     /// Runs an operation through the outbox. Reversible ones show Undo, with `done` as the message.

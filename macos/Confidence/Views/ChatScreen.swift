@@ -8,6 +8,7 @@ struct ChatScreen: View {
     let server: ServerState
 
     @State private var text = ""
+    @State private var files: [DraftAttachment] = []
     @State private var renaming = false
     @State private var newTitle = ""
     @State private var stopAt: Date?
@@ -24,15 +25,15 @@ struct ChatScreen: View {
         }
         .onAppear {
             model.openSession(sessionId, server: server.key)
-            text = model.messageDraft(server.key, sessionId)
+            (text, files) = model.messageDraft(server.key, sessionId)
         }
         .onDisappear {
             model.closeSession(sessionId, server: server.key)
-            model.saveMessageDraft(server.key, sessionId, text)
+            model.saveMessageDraft(server.key, sessionId, text, files)
         }
-        .task(id: text) {
+        .task(id: "\(text)/\(files.map(\.id))") {
             try? await Task.sleep(for: .milliseconds(400))
-            model.saveMessageDraft(server.key, sessionId, text)
+            model.saveMessageDraft(server.key, sessionId, text, files)
         }
     }
 
@@ -64,7 +65,7 @@ struct ChatScreen: View {
         return VStack(spacing: 0) {
             ChatList(items: view.items, turnRunning: view.turnRunning && !view.waitingForYou, forkNote: forkNote, statusNote: statusNote, sessionId: sessionId, server: server)
             Divider()
-            Composer(text: $text, turnRunning: view.turnRunning, send: { send(queue: $0) }, fork: { fork(view) }) {
+            Composer(text: $text, files: $files, turnRunning: view.turnRunning, send: { send(queue: $0) }, fork: { fork(view) }) {
                 if view.turnRunning { stopButton }
             }
         }
@@ -128,14 +129,21 @@ struct ChatScreen: View {
     }
 
     private var message: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var hasMessage: Bool { !message.isEmpty || !files.isEmpty }
+
+    private func clearMessage() {
+        text = ""
+        files = []
+    }
 
     /// During a turn the server steers when the agent can; `queue` asks it to wait for the turn to end.
     private func send(queue: Bool) {
-        guard !message.isEmpty else { return }
+        guard hasMessage else { return }
         var input: [String: JSONValue] = ["sessionId": .string(sessionId), "messageId": .string(UUID().uuidString.lowercased()), "text": .string(message)]
+        if !files.isEmpty { input["attachments"] = .array(files.map(\.input)) }
         if queue { input["queue"] = true }
         model.run(Operations.sessionsSend, .object(input))
-        text = ""
+        clearMessage()
     }
 
     /// Forks from the end of the session, sending the message box's contents as the fork's first message.
@@ -148,12 +156,11 @@ struct ChatScreen: View {
         } else if let seq {
             let newId = UUID().uuidString.lowercased()
             var input: [String: JSONValue] = ["sessionId": .string(sessionId), "atSequence": .integer(seq), "newSessionId": .string(newId)]
-            if !message.isEmpty {
-                input["messageId"] = .string(UUID().uuidString.lowercased())
-                input["text"] = .string(message)
-            }
+            if hasMessage { input["messageId"] = .string(UUID().uuidString.lowercased()) }
+            if !message.isEmpty { input["text"] = .string(message) }
+            if !files.isEmpty { input["attachments"] = .array(files.map(\.input)) }
             model.run(Operations.sessionsFork, .object(input))
-            text = ""
+            clearMessage()
             model.route = .session(newId)
         }
     }
@@ -472,86 +479,6 @@ private extension View {
         padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
-    }
-}
-
-/// The message box. ↩ (or ⌘↩) sends and ⇧↩ adds a line; the menu beside Send has Queue (⇧⌘↩) and Fork. Nothing about the agent's
-/// configuration is in or attached to it.
-struct Composer<Trailing: View>: View {
-    @Binding var text: String
-    var turnRunning = false
-    let send: (_ queue: Bool) -> Void
-    var fork: (() -> Void)?
-    @ViewBuilder var trailing: () -> Trailing
-
-    @FocusState private var focused: Bool
-    @State private var selection: TextSelection?
-
-    var body: some View {
-        let hasMessage = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        HStack(alignment: .bottom, spacing: 8) {
-            // A plain field has no focus ring of its own, so the border shows focus.
-            TextField("", text: $text, selection: $selection, axis: .vertical)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                // As in Slack: ↩ sends, ⇧↩ adds a line. Other modifiers fall through to the shortcuts.
-                .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers == .shift {
-                        insertNewline()
-                        return .handled
-                    }
-                    guard press.modifiers.isEmpty else { return .ignored }
-                    if hasMessage { send(false) }
-                    return .handled
-                }
-                .lineLimit(1...10)
-                .padding(8)
-                .background(.background, in: .rect(cornerRadius: 8))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(focused ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.separator), lineWidth: focused ? 2 : 1)
-                }
-            trailing()
-            Button { send(false) } label: { Image(systemName: "paperplane.fill") }
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(!hasMessage)
-                .help("Send (↩)")
-                .hoverHighlight()
-            if let fork {
-                Menu {
-                    Button("Queue After This Turn") { send(true) }
-                        .keyboardShortcut(.return, modifiers: [.command, .shift])
-                        .disabled(!(turnRunning && hasMessage))
-                    // Fork is never disabled, so it can say why it can't run.
-                    Button(hasMessage ? "Send in a Fork" : "Fork") { fork() }
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("More ways to send")
-                .hoverHighlight()
-            }
-        }
-        .padding(12)
-    }
-
-    /// Replaces the selection, or inserts at the cursor, and leaves the cursor after the new line.
-    private func insertNewline() {
-        guard case .selection(let range)? = selection?.indices,
-              range.lowerBound >= text.startIndex, range.upperBound <= text.endIndex else {
-            text.append("\n")
-            return
-        }
-        let offset = text.distance(from: text.startIndex, to: range.lowerBound)
-        text.replaceSubrange(range, with: "\n")
-        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: offset + 1))
-    }
-}
-
-extension Composer where Trailing == EmptyView {
-    init(text: Binding<String>, send: @escaping (_ queue: Bool) -> Void) {
-        self.init(text: text, send: send, trailing: { EmptyView() })
     }
 }
 
