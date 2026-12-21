@@ -16,7 +16,7 @@ import {
 } from '../hub.ts';
 import { AgentMenu, applyPatch, mergePatch } from './agent-menu.tsx';
 import { DraftAttachmentRow, FileIcon, useAttachmentPicker } from './attachments.tsx';
-import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameDialog, statusLabel, TopBar } from './common.tsx';
+import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameDialog, statusLabel, ToolName, TopBar } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { Markdown } from './markdown.tsx';
@@ -666,7 +666,9 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
             <span class="tool-head">
               {/* A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes. */}
               <span class="tool-state">{!item.done ? <span class="spinner" /> : item.isError ? <Icon name="error" size={16} class="error-text" /> : <Icon name="check" size={16} class="muted" />}</span>
-              <span class={item.isError ? 'error-text' : undefined}>{item.title ?? item.name}</span>
+              <span class={item.isError ? 'error-text' : undefined}>
+                <ToolName name={item.name} title={item.title} />
+              </span>
             </span>
             {open && item.output !== undefined && <pre class="tool-output">{item.output.slice(0, 4000)}</pre>}
           </button>

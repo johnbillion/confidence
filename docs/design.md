@@ -198,7 +198,9 @@ agent options are never inside or attached to the message box.
 - **Tool calls:** compact chips (`small`, `surfaceContainerHigh`, label medium). A spinner shows
   while the tool runs, then a 7 dot in the unsettled `accent`, or an error icon on an
   `errorContainer` chip. Tapping a chip widens it to full width and shows the output in
-  monospace.
+  monospace. The chip's label is the tool's title, else its name. An MCP tool
+  (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
+  word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
 - **File changes:** a `medium` card with "Changed n files" and one monospace line per file.
 - **Plan:** a `large` card with "Plan" and "done of total", a progress bar, then the entries. The
   entry in progress is SemiBold and finished entries are dimmed.

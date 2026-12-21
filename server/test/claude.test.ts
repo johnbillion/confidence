@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ClaudeAgent } from '../src/agents/claude.ts';
-import type { AgentHost } from '../src/agents/types.ts';
+import { readableMcpName, type AgentHost } from '../src/agents/types.ts';
 import type { EventBody, TurnOutcome } from '../src/generated/protocol.ts';
 
 function fakeHost() {
@@ -128,4 +128,39 @@ test('no title is passed on while the session has none', async () => {
   feed(agent, result());
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(titles, []);
+});
+
+test('readableMcpName shows the server and tool with spaces, and leaves other tools alone', () => {
+  assert.equal(readableMcpName('mcp__confidence_session__wait_for_tasks'), 'confidence session: wait for tasks');
+  assert.equal(readableMcpName('mcp__github__create_issue'), 'github: create issue');
+  assert.equal(readableMcpName('Bash'), null);
+  assert.equal(readableMcpName('mcp__broken'), null);
+});
+
+test("an MCP tool call's card takes no title from its input, so it shows the tool's name", () => {
+  const { host, events } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  const tool = (id: string, name: string, input: Record<string, unknown>) => ({
+    type: 'assistant',
+    message: { id: `msg_${id}`, content: [{ type: 'tool_use', id, name, input }] },
+    parent_tool_use_id: null,
+    uuid: `u-${id}`,
+    session_id: 'native-1',
+  });
+  feed(agent, tool('t1', 'mcp__web__fetch', { url: 'https://example.com' }));
+  feed(agent, tool('t2', 'WebFetch', { url: 'https://example.com' }));
+  const calls = events.filter((e) => e.type === 'toolCall');
+  assert.deepEqual(calls.map((e) => [e.name, e.title]), [['mcp__web__fetch', undefined], ['WebFetch', 'https://example.com']]);
+});
+
+test("the approval for another server's MCP tool names it readably", async () => {
+  const { host } = fakeHost();
+  const titles: string[] = [];
+  host.requestApproval = async (r) => {
+    titles.push(r.title);
+    return { optionId: 'deny' };
+  };
+  const agent = new ClaudeAgent(host);
+  await (agent as unknown as { canUseTool(n: string, i: object, s: unknown): Promise<unknown> }).canUseTool('mcp__github__create_issue', { title: 'x' }, []);
+  assert.deepEqual(titles, ['Use github: create issue?']);
 });

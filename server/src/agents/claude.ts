@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { z } from 'zod';
 import type { AgentConfig, AgentInfo, PermissionMode, PlanEntry } from '../generated/protocol.ts';
-import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 
 const modes: Record<PermissionMode, ClaudeMode> = { ask: 'default', acceptEdits: 'acceptEdits', full: 'bypassPermissions' };
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -202,7 +202,7 @@ export class ClaudeAgent implements AgentAdapter {
     const detail = name === 'Bash' ? String(input.command ?? '') : isEdit ? String(input.file_path ?? input.notebook_path ?? '') : JSON.stringify(input, null, 2);
     const answer = await this.host.requestApproval({
       kind: name === 'Bash' ? 'command' : isEdit ? 'fileChange' : 'tool',
-      title: name === 'Bash' ? 'Run a command?' : isEdit ? `Edit ${detail}?` : `Use ${name}?`,
+      title: name === 'Bash' ? 'Run a command?' : isEdit ? `Edit ${detail}?` : `Use ${readableMcpName(name) ?? name}?`,
       detail,
       options: allowDenyOptions(Array.isArray(suggestions) && suggestions.length > 0),
     });
@@ -330,7 +330,8 @@ export class ClaudeAgent implements AgentAdapter {
 
   private toolUse(block: { id: string; name: string; input: Record<string, unknown> }, ref: string | undefined) {
     const input = block.input ?? {};
-    const title = block.name === 'Bash' ? String(input.description ?? input.command ?? '') : String(input.file_path ?? input.pattern ?? input.url ?? '');
+    // These input fields belong to Claude's built-in tools; an MCP tool's card shows its name instead.
+    const title = block.name.startsWith('mcp__') ? '' : block.name === 'Bash' ? String(input.description ?? input.command ?? '') : String(input.file_path ?? input.pattern ?? input.url ?? '');
     this.host.emit({ type: 'toolCall', itemId: block.id, name: block.name, ...(title ? { title } : {}), input }, ref);
     if (['Edit', 'Write', 'MultiEdit'].includes(block.name) && typeof input.file_path === 'string') {
       const diff = block.name === 'Edit' ? `-${String(input.old_string ?? '')}\n+${String(input.new_string ?? '')}` : undefined;

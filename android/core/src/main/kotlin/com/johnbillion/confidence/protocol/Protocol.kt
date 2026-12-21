@@ -371,6 +371,7 @@ data class ReasoningEvent(
 @SerialName("toolCall")
 data class ToolCallEvent(
     val itemId: String,
+    /** The tool's name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as "<server>: <tool>" with underscores as spaces and the server's first word in bold. */
     val name: String,
     val title: String? = null,
     val input: JsonElement? = null,

@@ -586,6 +586,20 @@ await run('files are only scheduled with a new session', async (t) => {
   gone('schedule-dialog');
 });
 
+await run("an MCP tool call's card shows its server in bold and the rest readably", async (t) => {
+  await startSession('look around');
+  await said('look around');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'toolCall', itemId: 'mcp-1', name: 'mcp__confidence_session__wait_for_tasks' });
+  t.server.emit(id, { type: 'toolCall', itemId: 'bash-1', name: 'Bash', title: 'List files' });
+  await eventually(() => assert.equal(screen.getAllByTestId('tool').length, 2));
+  const [mcp, bash] = screen.getAllByTestId('tool');
+  assert.equal(mcp!.querySelector('strong')?.textContent, 'confidence');
+  assert.equal(mcp!.querySelector('.tool-head')?.textContent, 'confidence session: wait for tasks');
+  assert.equal(bash!.querySelector('strong'), null);
+  assert.equal(bash!.querySelector('.tool-head')?.textContent, 'List files');
+});
+
 await run('no notification for the session on screen', async (t) => {
   await startSession('approve: deploy');
   await eventually(() => byTestId('option-allow'));
