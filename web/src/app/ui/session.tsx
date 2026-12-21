@@ -21,6 +21,7 @@ import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { Markdown } from './markdown.tsx';
 import { ProjectIcon } from './project-icon.tsx';
+import { choiceFrom, choiceInput, defaultChoice, describeChoice, ScheduleCard, ScheduleDialog, type ScheduleChoice } from './schedule.tsx';
 
 /** Typed text is saved this long after the last keystroke, and again when the screen closes. */
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -60,6 +61,8 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
   const [text, setText] = useState(saved?.text ?? '');
   const [files, setFiles] = useState<DraftAttachment[]>(saved?.attachments ?? []);
   const [patch, setPatch] = useState<AgentConfigPatch>(saved?.config ?? {});
+  const [schedule, setSchedule] = useState<ScheduleChoice | null>(null);
+  const [scheduling, setScheduling] = useState(false);
   const sent = useRef(false);
   const config = applyPatch(defaultConfig(state, server.key), patch);
 
@@ -79,6 +82,7 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
       messageId: newId(),
       ...(Object.keys(patch).length ? { config: patch } : {}),
       ...(files.length ? { attachments: files.map(toInput) } : {}),
+      ...(schedule ? { schedule: choiceInput(schedule) } : {}),
     });
     sent.current = true;
     hub.discardSessionDraft(server.key, sessionId);
@@ -106,18 +110,34 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
       </TopBar>
       <ConnectionBanner server={server} />
       <main class="content new-session">
-        <Menu
-          align="left"
-          items={sorted.map((p) => ({ label: p.name, selected: p.id === picked, icon: <ProjectIcon project={p} size={20} />, onClick: () => setPicked(p.id) }))}
-          trigger={(open) => (
-            <button type="button" class="outlined-button" data-testid="project-picker" onClick={open}>
-              {current?.icon && <ProjectIcon project={current} size={18} fallback={false} />}
-              {current?.name ?? 'No project'}
-            </button>
-          )}
-        />
+        <div class="new-session-options">
+          <Menu
+            align="left"
+            items={sorted.map((p) => ({ label: p.name, selected: p.id === picked, icon: <ProjectIcon project={p} size={20} />, onClick: () => setPicked(p.id) }))}
+            trigger={(open) => (
+              <button type="button" class="outlined-button" data-testid="project-picker" onClick={open}>
+                {current?.icon && <ProjectIcon project={current} size={18} fallback={false} />}
+                {current?.name ?? 'No project'}
+              </button>
+            )}
+          />
+          <button type="button" class="outlined-button" data-testid="schedule-picker" onClick={() => setScheduling(true)}>
+            <Icon name="schedule" size={18} />
+            {schedule ? describeChoice(schedule) : 'Start now'}
+          </button>
+          {schedule && <IconButton icon="close" label="Start now instead" testid="schedule-clear" onClick={() => setSchedule(null)} />}
+        </div>
       </main>
-      <MessageBox text={text} setText={setText} files={files} setFiles={setFiles} onSend={send} autoFocus />
+      <MessageBox
+        text={text}
+        setText={setText}
+        files={files}
+        setFiles={setFiles}
+        onSend={send}
+        sendOptions={[{ label: 'Schedule…', testid: 'send-schedule', enabled: true, onClick: () => setScheduling(true) }]}
+        autoFocus
+      />
+      {scheduling && <ScheduleDialog initial={schedule ?? defaultChoice()} allowNewSession onDismiss={() => setScheduling(false)} onSave={(c) => setSchedule(c)} />}
     </div>
   );
 }
@@ -311,6 +331,8 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const [files, setFiles] = useState<DraftAttachment[]>(() => decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, sessionId))));
   useDraftSaver(() => hub.saveMessageDraft(server.key, sessionId, text, files), [text, files]);
   const [renaming, setRenaming] = useState(false);
+  // The dialog's prompt and whether it edits the current schedule rather than scheduling the typed message.
+  const [scheduling, setScheduling] = useState<{ initial: ScheduleChoice; prompt: string; editing: boolean } | null>(null);
   const [stopAt, setStopAt] = useState<number | null>(null);
   const [forceStop, setForceStop] = useState(false);
   const isSettled = !!session && (view.settled || session.status === 'settled');
@@ -403,6 +425,14 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     nav.replace({ name: 'session', sessionId: id });
   };
 
+  const pending = session.status === 'scheduled';
+
+  const scheduleMessage = () => {
+    if (files.length) return actions.tell('Files can only be scheduled when starting a new session.');
+    if (!text.trim()) return actions.tell('Type the message to schedule first.');
+    setScheduling({ initial: defaultChoice(Date.now(), 'sameSession'), prompt: text.trim(), editing: false });
+  };
+
   const home = server.projects.find((p) => p.kind === 'home')?.id;
   const menu = [
     { label: 'New session', testid: 'new-session-here', onClick: () => nav.go({ name: 'newSession', ...((session.projectId ?? home) ? { projectId: session.projectId ?? home! } : {}) }) },
@@ -413,23 +443,30 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       onClick: () => void copyText(sessionLinkText({ serverId: server.key, sessionId })).then((ok) => actions.tell(ok ? 'Link copied' : "Couldn't copy the link")),
     },
     { label: 'Terminal', testid: 'open-terminal', onClick: () => nav.go({ name: 'terminal', sessionId }) },
-    isSettled
-      ? {
-          label: 'Unsettle',
-          testid: 'unsettle',
-          onClick: () => {
-            actions.run('sessions.reopen', { sessionId }, 'Unsettled', server.key);
-            actions.setRowMotion(sessionId, 'expand');
-          },
-        }
-      : {
-          label: 'Settle',
-          testid: 'settle',
-          onClick: () => {
-            actions.runAfterCollapse(sessionId, 'sessions.settle', { sessionId }, 'Settled');
-            nav.home();
-          },
-        },
+    // Nothing to settle before it starts.
+    ...(pending
+      ? []
+      : isSettled
+        ? [
+            {
+              label: 'Unsettle',
+              testid: 'unsettle',
+              onClick: () => {
+                actions.run('sessions.reopen', { sessionId }, 'Unsettled', server.key);
+                actions.setRowMotion(sessionId, 'expand');
+              },
+            },
+          ]
+        : [
+            {
+              label: 'Settle',
+              testid: 'settle',
+              onClick: () => {
+                actions.runAfterCollapse(sessionId, 'sessions.settle', { sessionId }, 'Settled');
+                nav.home();
+              },
+            },
+          ]),
     {
       label: 'Delete',
       testid: 'delete',
@@ -476,43 +513,74 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
           </button>
         )}
       </div>
-      <MessageBox
-        text={text}
-        setText={setText}
-        files={files}
-        setFiles={setFiles}
-        onSend={() => send()}
-        onQueue={() => view.turnRunning && send(true)}
-        sendOptions={[
-          { label: 'Queue after this turn', testid: 'send-queue', enabled: view.turnRunning && hasMessage, onClick: () => send(true) },
-          // Fork is never disabled, so it can say why it can't run.
-          { label: hasMessage ? 'Send in a fork' : 'Fork', testid: 'send-fork', enabled: true, onClick: fork },
-        ]}
-        trailing={
-          view.turnRunning &&
-          (forceStop ? (
-            <IconButton
-              icon="cancel"
-              label="Force stop"
-              testid="force-stop"
-              class="danger"
-              onClick={() => hub.perform('sessions.stop', { sessionId, force: true }, server.key)}
-            />
-          ) : (
-            <IconButton
-              icon="stop"
-              label="Stop"
-              testid="stop"
-              onClick={() => {
-                setStopAt(Date.now());
-                hub.perform('sessions.stop', { sessionId }, server.key);
-              }}
-            />
-          ))
-        }
-      />
+      {session.schedule && (
+        <ScheduleCard
+          schedule={session.schedule}
+          started={!pending}
+          onEdit={() => setScheduling({ initial: choiceFrom(session.schedule!), prompt: session.schedule!.prompt, editing: true })}
+          onStop={() => {
+            if (pending) {
+              actions.run('sessions.delete', { sessionId }, 'Cancelled', server.key);
+              nav.back();
+            } else {
+              actions.run('sessions.schedule', { sessionId }, 'Schedule stopped', server.key);
+            }
+          }}
+        />
+      )}
+      {/* A session that hasn't started takes no messages; its schedule card says what it will send. */}
+      {!pending && (
+        <MessageBox
+          text={text}
+          setText={setText}
+          files={files}
+          setFiles={setFiles}
+          onSend={() => send()}
+          onQueue={() => view.turnRunning && send(true)}
+          sendOptions={[
+            { label: 'Queue after this turn', testid: 'send-queue', enabled: view.turnRunning && hasMessage, onClick: () => send(true) },
+            // Fork and Schedule are never disabled, so they can say why they can't run.
+            { label: hasMessage ? 'Send in a fork' : 'Fork', testid: 'send-fork', enabled: true, onClick: fork },
+            { label: 'Schedule…', testid: 'send-schedule', enabled: true, onClick: scheduleMessage },
+          ]}
+          trailing={
+            view.turnRunning &&
+            (forceStop ? (
+              <IconButton
+                icon="cancel"
+                label="Force stop"
+                testid="force-stop"
+                class="danger"
+                onClick={() => hub.perform('sessions.stop', { sessionId, force: true }, server.key)}
+              />
+            ) : (
+              <IconButton
+                icon="stop"
+                label="Stop"
+                testid="stop"
+                onClick={() => {
+                  setStopAt(Date.now());
+                  hub.perform('sessions.stop', { sessionId }, server.key);
+                }}
+              />
+            ))
+          }
+        />
+      )}
       {renaming && (
         <RenameDialog current={session.title} onDismiss={() => setRenaming(false)} onSave={(t) => actions.run('sessions.rename', { sessionId, title: t }, 'Renamed', server.key)} />
+      )}
+      {scheduling && (
+        <ScheduleDialog
+          initial={scheduling.initial}
+          allowNewSession={pending}
+          prompt={scheduling.prompt}
+          onDismiss={() => setScheduling(null)}
+          onSave={(c, prompt) => {
+            actions.run('sessions.schedule', { sessionId, schedule: choiceInput(c), ...(prompt ? { prompt } : {}) }, scheduling.editing ? 'Schedule changed' : 'Scheduled', server.key);
+            if (!scheduling.editing) clearMessage();
+          }}
+        />
       )}
     </div>
   );

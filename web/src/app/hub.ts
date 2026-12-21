@@ -10,6 +10,7 @@ import type {
   ClientMessage,
   Project,
   ResultMessage,
+  ScheduleInput,
   ServerMessage,
   Session,
   SettingEntry,
@@ -443,11 +444,23 @@ export class Hub {
     const id = str(item.input, 'sessionId');
     if (!id) return null;
     const projectId = str(item.input, 'projectId');
+    const prompt = str(item.input, 'prompt') ?? '';
+    const scheduled = item.input.schedule as ScheduleInput | undefined;
     return {
       id,
       ...(projectId ? { projectId } : {}),
-      title: sessionTitle(str(item.input, 'prompt') ?? '', attachmentsOf(item.input).flatMap((a) => (typeof a.name === 'string' ? [a.name] : []))),
-      status: 'idle',
+      title: sessionTitle(prompt, attachmentsOf(item.input).flatMap((a) => (typeof a.name === 'string' ? [a.name] : []))),
+      status: scheduled ? 'scheduled' : 'idle',
+      ...(scheduled
+        ? {
+            schedule: {
+              runAt: scheduled.runAt ?? item.createdAt,
+              prompt,
+              ...(scheduled.recurrence ? { recurrence: scheduled.recurrence } : {}),
+              repeat: scheduled.repeat ?? 'newSession',
+            },
+          }
+        : {}),
       config: { agent: '', permissions: 'ask' },
       createdAt: item.createdAt,
       lastActivityAt: item.createdAt,
