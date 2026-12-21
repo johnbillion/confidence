@@ -14,9 +14,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,7 +77,10 @@ fun SwipeableSessionRow(
 ) {
     val actions = LocalActions.current
     val scope = rememberCoroutineScope()
-    val state = rememberSwipeToDismissBoxState()
+    // Not rememberSwipeToDismissBoxState, which is saveable: the list restores it when an Undo brings
+    // the session back, so the row returned swiped away and SwipeToDismissBox ran onDismiss again.
+    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
+    val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
     var pending by remember { mutableStateOf<Swipe?>(null) }
     val motion = if (playsRowMotion) actions.rowMotions[s.id] else null
     val height = remember { Animatable(if (motion == RowMotion.Expand) 0f else 1f) }

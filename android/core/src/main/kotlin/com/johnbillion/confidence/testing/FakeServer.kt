@@ -10,6 +10,7 @@ import com.johnbillion.confidence.protocol.ApprovalResolvedEvent
 import com.johnbillion.confidence.protocol.Actor
 import com.johnbillion.confidence.protocol.Attachment
 import com.johnbillion.confidence.protocol.AttachmentInput
+import com.johnbillion.confidence.protocol.ChangedMessage
 import com.johnbillion.confidence.protocol.ClientMessage
 import com.johnbillion.confidence.protocol.CommandMessage
 import com.johnbillion.confidence.protocol.ErrorInfo
@@ -86,6 +87,9 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
 
     /** Existing connections stop answering anything (a half-open socket after sleep); new ones work. */
     fun silenceExisting() = connections.forEach { it.silent = true }
+
+    /** Tells every connection a topic changed, as the real server does after a change the result doesn't carry (such as an undo). */
+    fun announceChanged(topic: String) = connections.forEach { send(it, ChangedMessage(topic = topic)) }
 
     val received = mutableListOf<CommandMessage>()
     /** Operations that actually ran (after de-duplicating by command id). */
