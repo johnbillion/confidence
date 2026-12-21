@@ -563,7 +563,7 @@ To be added from the owner’s list.
 1. [ ] Android: actions in the long press menu on the app icon (app shortcuts)
 1. [ ] Android share target for text and URLs: shared content starts a new session or is added to an existing one
 1. [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
-1. [ ] Web: path-based URLs (such as `/sessions/<id>`) instead of URL hashes
+1. [x] Web: path-based URLs (such as `/sessions/<id>`) instead of URL hashes. Every screen has a path (`/session/<server id>/<session id>`, `/project/<id>`, `/new?project=…`, `/settings` and so on) kept with the History API. An old `/#/…` address is replaced with its path on load. The server sends index.html for any path without a file extension it has no file for; a missing file with an extension, such as a script, is a 404
 
 ## macOS app
 
@@ -652,7 +652,7 @@ The web app has the same features and behaviour as the Android app. This section
 | Device | A browser is a device of its own: it connects to `/ws?client=web`, and the server gives it the device id `<Tailscale node id>:web`, so its settings never mix with the macOS or Android app on the same machine. Every browser on one machine shares that device. |
 | Pairing | The app pairs itself with the server that serves it on first start, with no pairing screen. Adding another server from Settings: paste the `confidence://pair` link, or pick or paste a QR image (decoded with jsQR). No camera scan or address entry. |
 | Other servers | A web app from one server connects to another server's WebSocket directly. The server accepts WebSocket and HTTP requests only from its own origin or another `https://*.ts.net` origin on the same tailnet (same MagicDNS suffix), so a web page from anywhere else can't use your tailnet identity to reach it. Connections with no `Origin` header (the native apps, the CLI) are unaffected. |
-| Links | `confidence://session` links can't open a browser tab. The web app's own address for a session is `/#/session/<server id>/<session id>`, and a pasted `confidence://session` link opens there. Copy link copies the `confidence://` form, as on Android. |
+| Links | `confidence://session` links can't open a browser tab. The web app's own address for a session is `/session/<server id>/<session id>` (old `/#/session/…` addresses still work), and a pasted `confidence://session` link opens there. Copy link copies the `confidence://` form, as on Android. |
 | Connection states | No network (`navigator.onLine`), server unreachable and agent stopped. A browser can't see the VPN or resolve names, so "Tailscale down" is not shown separately. |
 | Background | The outbox flushes while a tab is open, including after the computer wakes (`visibilitychange`, `online`). No service worker or background sync. |
 | Notifications | Browser notifications (Notification API) for turn finished, approval needed, question asked and error, while a tab is open. No Web Push. |
@@ -689,7 +689,7 @@ The web app has the same features and behaviour as the Android app. This section
 1. [x] Settings: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one
 1. [ ] Browser notifications while a tab is open
 1. [x] Terminal, opened from the session menu, same as Android
-1. [x] `/#/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
+1. [x] `/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
 1. [x] Warning when the server's API version is newer
 1. [x] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows (chat scrolling needs real layout, so it is checked by hand)
 1. [x] README and CONTRIBUTING: use, build and test the web app

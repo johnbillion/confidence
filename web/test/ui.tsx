@@ -5,7 +5,7 @@ import { FakeServer } from '../src/core/fake-server.ts';
 import { Network, realClock, type NetworkState } from '../src/core/platform.ts';
 import { Hub, type NetworkSource, type Notifier } from '../src/app/hub.ts';
 import { MemoryPersistence } from '../src/app/persist.ts';
-import { App, memoryRouter } from '../src/app/ui/app.tsx';
+import { App, browserRouter, memoryRouter, type Router } from '../src/app/ui/app.tsx';
 import { QrDecoderContext, type QrDecoder } from '../src/app/ui/pairing.tsx';
 import { PermissionsContext, type NotificationPermissions } from '../src/app/ui/settings.tsx';
 import type { NotificationPermissionState } from '../src/app/browser.ts';
@@ -61,7 +61,7 @@ export interface Launched {
   hub: Hub;
   server: FakeServer;
   network: FakeNetwork;
-  router: ReturnType<typeof memoryRouter>;
+  router: Router;
   persistence: MemoryPersistence;
   notifier: FakeNotifier;
   close(): void;
@@ -73,7 +73,9 @@ export interface LaunchOptions {
   persistence?: MemoryPersistence;
   /** The address the app was served from. Null starts with nothing to pair with. */
   selfUrl?: string | null;
-  hash?: string;
+  path?: string;
+  /** Uses the browser's history and address (happy-dom's) instead of one in memory. */
+  browserHistory?: boolean;
   qr?: QrDecoder;
   permissions?: NotificationPermissions;
   visible?: boolean;
@@ -84,7 +86,8 @@ export async function launch(o: LaunchOptions = {}): Promise<Launched> {
   const network = new FakeNetwork(o.network ?? Network.online);
   const persistence = o.persistence ?? new MemoryPersistence();
   const notifier = new FakeNotifier();
-  const router = memoryRouter(o.hash ?? '#/');
+  if (o.browserHistory) history.replaceState(null, '', o.path ?? '/');
+  const router = o.browserHistory ? browserRouter() : memoryRouter(o.path ?? '/');
   const hub = new Hub({
     persistence,
     transport: () => server,
@@ -93,7 +96,7 @@ export async function launch(o: LaunchOptions = {}): Promise<Launched> {
     selfUrl: o.selfUrl === undefined ? SELF_URL : o.selfUrl,
     notifier,
     visible: () => o.visible ?? true,
-    openSession: (serverKey, sessionId) => router.open(`#/session/${serverKey}/${sessionId}`),
+    openSession: (serverKey, sessionId) => router.open(`/session/${serverKey}/${sessionId}`),
   });
   await hub.start();
   const view = render(

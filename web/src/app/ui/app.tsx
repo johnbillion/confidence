@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { parseSessionLink } from '../../core/links.ts';
 import { currentServer, type Hub } from '../hub.ts';
 import { BannerDueContext, ConfirmationDialog, ToastHost, useConnectionBannerDue } from './common.tsx';
-import { Actions, ActionsContext, HubContext, NavContext, parseHash, screenHash, useActions, useAppState, useHub, type Nav, type Screen } from './context.ts';
+import { Actions, ActionsContext, HubContext, NavContext, parsePath, screenPath, useActions, useAppState, useHub, type Nav, type Screen } from './context.ts';
 import { HomeScreen, SettledScreen } from './home.tsx';
 import { AddServerScreen, FirstRunScreen } from './pairing.tsx';
 import { NewProjectScreen, ProjectScreen, TrashScreen } from './projects.tsx';
@@ -11,33 +11,36 @@ import { SettingsScreen, UndoHistoryScreen } from './settings.tsx';
 import { TerminalScreen } from './terminal.tsx';
 
 /**
- * Where the app keeps its address. The browser one uses the history and the `#` part of the URL;
- * tests use one in memory. `subscribe` hears changes made outside the app (Back, Forward, a typed
- * address, a notification click), not the app's own `push` and `replace`.
+ * Where the app keeps its address. The browser one uses the history and the URL's path; tests use
+ * one in memory. `subscribe` hears changes made outside the app (Back, Forward, a typed address, a
+ * notification click), not the app's own `push` and `replace`.
  */
 export interface Router {
   current(): string;
-  push(hash: string): void;
-  replace(hash: string): void;
+  push(path: string): void;
+  replace(path: string): void;
   back(steps: number): void;
-  /** Goes to `hash` as if from outside, so the app follows it. */
-  open(hash: string): void;
-  subscribe(cb: (hash: string) => void): () => void;
+  /** Goes to `path` as if from outside, so the app follows it. */
+  open(path: string): void;
+  subscribe(cb: (path: string) => void): () => void;
 }
 
 export function browserRouter(): Router {
-  const listeners = new Set<(hash: string) => void>();
+  // Addresses were once `/#/session/…`, so old links and bookmarks move to the path form.
+  if (location.hash.startsWith('#/')) history.replaceState(null, '', location.hash.slice(1));
+  const current = () => location.pathname + location.search;
+  const listeners = new Set<(path: string) => void>();
   const emit = () => {
-    for (const l of [...listeners]) l(location.hash);
+    for (const l of [...listeners]) l(current());
   };
   addEventListener('popstate', emit);
   return {
-    current: () => location.hash,
-    push: (hash) => history.pushState(null, '', hash),
-    replace: (hash) => history.replaceState(null, '', hash),
+    current,
+    push: (path) => history.pushState(null, '', path),
+    replace: (path) => history.replaceState(null, '', path),
     back: (steps) => history.go(-steps),
-    open(hash) {
-      history.pushState(null, '', hash);
+    open(path) {
+      history.pushState(null, '', path);
       emit();
     },
     subscribe(cb) {
@@ -47,8 +50,8 @@ export function browserRouter(): Router {
   };
 }
 
-export function memoryRouter(initial = '#/'): Router & { entries: string[] } {
-  const listeners = new Set<(hash: string) => void>();
+export function memoryRouter(initial = '/'): Router & { entries: string[] } {
+  const listeners = new Set<(path: string) => void>();
   const entries = [initial];
   const emit = () => {
     for (const l of [...listeners]) l(entries.at(-1)!);
@@ -56,14 +59,14 @@ export function memoryRouter(initial = '#/'): Router & { entries: string[] } {
   return {
     entries,
     current: () => entries.at(-1)!,
-    push: (hash) => void entries.push(hash),
-    replace: (hash) => void (entries[entries.length - 1] = hash),
+    push: (path) => void entries.push(path),
+    replace: (path) => void (entries[entries.length - 1] = path),
     back(steps) {
       entries.splice(Math.max(1, entries.length - steps));
       emit();
     },
-    open(hash) {
-      entries.push(hash);
+    open(path) {
+      entries.push(path);
       emit();
     },
     subscribe(cb) {
@@ -93,7 +96,7 @@ function Shell({ router }: { router: Router }) {
   const state = useAppState();
   const hub = useHub();
   const actions = useActions();
-  const [stack, setStack] = useState<Screen[]>(() => stackFor(parseHash(router.current())));
+  const [stack, setStack] = useState<Screen[]>(() => stackFor(parsePath(router.current())));
   const stackRef = useRef(stack);
   stackRef.current = stack;
 
@@ -105,18 +108,18 @@ function Shell({ router }: { router: Router }) {
     return {
       go(screen) {
         actions.dismiss();
-        router.push(screenHash(screen));
+        router.push(screenPath(screen));
         set([...stackRef.current, screen]);
       },
       replace(screen) {
-        router.replace(screenHash(screen));
+        router.replace(screenPath(screen));
         set([...stackRef.current.slice(0, -1), screen]);
       },
       back() {
         const s = stackRef.current;
         if (s.length > 1) router.back(1);
         else {
-          router.replace('#/');
+          router.replace('/');
           set([{ name: 'home' }]);
         }
       },
@@ -130,11 +133,11 @@ function Shell({ router }: { router: Router }) {
   // Back, Forward and typed addresses: go back to the screen if it is in the stack, else open it on top.
   useEffect(
     () =>
-      router.subscribe((hash) => {
-        const screen = parseHash(hash);
-        const key = screenHash(screen);
+      router.subscribe((path) => {
+        const screen = parsePath(path);
+        const key = screenPath(screen);
         const s = stackRef.current;
-        const i = s.findLastIndex((x) => screenHash(x) === key);
+        const i = s.findLastIndex((x) => screenPath(x) === key);
         const next = i >= 0 ? s.slice(0, i + 1) : screen.name === 'home' ? [screen] : [...s, screen];
         stackRef.current = next;
         setStack(next);
@@ -184,7 +187,7 @@ function Shell({ router }: { router: Router }) {
   return (
     <NavContext.Provider value={nav}>
       <BannerDueContext.Provider value={bannerDue}>
-        <ScreenView screen={top} key={screenHash(top)} />
+        <ScreenView screen={top} key={screenPath(top)} />
         <ConfirmationDialog server={server} />
         <ToastHost />
       </BannerDueContext.Provider>
