@@ -3,6 +3,45 @@
 [docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
 commit: tick what is built, add new items, and note decisions next to the area they belong to.
 
+CI runs the server tests, the Android unit tests and shared scenarios, and the Android build. The
+Compose UI tests need an emulator, so they run locally only.
+
+## Repository layout
+
+- `server/`: Node and TypeScript server, CLI and MCP server.
+- `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
+  examples for every type. TypeScript and Kotlin types are generated from it.
+- `android/`: the Android app (Kotlin, Jetpack Compose).
+- `scenarios/`: client behaviour scenarios shared by the Android tests and future clients.
+
+## How it fits together
+
+```
+Android app ──HTTPS/WebSocket over Tailscale──▶ tailscale serve ──▶ 127.0.0.1:7420 Confidence server
+                                                                         │
+                         Claude (Agent SDK) ◀───────────────────────────┤
+                         Codex (codex app-server, JSON-RPC over stdio) ◀─┤
+                         ACP agents (JSON-RPC over stdio) ◀──────────────┘
+```
+
+- The server listens on localhost only. `tailscale serve` gives it an HTTPS address on the tailnet
+  and forwards to it.
+- Each connection is checked with Tailscale: the server reads the `Tailscale-User-Login` header
+  that `tailscale serve` adds, looks up the connecting address with the Tailscale LocalAPI
+  (`whois`), and accepts only devices owned by the same Tailscale user as the server.
+- Every feature is an operation in the registry in `schema/confidence.schema.yaml`, with a kind:
+  `read`, `change`, `create` (makes something new, has no undo, and names the operation that
+  deletes or archives what it made), `reversible` (names its undo operation) or `permanent`
+  (carries confirmation text). Creating a project or a session, or forking one, is a `create`: you
+  remove the result by deleting it, not with Undo. The WebSocket API, the `confidence` CLI and the
+  MCP server are generated from it.
+- Guard rails for agent-run operations follow the kind: `read` and `create` run freely,
+  `reversible` runs and shows Undo, `permanent` asks for confirmation. Settings marked
+  `changeableBy: user` are guard rails and agents can never change them.
+- Agent events are normalised into one event model (messages, reasoning, tool calls and results,
+  file changes, plans, approvals and questions, turn start and end) and kept in a SQLite event log
+  with per-session sequence numbers. Clients catch up from their last sequence number.
+
 ## Server
 
 Requirements: Node 24 and npm. The server runs TypeScript directly with Node's type stripping;
@@ -23,6 +62,8 @@ Run the server in the foreground with scripted fake agents and no real agent cos
 ```sh
 CONFIDENCE_TEST_MODE=1 CONFIDENCE_DATA_DIR=/tmp/confidence-dev node server/bin/confidence.js serve
 ```
+
+`CONFIDENCE_TEST_MODE=1` adds the scripted fake agents. It is off by default.
 
 The fake agent streams back what you send. A prompt that starts with `script:` followed by a JSON
 list of steps controls exactly what it does, for example

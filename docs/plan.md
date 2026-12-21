@@ -513,6 +513,7 @@ To be added from the owner’s list.
 - [x] Both PRs green, reviews answered, ready to merge (not merged)
 - [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
 - [x] README and CONTRIBUTING: build, run and test the Android app
+- [x] README holds end user information only; repository layout, architecture and test mode moved to CONTRIBUTING
 - [x] worker_done with what was built, test results, what was left out and why, and PR links
 
 ## Open questions
