@@ -162,16 +162,47 @@ private fun Table(table: TableBlock) {
     }
 }
 
+private val bareUrl = Regex("""\b(?:https?://|www\.)[^\s<>]+""", RegexOption.IGNORE_CASE)
+
+/** Splits [text] into plain runs and bare URLs, trimming trailing punctuation and unmatched `)` as GFM does. */
+internal fun autolinks(text: String): List<Pair<String, String?>> {
+    val parts = mutableListOf<Pair<String, String?>>()
+    var at = 0
+    for (match in bareUrl.findAll(text)) {
+        var url = match.value
+        while (url.isNotEmpty()) {
+            val last = url.last()
+            url = when {
+                last in "?!.,:*_~'\";" -> url.dropLast(1)
+                last == ')' && url.count { it == ')' } > url.count { it == '(' } -> url.dropLast(1)
+                else -> break
+            }
+        }
+        if (url.isEmpty() || url.equals("www.", ignoreCase = true) || url.endsWith("://")) continue
+        if (match.range.first > at) parts += text.substring(at, match.range.first) to null
+        parts += url to if (url.startsWith("www.", ignoreCase = true)) "https://$url" else url
+        at = match.range.first + url.length
+    }
+    if (at < text.length) parts += text.substring(at) to null
+    return parts
+}
+
 private fun inline(node: Node, link: Color, codeBackground: Color): AnnotatedString = buildAnnotatedString {
+    val linkStyle = TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline))
+    var inLink = false
     fun walk(n: Node) {
         when (n) {
-            is org.commonmark.node.Text -> append(n.literal)
+            is org.commonmark.node.Text -> if (inLink) append(n.literal) else autolinks(n.literal).forEach { (text, url) ->
+                if (url == null) append(text) else withLink(LinkAnnotation.Url(url, linkStyle)) { append(text) }
+            }
             is Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground)) { append(n.literal) }
             is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { n.children().forEach(::walk) }
             is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { n.children().forEach(::walk) }
             is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { n.children().forEach(::walk) }
-            is Link -> withLink(LinkAnnotation.Url(n.destination, TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))) {
+            is Link -> withLink(LinkAnnotation.Url(n.destination, linkStyle)) {
+                inLink = true
                 n.children().forEach(::walk)
+                inLink = false
             }
             is Image -> n.children().forEach(::walk)
             // Agents write single line breaks meaning a new line, so keep them.
