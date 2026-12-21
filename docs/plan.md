@@ -680,7 +680,7 @@ The web app has the same features and behaviour as the Android app. This section
 1. [x] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions (carousel, multiple choice), chat scrolling, jump to bottom
 1. [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
 1. [x] Session rows: status column, project icon and name, menu, swipe actions, collapse on settle
-1. [ ] Session rows have a hover state, the same as project rows
+1. [x] Session rows have a hover state, the same as project rows
 1. [x] Attachments from the file picker, paste and drag and drop
 1. [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
 1. [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
