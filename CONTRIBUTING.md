@@ -338,6 +338,101 @@ In UI tests, never pass DOM nodes to `assert.equal` or `deepEqual`. Their failur
 whole happy-dom window and can use gigabytes of memory. Use `gone()` and `absent()` from
 `test/ui.tsx`.
 
+## Screenshots in pull requests
+
+Every pull request that changes how something looks on Android or the web gets screenshots of each
+changed screen in its description, not in a comment. Include the macOS app too when it changes and you have
+a Mac. Show the new state, and the old one next to it when the change is subtle.
+
+### Android
+
+Take Android screenshots on the emulator, against the fake server from `:core`, so no real server
+or Tailscale is needed. `Screenshots` in `android/app/src/androidTest` drives the app through
+`TestGraph` and saves a PNG with `shot(name)`. Add steps to it for the screens you changed, or copy
+it into a test of your own that you don't commit. Run it with the emulator up:
+
+```sh
+cd android
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest && ./gradlew --stop
+adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5554 install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5554 shell am instrument -w -e class com.johnbillion.confidence.Screenshots \
+  com.johnbillion.confidence.test/androidx.test.runner.AndroidJUnitRunner
+adb -s emulator-5554 pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots
+```
+
+The fake server can be given any state first (`t.onServer { … }`, as `FlowsTest` does), so you can
+show sessions, approvals or schedules without running an agent. If the emulator shows a "System UI
+isn't responding" dialog, wait for it to go or tap Wait before the shot.
+
+### Web
+
+The web app needs a real server, so run a test-mode server from your branch on a spare port,
+publish it on the tailnet, and open it in Chrome on the emulator:
+
+```sh
+npm run build -w web
+CONFIDENCE_TEST_MODE=1 CONFIDENCE_DATA_DIR=/tmp/confidence-shots CONFIDENCE_PORT=7425 \
+  node server/bin/confidence.js serve &
+tailscale serve --bg --https=8447 http://127.0.0.1:7425
+```
+
+Give it some state with the CLI, using the fake agent so nothing real runs:
+
+```sh
+export CONFIDENCE_DATA_DIR=/tmp/confidence-shots CONFIDENCE_PORT=7425
+node server/bin/confidence.js sessions.create --sessionId s1 --config '{"agent":"fake"}' --prompt "Add a health check endpoint"
+```
+
+In an agent session the environment has `CONFIDENCE_URL` and `CONFIDENCE_TOKEN`, which point the CLI
+at the real server and win over `CONFIDENCE_PORT`. Run these commands with
+`env -u CONFIDENCE_URL -u CONFIDENCE_TOKEN …`, and check with `server.info` that the server id is
+the test server's before you create anything.
+
+Then open the page in Chrome on the emulator and take the screenshot:
+
+```sh
+adb -s emulator-5554 shell 'echo "_ --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
+adb -s emulator-5554 shell am set-debug-app --persistent com.android.chrome
+adb -s emulator-5554 shell am start -n com.android.chrome/com.google.android.apps.chrome.Main \
+  -a android.intent.action.VIEW -d https://<machine>.<tailnet>.ts.net:8447/
+adb -s emulator-5554 exec-out screencap -p > web.png
+```
+
+The two commands before `am start` skip Chrome's first-run screens. Chrome may still offer
+notifications once; dismiss it. Any browser on a tailnet device works too, for a desktop-sized shot.
+
+When you're done, stop the server and run `tailscale serve --https=8447 off`.
+
+### Tailscale on the emulator
+
+The emulator reaches the tailnet through the host. Traffic to a `ts.net` address leaves through
+the host's Tailscale, so the server's Tailscale check sees the host, which is your own device and
+is let in. That is why Chrome on the emulator can open the web app.
+
+The Android app is different. It looks for a VPN on the device before it connects, and the
+emulator has none, so the app shows "Tailscale is off" and doesn't connect to a real server. Nothing
+in the app mocks this. Use one of these instead:
+
+- The fake server, through `TestGraph` (`NetworkState.Online`), as the UI tests and `Screenshots`
+  do. This is the normal way.
+- A real phone with Tailscale on, for screenshots against a real server.
+- The Tailscale app on an emulator built from a Google Play system image, signed in to your
+  tailnet. This hasn't been tried with Confidence yet.
+
+### Attaching them
+
+Put the screenshots in the pull request's description, under a "Screenshots" heading. `gh` uploads
+images with `--attach` and puts the uploaded address in place of `./file.png` in the body:
+
+```sh
+gh pr create --attach home.png --attach web.png --body '… ![Home](./home.png) ![Web](./web.png)'
+```
+
+To add them to a pull request that is already open, pass the whole description again with
+`gh pr edit <number> --attach … --body …`. Fetch the current one first with
+`gh pr view <number> --json body -q .body`, so nothing in it is lost.
+
 ## Changing the protocol
 
 1. Edit `schema/confidence.schema.yaml`. New operations need a `kind`, and an `undo` (reversible),
