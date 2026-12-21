@@ -1,11 +1,15 @@
-import { query, forkSession, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionMode as ClaudeMode, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
+import { query, forkSession, createSdkMcpServer, tool, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionMode as ClaudeMode, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
+import { z } from 'zod';
 import type { AgentConfig, AgentInfo, PermissionMode, PlanEntry } from '../generated/protocol.ts';
 import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 
 const modes: Record<PermissionMode, ClaudeMode> = { ask: 'default', acceptEdits: 'acceptEdits', full: 'bypassPermissions' };
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/** In-process tools for the session itself, as opposed to the `confidence` server's operations. */
+export const SESSION_TOOLS = 'confidence_session';
 
 /** A push-driven async iterable of user messages for the SDK's streaming input. */
 class Inbox implements AsyncIterable<SDKUserMessage> {
@@ -46,6 +50,10 @@ export class ClaudeAgent implements AgentAdapter {
   private interrupted = false;
   private inTurn = false;
   private background = false;
+  /** Live non-ambient background tasks, id to description. */
+  private liveTasks = new Map<string, string>();
+  /** Tasks the agent said it is waiting on. Only these make the session `background`. */
+  private awaited = new Set<string>();
   // Streamed blocks are matched to finished blocks by their order within an API message.
   private streamCounters = new Map<string, number>();
   private finalCounters = new Map<string, number>();
@@ -60,6 +68,8 @@ export class ClaudeAgent implements AgentAdapter {
     this.config = o.config;
     this.sessionId = o.resume;
     // The SDK sends the background task set only on change, never at process start.
+    this.liveTasks.clear();
+    this.awaited.clear();
     this.setBackground(false);
     this.inbox = new Inbox();
     const canUseTool: CanUseTool = (name, input, opts) => this.canUseTool(name, input, opts.suggestions);
@@ -76,13 +86,40 @@ export class ClaudeAgent implements AgentAdapter {
         resume: o.resume,
         canUseTool,
         settingSources: ['user', 'project', 'local'],
-        mcpServers: { confidence: { type: 'stdio', command: o.mcp.command, args: o.mcp.args, env: o.mcp.env } },
+        mcpServers: { confidence: { type: 'stdio', command: o.mcp.command, args: o.mcp.args, env: o.mcp.env }, [SESSION_TOOLS]: this.sessionTools() },
         env: { ...process.env, ...o.env } as Record<string, string>,
         ...(o.instructions ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const, append: o.instructions } } : {}),
       },
     });
     void this.pump(this.q);
     this.host.emit({ type: 'agentState', state: 'ready' });
+  }
+
+  private sessionTools() {
+    return createSdkMcpServer({
+      name: SESSION_TOOLS,
+      alwaysLoad: true,
+      tools: [
+        tool(
+          'wait_for_tasks',
+          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as waiting instead of idle. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Waiting ends by itself when a task finishes or is stopped.',
+          { taskIds: z.array(z.string()).min(1).describe('Ids of running background tasks, as given when each was started.') },
+          async ({ taskIds }) => this.waitFor(taskIds),
+        ),
+      ],
+    });
+  }
+
+  /** Exposed for tests; the agent reaches it through the `wait_for_tasks` tool. */
+  waitFor(taskIds: string[]) {
+    const unknown = taskIds.filter((id) => !this.liveTasks.has(id));
+    if (unknown.length) {
+      const live = [...this.liveTasks].map(([id, d]) => `${id} (${d})`).join(', ') || 'none';
+      return { isError: true, content: [{ type: 'text' as const, text: `Not running background tasks: ${unknown.join(', ')}. Running: ${live}.` }] };
+    }
+    for (const id of taskIds) this.awaited.add(id);
+    this.setBackground(true);
+    return { content: [{ type: 'text' as const, text: `Waiting on ${taskIds.join(', ')}.` }] };
   }
 
   private send(text: string) {
@@ -132,7 +169,7 @@ export class ClaudeAgent implements AgentAdapter {
 
   private async canUseTool(name: string, input: Record<string, unknown>, suggestions: unknown) {
     // Confidence's own tools are checked by the server's guard rails when they run.
-    if (name.startsWith('mcp__confidence__')) return { behavior: 'allow' as const, updatedInput: input };
+    if (name.startsWith('mcp__confidence__') || name.startsWith(`mcp__${SESSION_TOOLS}__`)) return { behavior: 'allow' as const, updatedInput: input };
     if (name === 'AskUserQuestion') {
       const qs = (input.questions as { question: string; options?: { label: string }[] }[] | undefined) ?? [];
       const answer = await this.host.requestApproval({
@@ -232,7 +269,11 @@ export class ClaudeAgent implements AgentAdapter {
         return;
       }
       case 'system': {
-        if (m.subtype === 'background_tasks_changed') this.setBackground(m.tasks.some((t) => !t.ambient));
+        if (m.subtype === 'background_tasks_changed') {
+          this.liveTasks = new Map(m.tasks.filter((t) => !t.ambient).map((t) => [t.task_id, t.description]));
+          for (const id of this.awaited) if (!this.liveTasks.has(id)) this.awaited.delete(id);
+          this.setBackground(this.awaited.size > 0);
+        }
         return;
       }
       case 'result': {

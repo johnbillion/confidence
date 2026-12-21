@@ -343,7 +343,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - Send a message; send during a turn (steer or queue); stop a turn; force stop.
 - Answer approvals and questions from any client.
 - Choose model, permission mode and working directory per session.
-- Background status: when a turn ends while the agent still has background work (a shell command or a watcher, for example one waiting on a pull request's checks), the session shows `background` instead of `idle`, and goes to `idle` when that work ends. Claude reports it through the SDK's `background_tasks_changed` message; tasks marked `ambient` don't count. Codex and ACP agents have no equivalent, so their sessions never show it. Decided against a `trashed` status: trash stays the separate `trashedAt` field.
+- Background status: when a turn ends while the agent is waiting on background work (a shell command or a watcher, for example one waiting on a pull request's checks), the session shows `background` instead of `idle`, and goes to `idle` when that work ends. A task the agent left running without waiting on it (an emulator, a dev server) doesn't count. Claude sessions get an in-process `wait_for_tasks` tool, and the agent calls it with the task ids it is waiting on. Those tasks count until they leave the SDK's `background_tasks_changed` set; tasks marked `ambient` can't be waited on. If the agent doesn't call the tool, the session shows `idle`. Codex and ACP agents have no equivalent, so their sessions never show it. Decided against a `trashed` status: trash stays the separate `trashedAt` field.
 
 **Status**
 
@@ -354,6 +354,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] App: label, icon and colour for the `background` status
 - [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
 - [x] App: the Unsettled status icon is a green check
+- [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
 - [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 - [x] Approvals and questions answered from the client (server side)
 - [x] App UI for approvals and questions

@@ -64,12 +64,35 @@ const tasksChanged = (tasks: { task_id: string; ambient?: boolean }[]) => ({
   session_id: 'native-1',
 });
 
-test('background work is reported on change, and ambient tasks do not count', () => {
+// A live task alone is not waiting: the agent may have left an emulator or a dev server running.
+test('a running task does not count as background work until the agent waits on it', () => {
   const { host, background } = fakeHost();
   const agent = new ClaudeAgent(host);
-  feed(agent, tasksChanged([{ task_id: 'watch', ambient: true }]));
-  feed(agent, tasksChanged([{ task_id: 'watch', ambient: true }, { task_id: 'checks' }]));
-  feed(agent, tasksChanged([{ task_id: 'checks' }, { task_id: 'tests' }]));
+  feed(agent, tasksChanged([{ task_id: 'emulator' }, { task_id: 'checks' }]));
+  assert.deepEqual(background, []);
+  assert.equal(agent.waitFor(['checks']).isError, undefined);
+  assert.deepEqual(background, [true]);
+  feed(agent, tasksChanged([{ task_id: 'emulator' }]));
+  assert.deepEqual(background, [true, false]);
+});
+
+test('background work lasts until every awaited task ends', () => {
+  const { host, background } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'build' }, { task_id: 'tests' }]));
+  agent.waitFor(['build', 'tests']);
+  feed(agent, tasksChanged([{ task_id: 'tests' }]));
+  assert.deepEqual(background, [true]);
   feed(agent, tasksChanged([]));
   assert.deepEqual(background, [true, false]);
+});
+
+test('waiting on an ambient or unknown task is refused, listing the running ones', () => {
+  const { host, background } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'watch', ambient: true }, { task_id: 'checks' }]));
+  const r = agent.waitFor(['watch', 'nope']);
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /watch, nope.*checks/);
+  assert.deepEqual(background, []);
 });
