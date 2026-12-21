@@ -515,7 +515,7 @@ To be added from the owner’s list.
 - [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, using `customTitle`, which the SDK fills from Claude's ai-title (its summary falls back to a prompt). Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
 - [x] Fix Claude session titles never being applied: the SDK reports Claude's ai-title as `customTitle`, which the adapter skipped as a user rename
 - [ ] Android: actions in the long press menu on the app icon (app shortcuts)
-- [ ] macOS: actions in the right click menu of the Dock icon
+- [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
 
 ## macOS app
 
@@ -568,13 +568,15 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [x] Attachments from the file picker, paste and drag and drop
 - [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
 - [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker, project icons, projects in the trash
-- [ ] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
-- [ ] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server
-- [ ] Local notifications
+- [x] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
+- [x] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server. A device setting can belong to one platform (`platform` in the definition) and is listed for a device only once that device has reported it, so the Mac doesn't show battery settings and Android doesn't show login items
+- [x] Launch at login applied by the app itself (SMAppService) from the wanted value, and reported back
+- [x] Local notifications: a session needs you, finished, or its turn failed, unless it's the one on screen; off when `push.enabled` is off; clicking opens the session
+- [x] Settings shows the pairing link and its QR code, with Copy Link, Save Image and Share, so the next device can pair from this Mac
 - [x] Terminal, opened from the session menu, same as Android
 - [x] `confidence://session` links open the session
-- [ ] Warning when the server's API version is newer
-- [ ] Dock menu actions (see Further features)
+- [x] Warning when the server's API version is newer
+- [x] Dock menu actions (see Further features)
 - [ ] XCUITest flows matching `FlowsTest` and `PairingTest`, run locally on the Mac
 - [ ] README and CONTRIBUTING: build, run and test the macOS app
 - [ ] Developer ID signing and notarization

@@ -108,6 +108,9 @@ final class AppModel {
     @ObservationIgnored private let cache = FileCache()
     @ObservationIgnored private let prefs = Prefs()
     @ObservationIgnored let attachments = AttachmentFiles()
+    @ObservationIgnored private let notifier = Notifier()
+    /// The launch-at-login value last applied per server, so a refused change isn't retried on every refresh.
+    @ObservationIgnored private var appliedLaunchAtLogin: [String: Bool] = [:]
     let projectIcons = ProjectIcons()
     @ObservationIgnored private var referencedFiles: Set<String> = []
     @ObservationIgnored private var engines: [String: SyncEngine] = [:]
@@ -134,7 +137,36 @@ final class AppModel {
         center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.setForeground(true) }
         }
+        // Notification permission may have changed in System Settings.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for key in self.order where self.engines[key]?.isConnected == true { self.reportDevice(key) }
+            }
+        }
+        if !prefs.servers.isEmpty { notifier.requestPermission() }
         publishNow()
+    }
+
+    /// Sends this Mac's actual device settings, then refreshes the settings.
+    private func reportDevice(_ key: String) {
+        Task {
+            let actual = await DeviceState.actual()
+            engines[key]?.request(Operations.devicesReport, ["actual": .object(actual)]) { [weak self] _ in self?.refreshSettings(key) }
+        }
+    }
+
+    /// Applies the settings this Mac can change itself: launch at login.
+    private func applyDeviceSettings(_ key: String) {
+        guard let deviceId = state.servers.first(where: { $0.key == key })?.deviceId,
+              let entry = settings(key).first(where: { $0.key == "app.launchAtLogin" && $0.scope == "device:\(deviceId)" }),
+              let wanted = entry.value.boolValue, appliedLaunchAtLogin[key] != wanted
+        else { return }
+        appliedLaunchAtLogin[key] = wanted
+        if entry.actual?.boolValue != wanted {
+            DeviceState.setLaunchAtLogin(wanted)
+            reportDevice(key)
+        }
     }
 
     /// Saves the cache before the app quits.
@@ -180,7 +212,7 @@ final class AppModel {
         engines[key]?.request(Operations.agentsList, .emptyObject) { [weak self] r in
             if r.ok, let out = r.output { self?.setPref("agents:\(key)", Self.text(out)) }
         }
-        refreshSettings(key)
+        reportDevice(key)
     }
 
     fileprivate func onTopic(_ key: String, _ topic: String) {
@@ -255,6 +287,10 @@ final class AppModel {
         }
         state = AppState(loaded: true, servers: servers, currentKey: prefs["currentServer"], prefs: prefs.values)
         collectAttachments(servers)
+        let looking: (server: String, session: String)? = if NSApp?.isActive == true, case .session(let id)? = route, let key = state.current?.key { (key, id) } else { nil }
+        notifier.update(servers, enabled: { [weak self] key in
+            self?.settings(key).first { $0.key == "push.enabled" && $0.scope == "server" }?.value.boolValue ?? true
+        }, looking: looking)
     }
 
     /// Deletes attachment copies once no draft or unsent message refers to them.
@@ -316,6 +352,7 @@ final class AppModel {
             addEngine(row)
         }
         prefs.set("currentServer", row.key)
+        notifier.requestPermission()
         publishNow()
     }
 
@@ -404,6 +441,7 @@ final class AppModel {
         engines[u.serverKey]?.undo(u.commandId)
     }
 
+    func undoQueued(_ commandId: String, server: String) { engines[server]?.undo(commandId) }
     func confirm(_ yes: Bool, server: String) { engines[server]?.confirm(yes) }
     func retry(_ commandId: String, server: String) { engines[server]?.retry(commandId) }
     func dismiss(_ commandId: String, server: String) { engines[server]?.dismiss(commandId) }
@@ -419,7 +457,9 @@ final class AppModel {
 
     func refreshSettings(_ key: String) {
         engines[key]?.request(Operations.settingsList, .emptyObject) { [weak self] r in
-            if r.ok, let out = r.output { self?.setPref("settings:\(key)", Self.text(out)) }
+            guard let self, r.ok, let out = r.output else { return }
+            self.setPref("settings:\(key)", Self.text(out))
+            self.applyDeviceSettings(key)
         }
     }
 
@@ -464,6 +504,8 @@ final class AppModel {
 
     func handle(_ url: URL) {
         let text = url.absoluteString
+        // Only brings the main window forward (from the Dock menu).
+        if url.host == "open" { return }
         if let link = SessionLink.parse(text) {
             openSessionLink(link)
             return
