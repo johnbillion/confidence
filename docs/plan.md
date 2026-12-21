@@ -489,6 +489,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 - [x] Push sender behind an interface, with a fake FCM sender
 - [x] Android push token registration as a stub behind the same interface
+- [ ] Android: a question notification has one-click answer buttons, one per choice, that answer from the notification centre without opening the app. Android shows at most three actions and cuts off long labels, so fall back to a plain notification that opens the question when there are more than three choices, a choice is too long, the question takes more than one choice, or the request has several questions
 
 ### Possibly v1
 
