@@ -363,7 +363,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - Send a message; send during a turn (steer or queue); stop a turn; force stop.
 - Answer approvals and questions from any client.
 - Choose model, permission mode and working directory per session.
-- Background status: when a turn ends while the agent is waiting on background work (a shell command or a watcher, for example one waiting on a pull request's checks), the session shows `background` instead of `idle`, and goes to `idle` when that work ends. A task the agent left running without waiting on it (an emulator, a dev server) doesn't count. Claude sessions get an in-process `wait_for_tasks` tool, and the agent calls it with the task ids it is waiting on. Those tasks count until they leave the SDK's `background_tasks_changed` set; tasks marked `ambient` can't be waited on. If the agent doesn't call the tool, the session shows `idle`. Codex and ACP agents have no equivalent, so their sessions never show it. Decided against a `trashed` status: trash stays the separate `trashedAt` field.
+- Background status: when a turn ends while the agent is waiting on background work (a shell command or a watcher, for example one waiting on a pull request's checks), the session shows `background` instead of `idle`, and goes to `idle` when that work ends. A task the agent left running without waiting on it (an emulator, a dev server) doesn't count. Claude sessions get an in-process `wait_for_tasks` tool, and the agent calls it with the task ids it is waiting on. Those tasks count until they leave the SDK's `background_tasks_changed` set; tasks marked `ambient` can't be waited on. Background subagents (`local_agent` tasks) count without the tool, because each one reports back and starts a new turn, and agents don't think to call it for them. If the agent doesn't call the tool and no subagent is running, the session shows `idle`. Codex and ACP agents have no equivalent, so their sessions never show it. Decided against a `trashed` status: trash stays the separate `trashedAt` field.
 
 **Status**
 
@@ -375,6 +375,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] Sessions survive a restart: a stopping server ignores events a host sends after it detaches, instead of writing them to its closed database; the host resends them to the next server
 1. [x] A session whose agent died in a server restart during its first turn continues with its history: the agent's own session id is saved as soon as the agent reports it, not only when a turn ends, and an agent started with no session to resume is given the history so far by replay, with a notice saying so
 1. [x] App: label, icon and colour for the `background` status
+1. [x] A Claude session with background subagents still running shows `background`, not `idle`, without the agent calling `wait_for_tasks`
 1. [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
 1. [x] App: the Unsettled status icon is a green check
 1. [x] App: the Waiting status icon shakes every few seconds
