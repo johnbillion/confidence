@@ -362,6 +362,16 @@ const contracts: Contracts = {
         assert.equal(s.systemScreen, 'appNotificationSettings');
       },
     },
+    {
+      name: 'lists a setting only one kind of device has once the device reports it',
+      input: () => ({ actual: { 'notifications.enabled': true, 'app.launchAtLogin': false } }),
+      expect: (o) => {
+        const keys = o.settings.map((x) => x.key);
+        assert.ok(keys.includes('app.launchAtLogin'));
+        assert.ok(!keys.includes('notifications.alertStyle'));
+        assert.ok(!keys.includes('battery.unrestricted'));
+      },
+    },
   ],
   'push.register': [{ name: 'registers a token', input: () => ({ token: 'tok-1', platform: 'android' }), expect: (o, c) => { assert.equal(o.registered, true); assert.equal(c.server.app.store.pushTokens()[0].token, 'tok-1'); } }],
   'undo.list': [{ name: 'lists undo history', input: async (c) => { await c.run('settings.set', { key: 'server.name', scope: 'server', value: 'box' }); return {}; }, expect: (o) => assert.ok(o.entries.length > 0) }],

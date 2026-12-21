@@ -37,6 +37,8 @@ jobs:
   android:
     name: Android unit tests and build
     runs-on: ubuntu-latest
+    outputs:
+      scenarios: ${{ steps.scenarios.outputs.report }}
     defaults:
       run:
         working-directory: android
@@ -52,5 +54,49 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6.5.0
       - name: Unit tests and shared scenarios
         run: ./gradlew :core:test :app:testDebugUnitTest
+      - name: Scenario report for the parity check
+        id: scenarios
+        if: ${{ !cancelled() }}
+        run: echo "report=$(node ../.github/scripts/scenario-parity.mjs android-report core/build/test-results/test/TEST-com.johnbillion.confidence.scenarios.ScenarioTest.xml)" >> "$GITHUB_OUTPUT"
       - name: Build the app and the emulator test APK
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+
+  macos:
+    name: macOS core tests and shared scenarios
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      scenarios: ${{ steps.scenarios.outputs.report }}
+    defaults:
+      run:
+        working-directory: macos/ConfidenceCore
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests and shared scenarios
+        run: swift test -Xswiftc -warnings-as-errors
+        env:
+          CONFIDENCE_SCENARIO_REPORT: ${{ runner.temp }}/scenarios.json
+      - name: Scenario report for the parity check
+        id: scenarios
+        if: ${{ !cancelled() }}
+        run: echo "report=$(jq -c . "$RUNNER_TEMP/scenarios.json")" >> "$GITHUB_OUTPUT"
+      - name: Build the app and its UI tests
+        working-directory: macos
+        run: xcodebuild -project Confidence.xcodeproj -scheme Confidence -configuration Debug -derivedDataPath "$RUNNER_TEMP/dd" build-for-testing
+
+  parity:
+    name: Shared scenarios pass on Android and macOS
+    runs-on: ubuntu-latest
+    needs: [android, macos]
+    if: ${{ !cancelled() }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the scenario reports
+        run: node .github/scripts/scenario-parity.mjs compare
+        env:
+          ANDROID: ${{ needs.android.outputs.scenarios }}
+          MACOS: ${{ needs.macos.outputs.scenarios }}

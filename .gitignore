@@ -10,6 +10,11 @@ android/.idea/
 android/.kotlin/
 *.iml
 
+# macOS
+macos/**/.build/
+macos/**/.swiftpm/
+xcuserdata/
+
 # Web
 web/dist/
 web/build/

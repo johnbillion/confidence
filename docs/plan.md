@@ -525,7 +525,76 @@ To be added from the owner’s list.
 - [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, using `customTitle`, which the SDK fills from Claude's ai-title (its summary falls back to a prompt). Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
 - [x] Fix Claude session titles never being applied: the SDK reports Claude's ai-title as `customTitle`, which the adapter skipped as a user rename
 - [ ] Android: actions in the long press menu on the app icon (app shortcuts)
-- [ ] macOS: actions in the right click menu of the Dock icon
+- [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
+
+## macOS app
+
+The macOS app has the same features and behaviour as the Android app. This section covers only what differs on the Mac and how it is built. Where it says nothing, the Android behaviour described elsewhere in this plan applies.
+
+**Decisions**
+
+| Area | Decision |
+| --- | --- |
+| Build and test | Xcode on the owner's Mac, reached over SSH on the tailnet, for builds, XCTest and XCUITest. A `macos-26` GitHub runner runs the unit tests, shared scenarios and the parity check in CI. |
+| Code layout | `macos/` with a SwiftPM package `ConfidenceCore` (generated protocol types, sync engine, store protocols, fake clock and fake server; no AppKit or SwiftUI, like `android/core`) and an Xcode app target using SwiftUI. |
+| Dependencies | A few well-known Swift packages, pinned by version and checked in `Package.resolved`: Yams (scenario YAML, tests only), swift-markdown (Markdown). Storage is JSON files in the app container behind the core's store protocols, not GRDB: the cache is small, each store is read whole at launch, and the outbox is saved on every change, so SQLite adds a dependency without a need. |
+| Window | One main window: a sidebar (Active sessions, Settled sessions, projects) and the chat in the detail pane (`NavigationSplitView`). Settings, undo history, trash and the outbox are in a Settings window. No extra windows or tabs. |
+| Running | Closing the window leaves the app running with its Dock icon, so the outbox flushes and local notifications show. Launch at login is a device setting. Quitting stops both. |
+| Session actions | Context menu on session rows (Settle or Unsettle, Delete, New session, Copy link). Trackpad swipe actions on rows match the Android swipes. A small menu arrow beside Send offers Queue and Fork in place of the long press. Keyboard shortcuts: Return (or Cmd-Return) sends and Shift-Return adds a line, as in Slack; Shift-Cmd-Return queues, Cmd-N starts a new session, Cmd-. stops the turn. |
+| Pairing | Opening a `confidence://pair` link (URL scheme registered by the app) asks "Pair with <name>?". The first-run screen pairs by pasting the pairing link, pasting a QR image, or selecting a QR image file (QR images decoded with Vision). No camera scan, drag and drop, or address entry. |
+| Device settings | `notifications.enabled` (shared with Android), `notifications.alertStyle` (None, Banners or Alerts; only the user can change it, so the app opens its notification settings) and `app.launchAtLogin` (`SMAppService`; the app can set it, so an agent can change it with approval). Android's `notifications.importance` and `battery.unrestricted` do not apply. |
+| Tailscale down | Detected with `NWPathMonitor` (no `utun` interface carrying the tailnet route) or the server's MagicDNS name not resolving. The banner button opens the Tailscale app. |
+| Notifications | Local notifications (`UNUserNotificationCenter`) for turn finished, approval needed, question asked and error, while the app runs. No APNs. |
+| Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
+| Chat scrolling | Built to the open chat scrolling item (follow the bottom during a turn, scroll back once to the top of a tall final message), not the current Android behaviour. |
+| Attachments | Same limits as Android (10 files, 10 MB). `URLSessionWebSocketTask.maximumMessageSize` is raised from its 1 MB default to fit them. |
+| Distribution | Signed with the owner's Developer ID and notarized. App Sandbox on, with network client and user-selected file access. Bundle id `com.johnbillion.confidence`, macOS 26 minimum. |
+
+**Status**
+
+- [x] Swift types generated from the schema by `npm run codegen`, checked by `codegen:check`
+- [x] macOS decodes and re-encodes every schema example unchanged (test)
+- [x] `ConfidenceCore` builds and tests on Linux in the `swift:6.2` Docker image until the Mac is reachable over SSH
+- [x] `ConfidenceCore` sync engine: outbox, receipts, reconnect, backoff, heartbeats, cursor resume (a port of `android/core`, with the chat model, session and pairing links, and the fake clock and fake server; the chat model is `ChatState`, since the schema already has a `SessionView` enum)
+- [x] Swift scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server (all 54 pass)
+- [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+- [x] Swift ports of the Android core tests: backoff, API version, chat model, attachments, session and pairing links
+- [x] CI: `macos-26` job runs the Swift unit tests and scenarios
+- [x] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either (the reports pass between jobs as job outputs, so no new actions are needed)
+- [x] CI: the macOS job also builds the app and its UI tests
+- [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container, live WebSocket transport
+- [x] Startup states: with no server paired, the pairing screen; with a server paired that has never synced, "Connecting to <name>" with what the app is waiting for (no network, Tailscale off, server not answering), Open Tailscale and Pair with a Different Server, instead of empty sessions and projects
+- [x] Chat follows the bottom when a message arrives from another client: it follows the laid-out content height, and a new user message from any device turns following back on (as in Android's `ChatScroll`)
+- [x] Hover and focus states on everything clickable or focusable: system-styled controls brighten on hover, icon buttons and disclosure headers have a fill on hover and press and an accent ring when focused, list rows have a hover fill, and the message box shows focus with an accent border. Thinking and tool output open from real buttons, so they can be reached from the keyboard
+- [x] Message box: Return sends and Shift-Return adds a line at the cursor, as in Slack; Cmd-Return still sends
+- [x] Opening a session this Mac hasn't seen loads it in one go: incoming messages are handed over in batches, and the chat shows "Loading the conversation…" until it reaches the session's last sequence (or 10 s pass), instead of redrawing for every replayed event
+- [x] Storage behind the core's store protocols (JSON files, written atomically); local cache readable offline
+- [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
+- [ ] Outbox keeps flushing with the window closed and after sleep
+- [ ] Pairing: open a `confidence://pair` link, paste the link, paste a QR image, select a QR image file; re-pair updates; another server from Settings
+- [x] Main window: sidebar with Active and Settled sessions and projects, chat in the detail pane
+- [ ] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
+- [ ] Session options dropdown in the session toolbar
+- [ ] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions, chat scrolling as decided above, jump to bottom
+- [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
+- [ ] Session rows: status column, project icon and name, context menu, swipe actions, collapse on settle
+- [x] Attachments from the file picker, paste and drag and drop
+- [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+- [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker, project icons, projects in the trash
+- [x] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
+- [x] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server. A device setting can belong to one platform (`platform` in the definition) and is listed for a device only once that device has reported it, so the Mac doesn't show battery settings and Android doesn't show login items
+- [x] Launch at login applied by the app itself (SMAppService) from the wanted value, and reported back
+- [x] Local notifications: a session needs you, finished, or its turn failed, unless it's the one on screen; off when `push.enabled` is off; clicking opens the session
+- [x] Settings shows the pairing link and its QR code, with Copy Link, Save Image and Share, so the next device can pair from this Mac
+- [x] Terminal, opened from the session menu, same as Android
+- [x] `confidence://session` links open the session
+- [x] Warning when the server's API version is newer
+- [x] Dock menu actions (see Further features)
+- [x] XCUITest flows matching `FlowsTest` and `PairingTest`, against the in-process fake server (`CONFIDENCE_FAKE_SERVER=1`)
+- [ ] Run the UI tests on the Mac: needs Automation Mode turned on once by the owner (`sudo automationmodetool enable-automationmode-without-authentication`)
+- [x] README and CONTRIBUTING: build, run and test the macOS app
+- [x] Release script: Developer ID signing, notarization and stapling (`macos/scripts/release.sh`)
+- [ ] First notarized release: needs notary credentials saved on the Mac by the owner
 
 ## Web app
 
