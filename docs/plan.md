@@ -354,6 +354,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] App: label, icon and colour for the `background` status
 - [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
 - [x] App: the Unsettled status icon is a green check
+- [x] App: the Waiting status icon shakes every few seconds
 - [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
 - [x] CONTRIBUTING: stop the emulator after the UI tests, since one left running holds up a server restart
 - [x] Stop a turn; force stop if the agent does not confirm within about 2 s

@@ -1,5 +1,9 @@
 package com.johnbillion.confidence.ui
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -127,8 +133,36 @@ fun SessionStatusColumn(s: Session, draft: Boolean, unsent: Boolean) {
         else -> colors.onSurfaceVariant
     }
     Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(sessionStatusIcon(s, draft, unsent), null, tint = tint)
+        val shake = if (!unsent && !draft && s.status == SessionStatus.Waiting) Modifier.shake() else Modifier
+        Icon(sessionStatusIcon(s, draft, unsent), null, shake, tint = tint)
         Text(sessionStatusLabel(s, draft, unsent), style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+    }
+}
+
+/** A short bell-style wobble every few seconds. */
+@Composable
+private fun Modifier.shake(): Modifier {
+    val angle by rememberInfiniteTransition(label = "shake").animateFloat(
+        initialValue = 0f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            keyframes {
+                durationMillis = 6000
+                0f at 0
+                -15f at 60
+                15f at 160
+                -12f at 260
+                10f at 360
+                -6f at 460
+                0f at 560
+            },
+        ),
+        label = "shake-angle",
+    )
+    return graphicsLayer {
+        rotationZ = angle
+        // Swing from the top, like a bell.
+        transformOrigin = TransformOrigin(0.5f, 0.1f)
     }
 }
 
