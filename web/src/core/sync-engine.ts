@@ -206,6 +206,8 @@ export class SyncEngine {
     this.resetBackoff();
     const s = this.socket;
     if (s && this.welcomed) {
+      // A probe from a quick hide and show is still running.
+      if (this.racing) return;
       // The old socket may be dead after a sleep: ping it, and race a fresh connection.
       const nonce = `probe-${this.idFactory()}`;
       this.probeNonce = nonce;

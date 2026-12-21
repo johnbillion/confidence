@@ -1,7 +1,7 @@
 // Owns one sync engine per server and publishes an immutable AppState for the screens.
 // A port of the Android `Hub`.
 import { parsePairingLink, socketUrl, type PairingLink } from '../core/links.ts';
-import { Network, type Clock, type NetworkState, type Transport } from '../core/platform.ts';
+import { Network, type Cancellable, type Clock, type NetworkState, type Transport } from '../core/platform.ts';
 import type {
   AgentConfig,
   AgentConfigPatch,
@@ -199,6 +199,8 @@ export class Hub {
   private stopped = false;
   private foreground = true;
   private pairingSelf: AppState['pairingSelf'] = null;
+  private selfAttempt = false;
+  private selfRetry: Cancellable | null = null;
   private readonly lastStatus = new Map<string, string>();
   private readonly idFactory: () => string;
 
@@ -252,16 +254,20 @@ export class Hub {
    */
   private pairWithSelf() {
     const url = this.o.selfUrl;
-    if (!url || this.rows.size > 0 || this.stopped) return;
+    if (!url || this.rows.size > 0 || this.stopped || this.selfAttempt) return;
+    this.selfRetry?.cancel();
+    this.selfRetry = null;
+    this.selfAttempt = true;
     this.pairingSelf = { error: this.pairingSelf?.error ?? null };
     const transport = this.o.transport({ key: 'self', url, name: '', position: 0 });
     let done = false;
     const fail = (reason: string) => {
       if (done) return;
       done = true;
+      this.selfAttempt = false;
       this.pairingSelf = { error: reason };
       this.schedulePublish();
-      if (this.o.network.current().hasNetwork) this.o.clock.schedule(5_000, () => this.pairWithSelf());
+      if (this.o.network.current().hasNetwork) this.selfRetry = this.o.clock.schedule(5_000, () => this.pairWithSelf());
     };
     const socket = transport.connect(socketUrl(url), {
       onOpen: (s) => s.send(JSON.stringify({ type: 'hello', protocol: 1 } satisfies ClientMessage)),
@@ -274,6 +280,7 @@ export class Hub {
         }
         if (m.type !== 'welcome' || done) return;
         done = true;
+        this.selfAttempt = false;
         s.close();
         this.pairingSelf = null;
         this.pair({ url, name: m.serverName, serverId: m.serverId });
@@ -652,16 +659,19 @@ export class Hub {
   setForeground(isForeground: boolean) {
     this.foreground = isForeground;
     for (const e of this.engines.values()) e.onForeground(isForeground);
+    if (isForeground && this.pairingSelf) this.pairWithSelf();
   }
 
   /** The browser said the network is back: try every server now instead of waiting for the backoff. */
   retryNow() {
     for (const e of this.engines.values()) e.retryNow();
+    if (this.pairingSelf) this.pairWithSelf();
   }
 
   /** Closes every connection and stops retrying, for tests. */
   stop() {
     this.stopped = true;
+    this.selfRetry?.cancel();
     for (const e of this.engines.values()) e.stop();
   }
 

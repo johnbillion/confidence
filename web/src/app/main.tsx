@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { screenHash } from './ui/context.ts';
 import { realClock } from '../core/platform.ts';
-import { browserNetwork, browserNotifier, webSocketTransport } from './browser.ts';
+import { browserNetwork, browserNotifier, watchPage, webSocketTransport } from './browser.ts';
 import { Hub } from './hub.ts';
 import { IndexedDbPersistence } from './persist.ts';
 import { App, browserRouter } from './ui/app.tsx';
@@ -21,8 +21,7 @@ const hub = new Hub({
   openSession: (serverKey, sessionId) => router.open(screenHash({ name: 'session', serverKey, sessionId })),
 });
 
-document.addEventListener('visibilitychange', () => hub.setForeground(visible()));
-addEventListener('online', () => hub.retryNow());
+watchPage(hub, window, document);
 
 void hub.start().then(() => hub.setForeground(visible()));
 render(<App hub={hub} router={router} />, document.getElementById('app')!);
