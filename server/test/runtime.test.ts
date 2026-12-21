@@ -268,3 +268,23 @@ test('push notifications go out when no device is connected', async () => {
     await s.close();
   }
 });
+
+test("the agent's title replaces the one made from the prompt", async () => {
+  const id = await create(script([{ text: 'Done' }, { title: '  Fix the   login bug ' }]));
+  await waitForEvent(server.app, id, turnEnded);
+  await waitForEvent(server.app, id, (b) => b.type === 'titleChanged');
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.title, 'Fix the login bug');
+  // A later title from the agent replaces its earlier one.
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: script([{ title: 'Fix login and signup' }]) });
+  await waitUntil(() => server.app.store.getSession(id)!.title === 'Fix login and signup');
+});
+
+test("the agent's title never replaces one the user set", async () => {
+  const id = await create('hello');
+  await waitForEvent(server.app, id, turnEnded);
+  await phone.run('sessions.rename', { sessionId: id, title: 'Mine' });
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: script([{ title: 'From the agent' }]) });
+  await waitUntil(() => bodies(id).filter((b) => b.type === 'turnEnded').length === 2);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.title, 'Mine');
+  assert.deepEqual(bodies(id).filter((b) => b.type === 'titleChanged').map((b) => (b as { title: string }).title), ['Mine']);
+});

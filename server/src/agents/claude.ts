@@ -1,4 +1,4 @@
-import { query, forkSession, createSdkMcpServer, tool, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionMode as ClaudeMode, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
+import { query, forkSession, getSessionInfo, createSdkMcpServer, tool, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionMode as ClaudeMode, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { z } from 'zod';
@@ -59,6 +59,13 @@ export class ClaudeAgent implements AgentAdapter {
   private finalCounters = new Map<string, number>();
   private streamIndex = new Map<number, string>();
   private currentMessageId = '';
+  private cwd = '';
+  private titled = false;
+  private titleChecks = 0;
+  /** How long to wait before each look for Claude's title after a turn; it is written in the background. */
+  titleWaits = [0, 3000, 10000];
+  /** Where the title comes from. Replaced in tests. */
+  sessionInfo = (id: string) => getSessionInfo(id, { dir: this.cwd });
 
   constructor(host: AgentHost) {
     this.host = host;
@@ -67,6 +74,7 @@ export class ClaudeAgent implements AgentAdapter {
   async start(o: AgentStartOptions): Promise<void> {
     this.config = o.config;
     this.sessionId = o.resume;
+    this.cwd = o.cwd;
     // The SDK sends the background task set only on change, never at process start.
     this.liveTasks.clear();
     this.awaited.clear();
@@ -158,6 +166,8 @@ export class ClaudeAgent implements AgentAdapter {
     const { sessionId } = await forkSession(sourceId, { dir: o.cwd, ...(upTo ? { upToMessageId: upTo } : {}) });
     await this.start({ ...o, resume: sessionId });
     this.sessionId = sessionId;
+    // A fork's summary is its parent's title; the fork keeps its own "(fork)" title.
+    this.titled = true;
     return true;
   }
 
@@ -208,6 +218,28 @@ export class ClaudeAgent implements AgentAdapter {
         this.inTurn = false;
         this.host.exited((e as Error).message);
       }
+    }
+  }
+
+  /**
+   * Claude Code titles a session in the background after its first turn. The SDK has no event for
+   * it, so look at the session's summary a few times after each of the first turns.
+   */
+  private async lookForTitle() {
+    if (this.titled || this.titleChecks >= 3 || !this.cwd) return;
+    this.titleChecks++;
+    const id = this.sessionId;
+    if (!id) return;
+    for (const wait of this.titleWaits) {
+      if (wait) await new Promise((r) => setTimeout(r, wait).unref());
+      if (this.titled || this.sessionId !== id) return;
+      const info = await this.sessionInfo(id).catch(() => undefined);
+      const summary = info?.summary.trim();
+      // The summary falls back to the first prompt when there is no title yet.
+      if (!info || info.customTitle || !summary || summary === info.firstPrompt?.trim()) continue;
+      this.titled = true;
+      this.host.titled(summary);
+      return;
     }
   }
 
@@ -283,6 +315,7 @@ export class ClaudeAgent implements AgentAdapter {
         const outcome = this.interrupted ? 'interrupted' : m.subtype === 'success' ? 'completed' : 'failed';
         this.host.turnEnded(outcome, m.subtype === 'success' || this.interrupted ? undefined : m.subtype);
         this.interrupted = false;
+        void this.lookForTitle();
         return;
       }
     }

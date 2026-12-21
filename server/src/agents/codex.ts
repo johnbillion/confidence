@@ -26,6 +26,13 @@ export class CodexAgent implements AgentAdapter {
   private turnId: string | undefined;
   private config!: AgentConfig;
   private closing = false;
+  private cwd = '';
+  /** The first exchange of a new thread, used to title it. */
+  private firstPrompt: string | undefined;
+  private firstReply: string | undefined;
+  private titling = false;
+  /** Side threads that write a title, by thread id: the reply so far and what to call when done. */
+  private readonly side = new Map<string, { text: string; done: () => void }>();
 
   constructor(host: AgentHost) {
     this.host = host;
@@ -80,14 +87,18 @@ export class CodexAgent implements AgentAdapter {
 
   async start(o: AgentStartOptions): Promise<void> {
     const rpc = await this.boot(o);
+    this.cwd = o.cwd;
     const res = o.resume
       ? await rpc.request('thread/resume', { threadId: o.resume, ...this.threadParams(o), excludeTurns: true })
       : await rpc.request('thread/start', this.threadParams(o));
     this.threadId = res.thread.id;
+    // A resumed thread was titled, or had its chance, when it was new.
+    this.titling = !!o.resume || !!res.thread.name;
     this.host.emit({ type: 'agentState', state: 'ready' });
   }
 
   async startTurn(text: string, messageId: string): Promise<void> {
+    if (!this.titling && this.firstPrompt === undefined) this.firstPrompt = text;
     const p = policy[this.config.permissions];
     const res = await this.rpc!.request('turn/start', {
       threadId: this.threadId,
@@ -123,6 +134,8 @@ export class CodexAgent implements AgentAdapter {
     const rpc = await this.boot(o);
     const res = await rpc.request('thread/fork', { threadId: sourceId, ...(upTo ? { lastTurnId: upTo } : {}), ...this.threadParams(o), excludeTurns: true });
     this.threadId = res.thread.id;
+    this.cwd = o.cwd;
+    this.titling = true;
     this.host.emit({ type: 'agentState', state: 'ready' });
     return true;
   }
@@ -133,7 +146,51 @@ export class CodexAgent implements AgentAdapter {
     this.rpc = null;
   }
 
+  /**
+   * Codex doesn't title threads itself, so after the first turn a short ephemeral thread on the
+   * cheapest model writes one, and it is saved on the thread with `thread/name/set`.
+   */
+  private async makeTitle() {
+    const rpc = this.rpc;
+    const threadId = this.threadId;
+    if (!rpc || !threadId || !this.firstPrompt) return;
+    const exchange = `User: ${this.firstPrompt.slice(0, 2000)}\n\nAssistant: ${(this.firstReply ?? '').slice(0, 2000)}`;
+    try {
+      const model = await cheapModel(rpc);
+      const res = await rpc.request('thread/start', {
+        cwd: this.cwd,
+        approvalPolicy: 'never',
+        sandbox: 'read-only',
+        ephemeral: true,
+        baseInstructions: 'You write short titles for conversations. Reply with the title only: 3 to 7 words, sentence case, no quotes and no full stop.',
+        ...(model ? { model: model.id } : {}),
+      });
+      const sideId = res.thread.id as string;
+      const reply = new Promise<string>((resolve) => this.side.set(sideId, { text: '', done: () => resolve(this.side.get(sideId)?.text ?? '') }));
+      await rpc.request('turn/start', {
+        threadId: sideId,
+        input: [{ type: 'text', text: `Write a title for this conversation.\n\n${exchange}`, text_elements: [] }],
+        ...(model?.effort ? { effort: model.effort } : {}),
+      });
+      const title = cleanTitle(await withTimeout(reply, 60000));
+      this.side.delete(sideId);
+      if (!title || this.rpc !== rpc) return;
+      await rpc.request('thread/name/set', { threadId, name: title });
+      this.host.titled(title);
+    } catch (e) {
+      this.host.log(`Could not title the Codex thread: ${(e as Error).message}`);
+    }
+  }
+
+  private onSideNotification(method: string, p: any) {
+    const s = this.side.get(p.threadId);
+    if (!s) return;
+    if (method === 'item/completed' && p.item?.type === 'agentMessage') s.text += p.item.text ?? '';
+    if (method === 'turn/completed') s.done();
+  }
+
   private onNotification(method: string, p: any) {
+    if (p?.threadId && this.side.has(p.threadId)) return this.onSideNotification(method, p);
     if (p?.threadId && this.threadId && p.threadId !== this.threadId) return;
     const ref = p?.turnId as string | undefined;
     switch (method) {
@@ -143,8 +200,15 @@ export class CodexAgent implements AgentAdapter {
       case 'turn/completed': {
         const status = p.turn.status as string;
         this.host.turnEnded(status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed', p.turn.error?.message);
+        if (!this.titling && this.firstPrompt !== undefined && status === 'completed') {
+          this.titling = true;
+          void this.makeTitle();
+        }
         return;
       }
+      case 'thread/name/updated':
+        if (p.threadName) this.host.titled(p.threadName);
+        return;
       case 'item/agentMessage/delta':
         this.host.emit({ type: 'textDelta', itemId: p.itemId, delta: p.delta });
         return;
@@ -189,6 +253,7 @@ export class CodexAgent implements AgentAdapter {
   private itemCompleted(item: any, ref: string | undefined) {
     switch (item.type) {
       case 'agentMessage':
+        if (!this.titling && this.firstReply === undefined) this.firstReply = item.text;
         this.host.emit({ type: 'message', itemId: item.id, text: item.text }, ref);
         return;
       case 'reasoning': {
@@ -219,6 +284,35 @@ export class CodexAgent implements AgentAdapter {
       }
     }
   }
+}
+
+/** A small model for side jobs like titles: the first whose name says it is small, and its lowest effort. */
+async function cheapModel(rpc: JsonRpcProcess): Promise<{ id: string; effort?: string } | undefined> {
+  const res = await rpc.request('model/list', {}, 15000);
+  const models = res.data as { model: string; displayName: string; supportedReasoningEfforts: { reasoningEffort: string }[] }[];
+  const m = models.find((x) => /mini|nano|small|spark/i.test(`${x.model} ${x.displayName}`));
+  if (!m) return undefined;
+  const order = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+  const effort = m.supportedReasoningEfforts.map((e) => e.reasoningEffort).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
+  return { id: m.model, ...(effort ? { effort } : {}) };
+}
+
+/** First line only, without quotes, a trailing full stop or a "Title:" label. */
+export function cleanTitle(raw: string): string {
+  const line = raw.trim().split('\n').find((l) => l.trim()) ?? '';
+  return line
+    .replace(/^\s*(title\s*:\s*)/i, '')
+    .replace(/^["'“‘`*#\s]+|["'”’`*\s]+$/g, '')
+    .replace(/\.$/, '')
+    .slice(0, 80)
+    .trim();
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timed out')), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
 }
 
 let cachedInfo: Promise<AgentInfo> | null = null;

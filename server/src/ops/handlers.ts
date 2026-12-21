@@ -214,6 +214,7 @@ export const handlers: Handlers = {
       id: sessionId,
       ...(project.kind === 'project' ? { projectId: project.id } : {}),
       title: titleFromPrompt(prompt.trim() ? prompt : files.map((f) => f.input.name).join(', ')),
+      titleSource: 'prompt',
       status: 'idle',
       config: effective,
       createdAt: now,
@@ -254,7 +255,7 @@ export const handlers: Handlers = {
     const s = requireSession(app, sessionId);
     const t = title.trim();
     if (!t) throw invalid('Give a title');
-    app.store.updateSession(sessionId, { title: t });
+    app.store.updateSession(sessionId, { title: t, titleSource: 'user' });
     app.runtime.emit(sessionId, { type: 'titleChanged', title: t });
     app.changed('sessions', sessionId);
     return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: { sessionId, title: s.title }, description: `Renamed "${s.title}" to "${t}"` } };
@@ -314,6 +315,7 @@ export const handlers: Handlers = {
       id: newSessionId,
       ...(source.projectId ? { projectId: source.projectId } : {}),
       title: `${source.title} (fork)`,
+      titleSource: source.titleSource,
       status: 'idle',
       config: source.config,
       createdAt: now,

@@ -60,6 +60,7 @@ const host: AgentHost = {
     background = active;
     push({ kind: 'background', active });
   },
+  titled: (title) => push({ kind: 'titled', title }),
   exited: (detail) => {
     busy = false;
     push({ kind: 'exited', detail });

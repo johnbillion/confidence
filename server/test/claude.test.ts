@@ -9,15 +9,17 @@ function fakeHost() {
   const events: EventBody[] = [];
   const ended: { outcome: TurnOutcome; error?: string }[] = [];
   const background: boolean[] = [];
+  const titles: string[] = [];
   const host: AgentHost = {
     emit: (body) => void events.push(body),
     requestApproval: () => Promise.reject(new Error('not used')),
     turnEnded: (outcome, error) => void ended.push({ outcome, ...(error ? { error } : {}) }),
     backgroundWork: (active) => void background.push(active),
+    titled: (title) => void titles.push(title),
     exited: () => {},
     log: () => {},
   };
-  return { host, events, ended, background };
+  return { host, events, ended, background, titles };
 }
 
 const feed = (agent: ClaudeAgent, m: unknown) => (agent as unknown as { handle(m: unknown): void }).handle(m);
@@ -95,4 +97,34 @@ test('waiting on an ambient or unknown task is refused, listing the running ones
   assert.equal(r.isError, true);
   assert.match(r.content[0].text, /watch, nope.*checks/);
   assert.deepEqual(background, []);
+});
+
+test("Claude's generated title is passed on once it appears, but not the first prompt it falls back to", async () => {
+  const { host, titles } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  Object.assign(agent, { cwd: '/code/x', titleWaits: [0, 1, 1] });
+  const infos = [
+    { sessionId: 'native-1', summary: 'fix the bug please', firstPrompt: 'fix the bug please', lastModified: 1 },
+    { sessionId: 'native-1', summary: 'Fix the login bug', firstPrompt: 'fix the bug please', lastModified: 2 },
+  ];
+  agent.sessionInfo = async () => infos.shift() ?? infos[0];
+  feed(agent, assistant('msg_1', 'Fixed.'));
+  feed(agent, result());
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(titles, ['Fix the login bug']);
+  // Once titled, later turns don't look again.
+  feed(agent, result());
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(titles, ['Fix the login bug']);
+});
+
+test('a title the user set in Claude Code is left alone', async () => {
+  const { host, titles } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  Object.assign(agent, { cwd: '/code/x', titleWaits: [0] });
+  agent.sessionInfo = async () => ({ sessionId: 'native-1', summary: 'My name', customTitle: 'My name', firstPrompt: 'hi', lastModified: 1 });
+  feed(agent, assistant('msg_1', 'Hi.'));
+  feed(agent, result());
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(titles, []);
 });

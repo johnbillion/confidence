@@ -157,6 +157,10 @@ export class Runtime {
         run.background = active;
         this.updateRestingStatus(sessionId, run);
       },
+      titled: (title) => {
+        if (self && !isCurrent(self)) return;
+        this.agentTitle(sessionId, title);
+      },
       exited: (detail) => {
         if (self && !isCurrent(self)) return;
         run.adapter = null;
@@ -172,6 +176,15 @@ export class Runtime {
         self = a;
       },
     });
+  }
+
+  private agentTitle(sessionId: string, title: string) {
+    const t = title.replace(/\s+/g, ' ').trim().slice(0, 120);
+    const s = this.deps.store.getSession(sessionId);
+    if (!t || !s || s.titleSource === 'user' || s.title === t) return;
+    this.deps.store.updateSession(sessionId, { title: t, titleSource: 'agent' });
+    this.emit(sessionId, { type: 'titleChanged', title: t });
+    this.deps.sessionChanged(sessionId);
   }
 
   private createAdapter(sessionId: string, run: Run, agentId: string): AgentAdapter {

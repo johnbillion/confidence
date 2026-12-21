@@ -20,6 +20,8 @@ export type FakeStep =
   | { hang: true; ignoreInterrupt?: boolean }
   /** Report whether background work is running, as Claude does for background shells and watchers. */
   | { background: boolean }
+  /** Name the session, as Claude and ACP agents do. */
+  | { title: string }
   /** After this turn ends, wait `afterMs` and run `steps` as a turn the agent starts by itself. */
   | { later: FakeStep[]; afterMs?: number };
 
@@ -126,6 +128,8 @@ export class FakeAgent implements AgentAdapter {
           return;
         } else if ('background' in step) {
           this.host.backgroundWork(step.background);
+        } else if ('title' in step) {
+          this.host.titled(step.title);
         } else if ('hang' in step) {
           this.ignoreInterrupt = !!step.ignoreInterrupt;
           await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));

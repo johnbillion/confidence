@@ -35,6 +35,7 @@ export type HostEvent =
   | { kind: 'approval'; id: string; request: ApprovalRequest }
   | { kind: 'turnEnded'; outcome: TurnOutcome; error?: string }
   | { kind: 'background'; active: boolean }
+  | { kind: 'titled'; title: string }
   | { kind: 'exited'; detail: string };
 
 export interface Hello {
@@ -206,6 +207,9 @@ export class RemoteAgent implements AgentAdapter {
         break;
       case 'background':
         host.backgroundWork(e.active);
+        break;
+      case 'titled':
+        host.titled(e.title);
         break;
       case 'exited':
         host.exited(e.detail);
