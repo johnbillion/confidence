@@ -51,7 +51,10 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-/** A schedule being picked. [unit] is null for a single run. Weekdays use the server's numbering, 0 for Sunday. */
+/**
+ * A schedule being picked. [unit] is null for a single run. Weekdays use the server's numbering, 0 for Sunday.
+ * [startNow] makes a repeat start when it is saved instead of at [runAt]. A single run always uses [runAt].
+ */
 data class ScheduleChoice(
     val runAt: Long,
     val unit: RecurrenceUnit? = null,
@@ -59,16 +62,27 @@ data class ScheduleChoice(
     val weekdays: Set<Int> = emptySet(),
     val repeat: ScheduleRepeat = ScheduleRepeat.NewSession,
     val timeZone: String = ZoneId.systemDefault().id,
+    val startNow: Boolean = false,
 ) {
     fun recurrence(): Recurrence? = unit?.let { u ->
         Recurrence(every = every.toLong(), unit = u, weekdays = weekdays.takeIf { u == RecurrenceUnit.Week && it.isNotEmpty() }?.sorted()?.map { it.toLong() }, timeZone = timeZone)
     }
 
-    fun toInput() = ScheduleInput(runAt = runAt, recurrence = recurrence(), repeat = repeat)
+    val startsNow get() = unit != null && startNow
+
+    // The server starts a schedule with no run time now.
+    fun toInput() = ScheduleInput(runAt = runAt.takeUnless { startsNow }, recurrence = recurrence(), repeat = repeat)
+
+    /** "Every day from now", "Every day from tomorrow, 09:00", "Tomorrow, 09:00". */
+    fun describe(): String {
+        val r = recurrence() ?: return describeTime(runAt)
+        val from = if (startsNow) "now" else describeTime(runAt).let { t -> if (t.startsWith("Today") || t.startsWith("Tomorrow")) t.replaceFirstChar { it.lowercase() } else t }
+        return "${describeRecurrence(r)} from $from"
+    }
 
     companion object {
-        /** The next whole hour. */
-        fun default(now: Long = System.currentTimeMillis()) = ScheduleChoice(runAt = Instant.ofEpochMilli(now).truncatedTo(ChronoUnit.HOURS).plus(1, ChronoUnit.HOURS).toEpochMilli())
+        /** The next whole hour, or now for a repeat. */
+        fun default(now: Long = System.currentTimeMillis()) = ScheduleChoice(runAt = Instant.ofEpochMilli(now).truncatedTo(ChronoUnit.HOURS).plus(1, ChronoUnit.HOURS).toEpochMilli(), startNow = true)
 
         fun from(s: Schedule) = ScheduleChoice(
             runAt = s.runAt,
@@ -148,14 +162,22 @@ fun ScheduleDialog(
                 if (promptText != null) {
                     OutlinedTextField(promptText!!, { promptText = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth().testTag("schedule-prompt"))
                 }
-                Text("When", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { pickDate = true }, modifier = Modifier.testTag("schedule-date")) { Text(describeTime(choice.runAt).substringBefore(",")) }
-                    OutlinedButton(onClick = { pickTime = true }, modifier = Modifier.testTag("schedule-time")) {
-                        Text(at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)))
+                Text(if (choice.unit == null) "When" else "Starts", style = MaterialTheme.typography.labelLarge)
+                if (choice.unit != null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(choice.startNow, { choice = choice.copy(startNow = true) }, { Text("Now") }, Modifier.testTag("start-now"))
+                        FilterChip(!choice.startNow, { choice = choice.copy(startNow = false) }, { Text("At a time") }, Modifier.testTag("start-at"))
                     }
                 }
-                if (choice.runAt < System.currentTimeMillis()) Text("That time has passed, so it runs now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                if (!choice.startsNow) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { pickDate = true }, modifier = Modifier.testTag("schedule-date")) { Text(describeTime(choice.runAt).substringBefore(",")) }
+                        OutlinedButton(onClick = { pickTime = true }, modifier = Modifier.testTag("schedule-time")) {
+                            Text(at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)))
+                        }
+                    }
+                    if (choice.runAt < System.currentTimeMillis()) Text("That time has passed, so it runs now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
                 Text("Repeat", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(choice.unit == null, { choice = choice.copy(unit = null) }, { Text("Once") }, Modifier.testTag("repeat-once"))
@@ -189,7 +211,8 @@ fun ScheduleDialog(
                                 )
                             }
                         }
-                        if (choice.weekdays.isEmpty()) Text("With no days picked, it repeats on ${at.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())}s.", style = MaterialTheme.typography.bodySmall)
+                        val firstDay = if (choice.startsNow) ZonedDateTime.now(zone).dayOfWeek else at.dayOfWeek
+                        if (choice.weekdays.isEmpty()) Text("With no days picked, it repeats on ${firstDay.getDisplayName(TextStyle.FULL, Locale.getDefault())}s.", style = MaterialTheme.typography.bodySmall)
                     }
                     if (allowNewSession) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

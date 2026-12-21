@@ -41,4 +41,14 @@ class ScheduleTextTest {
         assertNull(c.copy(unit = null).toInput().recurrence)
         assertEquals(ScheduleRepeat.NewSession, c.toInput().repeat)
     }
+
+    @Test
+    fun aRepeatCanStartNow() {
+        val c = ScheduleChoice(runAt = 5, unit = RecurrenceUnit.Day, timeZone = "UTC", startNow = true)
+        assertNull(c.toInput().runAt)
+        assertEquals("Every day from now", c.describe())
+        assertEquals(5L, c.copy(startNow = false).toInput().runAt)
+        // A single run always has a time.
+        assertEquals(5L, c.copy(unit = null).toInput().runAt)
+    }
 }

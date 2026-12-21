@@ -2,7 +2,10 @@ import { useState } from 'preact/hooks';
 import type { Recurrence, RecurrenceUnit, Schedule, ScheduleInput, ScheduleRepeat } from '../../core/protocol.ts';
 import { Dialog } from './common.tsx';
 
-/** A schedule being picked. `unit` is absent for a single run. Weekdays use the server's numbering, 0 for Sunday. */
+/**
+ * A schedule being picked. `unit` is absent for a single run. Weekdays use the server's numbering, 0 for Sunday.
+ * `startNow` makes a repeat start when it is saved instead of at `runAt`. A single run always uses `runAt`.
+ */
 export interface ScheduleChoice {
   runAt: number;
   unit?: RecurrenceUnit;
@@ -10,7 +13,10 @@ export interface ScheduleChoice {
   weekdays: number[];
   repeat: ScheduleRepeat;
   timeZone: string;
+  startNow?: boolean;
 }
+
+export const startsNow = (c: ScheduleChoice) => !!c.unit && !!c.startNow;
 
 const UNITS: RecurrenceUnit[] = ['minute', 'hour', 'day', 'week', 'month'];
 // Monday first; 0 is Sunday on the wire.
@@ -18,12 +24,12 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0];
 
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** The next whole hour. */
+/** The next whole hour, or now for a repeat. */
 export function defaultChoice(now = Date.now(), repeat: ScheduleRepeat = 'newSession'): ScheduleChoice {
   const d = new Date(now);
   d.setMinutes(0, 0, 0);
   d.setHours(d.getHours() + 1);
-  return { runAt: d.getTime(), every: 1, weekdays: [], repeat, timeZone: localZone() };
+  return { runAt: d.getTime(), every: 1, weekdays: [], repeat, timeZone: localZone(), startNow: true };
 }
 
 export function choiceFrom(s: Schedule): ScheduleChoice {
@@ -45,7 +51,8 @@ export function choiceRecurrence(c: ScheduleChoice): Recurrence | undefined {
 
 export function choiceInput(c: ScheduleChoice): ScheduleInput {
   const recurrence = choiceRecurrence(c);
-  return { runAt: c.runAt, ...(recurrence ? { recurrence } : {}), repeat: c.repeat };
+  // The server starts a schedule with no run time now.
+  return { ...(startsNow(c) ? {} : { runAt: c.runAt }), ...(recurrence ? { recurrence } : {}), repeat: c.repeat };
 }
 
 const unitName = (u: RecurrenceUnit, plural: boolean) => (plural ? `${u}s` : u);
@@ -92,7 +99,8 @@ export function describeSchedule(s: Schedule, started: boolean): string {
 export function describeChoice(c: ScheduleChoice): string {
   const r = choiceRecurrence(c);
   const t = describeTime(c.runAt);
-  return r ? `${describeRecurrence(r)} from ${/^(Today|Tomorrow)/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t}` : t;
+  if (!r) return t;
+  return `${describeRecurrence(r)} from ${startsNow(c) ? 'now' : /^(Today|Tomorrow)/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t}`;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -127,13 +135,14 @@ export function ScheduleDialog(props: {
   const runAt = fromInputs(date, time);
   const every = /^\d+$/.test(everyText) ? Number(everyText) : NaN;
   const everyOk = every >= 1 && every <= 1000;
-  const valid = runAt !== null && (!choice.unit || everyOk) && (prompt === undefined || !!prompt.trim());
+  const now = startsNow(choice);
+  const valid = (now || runAt !== null) && (!choice.unit || everyOk) && (prompt === undefined || !!prompt.trim());
   const set = (p: Partial<ScheduleChoice>) => setChoice((c) => ({ ...c, ...p }));
   const toggleDay = (d: number) => set({ weekdays: choice.weekdays.includes(d) ? choice.weekdays.filter((x) => x !== d) : [...choice.weekdays, d] });
 
   const save = () => {
     if (!valid) return;
-    props.onSave({ ...choice, runAt: runAt!, every: choice.unit ? every : 1 }, prompt?.trim());
+    props.onSave({ ...choice, runAt: runAt ?? choice.runAt, every: choice.unit ? every : 1 }, prompt?.trim());
     props.onDismiss();
   };
 
@@ -166,12 +175,22 @@ export function ScheduleDialog(props: {
             <textarea class="text-field" data-testid="schedule-prompt" rows={3} value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} />
           </label>
         )}
-        <span class="label">When</span>
-        <div class="schedule-when">
-          <input type="date" class="text-field" data-testid="schedule-date" aria-label="Date" value={date} onInput={(e) => setDate(e.currentTarget.value)} />
-          <input type="time" class="text-field" data-testid="schedule-time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
-        </div>
-        {runAt !== null && runAt < Date.now() && <small class="error-text">That time has passed, so it runs now.</small>}
+        <span class="label">{choice.unit ? 'Starts' : 'When'}</span>
+        {choice.unit && (
+          <div class="chips">
+            {chip(!!choice.startNow, 'Now', 'start-now', () => set({ startNow: true }))}
+            {chip(!choice.startNow, 'At a time', 'start-at', () => set({ startNow: false }))}
+          </div>
+        )}
+        {!now && (
+          <>
+            <div class="schedule-when">
+              <input type="date" class="text-field" data-testid="schedule-date" aria-label="Date" value={date} onInput={(e) => setDate(e.currentTarget.value)} />
+              <input type="time" class="text-field" data-testid="schedule-time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+            </div>
+            {runAt !== null && runAt < Date.now() && <small class="error-text">That time has passed, so it runs now.</small>}
+          </>
+        )}
         <span class="label">Repeat</span>
         <div class="chips">
           {chip(!choice.unit, 'Once', 'repeat-once', () => setChoice(({ unit: _, ...c }) => c))}
@@ -196,7 +215,7 @@ export function ScheduleDialog(props: {
               <>
                 <span class="label">On</span>
                 <div class="chips">{WEEK.map((d) => chip(choice.weekdays.includes(d), weekdayName(d), `weekday-${d}`, () => toggleDay(d)))}</div>
-                {!choice.weekdays.length && runAt !== null && <small>With no days picked, it repeats on {weekdayName(new Date(runAt).getDay(), 'long')}s.</small>}
+                {!choice.weekdays.length && (now || runAt !== null) && <small>With no days picked, it repeats on {weekdayName((now ? new Date() : new Date(runAt!)).getDay(), 'long')}s.</small>}
               </>
             )}
             {props.allowNewSession && (

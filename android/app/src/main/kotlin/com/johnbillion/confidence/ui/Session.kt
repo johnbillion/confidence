@@ -241,7 +241,7 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
                 }
                 Pill(onClick = { scheduling = true }, modifier = Modifier.testTag("schedule-picker")) {
                     Icon(Icons.Default.Schedule, null, Modifier.size(18.dp))
-                    Text(schedule?.let { c -> c.recurrence()?.let { describeRecurrence(it) + " from " + describeTime(c.runAt) } ?: describeTime(c.runAt) } ?: "Start now")
+                    Text(schedule?.describe() ?: "Start now")
                 }
                 if (schedule != null) {
                     BarIconButton(Icons.Default.Close, "Start now instead", Modifier.testTag("schedule-clear")) { schedule = null }

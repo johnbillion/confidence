@@ -3,7 +3,7 @@ import { fireEvent, screen } from './ui.tsx';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Network } from '../src/core/platform.ts';
-import { operations, PROTOCOL_VERSION, type OperationName } from '../src/core/protocol.ts';
+import { operations, PROTOCOL_VERSION, type OperationName, type ScheduleInput } from '../src/core/protocol.ts';
 import { sessionLinkText } from '../src/core/links.ts';
 import { absent, allTestIds, byTestId, eventually, gone, launch, settle, type Launched } from './ui.tsx';
 
@@ -512,13 +512,35 @@ await run('a repeating new session picks its unit, interval and weekdays', async
   fireEvent.click(byTestId('repeat-same-session'));
   fireEvent.click(byTestId('schedule-save'));
   await eventually(() => gone('schedule-dialog'));
-  assert.match(byTestId('schedule-picker').textContent ?? '', /^Every 2 weeks on .+, .+ from /);
+  assert.match(byTestId('schedule-picker').textContent ?? '', /^Every 2 weeks on .+, .+ from now$/);
   fireEvent.click(byTestId('send'));
   await eventually(() => assert.equal(onlySession(t).status, 'scheduled'));
+  // A repeat starts now unless a time is picked, which the server takes as no run time.
+  assert.equal((ranInput(t, 'sessions.create')?.schedule as ScheduleInput | undefined)?.runAt, undefined);
   const s = onlySession(t).schedule!;
   assert.equal(s.repeat, 'sameSession');
   assert.deepEqual({ every: s.recurrence?.every, unit: s.recurrence?.unit, weekdays: s.recurrence?.weekdays }, { every: 2, unit: 'week', weekdays: [1, 5] });
   assert.equal(s.recurrence?.timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+});
+
+await run('a repeating new session can start at a picked time', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', 'daily report');
+  fireEvent.click(byTestId('schedule-picker'));
+  await eventually(() => byTestId('schedule-dialog'));
+  fireEvent.click(byTestId('repeat-day'));
+  gone('schedule-date');
+  fireEvent.click(byTestId('start-at'));
+  const when = tomorrowAt930();
+  type('schedule-date', when.date);
+  type('schedule-time', when.time);
+  fireEvent.click(byTestId('schedule-save'));
+  await eventually(() => gone('schedule-dialog'));
+  assert.match(byTestId('schedule-picker').textContent ?? '', /^Every day from tomorrow, /);
+  fireEvent.click(byTestId('send'));
+  await eventually(() => assert.equal(onlySession(t).schedule?.runAt, when.at));
 });
 
 await run('edit and cancel a scheduled session', async (t) => {
