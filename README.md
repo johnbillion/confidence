@@ -123,3 +123,15 @@ Sessions without a project run in `~/.confidence/home`, one hidden folder shared
 It has its own `AGENTS.md` (no `CLAUDE.md`; Claude gets the same text as extra instructions),
 `skills/` and `memory/`. It is a git repository, and the server commits after each turn so changes
 can be undone.
+
+## Scheduled sessions
+
+In New session, tap "Start now" (or long press Send and pick "Schedule…") to start the session
+later, and optionally repeat it every so many minutes, hours, days, weeks or months. A repeat can
+start a new session each time or send the prompt again in the same session. Until it starts, the
+session shows as Scheduled; open it to edit the schedule or cancel it. In a session that has
+started, long press Send and pick "Schedule…" to send the typed message later or on a repeat; the
+card above the message box edits or stops it.
+
+Schedules are kept on the server. If the server is off when a run is due, it runs once when the
+server starts and skips any other runs it missed.

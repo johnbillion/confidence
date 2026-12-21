@@ -11,6 +11,7 @@ import type { AgentConfig, AgentInfo, Project, Session } from './generated/proto
 import { Settings, settingDefinitions } from './settings.ts';
 import { Terminals } from './terminals.ts';
 import { Runtime } from './runtime.ts';
+import { Scheduler } from './scheduler.ts';
 import { removeSessionAttachments } from './attachments.ts';
 import { Dispatcher } from './ops/dispatch.ts';
 import type { AgentFactory, AgentStartOptions } from './agents/types.ts';
@@ -48,6 +49,7 @@ export class App {
   readonly settings: Settings;
   readonly terminals: Terminals;
   readonly runtime: Runtime;
+  readonly scheduler: Scheduler;
   readonly dispatcher: Dispatcher;
   readonly push: PushSender;
   readonly tailscale: Tailscale;
@@ -96,6 +98,7 @@ export class App {
       onApproval: (s, title) => void this.notify(s, title, 'approval'),
       onTurnEnded: (s, outcome) => this.afterTurn(s, outcome),
     });
+    this.scheduler = new Scheduler(this);
     this.dispatcher = new Dispatcher(this);
   }
 
@@ -151,6 +154,7 @@ export class App {
     this.purgeTrash();
     this.purgeTimer = setInterval(() => this.purgeTrash(), 60 * 60 * 1000);
     this.purgeTimer.unref();
+    this.scheduler.start();
   }
 
   get homeProjectPath(): string {
@@ -277,6 +281,7 @@ export class App {
   /** With `detachAgents`, agents in their own processes keep running for the next server. */
   async close(options: { detachAgents?: boolean } = {}): Promise<void> {
     if (this.purgeTimer) clearInterval(this.purgeTimer);
+    this.scheduler.stop();
     await this.runtime.shutdown(options.detachAgents);
     this.terminals.closeAll();
     this.events.close();

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -105,6 +106,7 @@ fun sessionStatusLabel(s: Session, draft: Boolean, unsent: Boolean = false) = wh
         SessionStatus.Background -> "Background"
         SessionStatus.Settled -> "Settled"
         SessionStatus.Error -> "Error"
+        SessionStatus.Scheduled -> "Scheduled"
     }
 }
 
@@ -118,6 +120,7 @@ fun sessionStatusIcon(s: Session, draft: Boolean, unsent: Boolean = false): Imag
         SessionStatus.Background -> Icons.Filled.HourglassTop
         SessionStatus.Settled -> Icons.Filled.CheckCircle
         SessionStatus.Error -> Icons.Filled.Error
+        SessionStatus.Scheduled -> Icons.Outlined.Schedule
     }
 }
 
@@ -335,6 +338,7 @@ fun opLabel(op: String) = when (op) {
     "sessions.send" -> "Sending"
     "sessions.configure" -> "Changing agent settings"
     "sessions.rename" -> "Renaming"
+    "sessions.schedule" -> "Changing the schedule"
     "sessions.settle" -> "Settling"
     "sessions.reopen" -> "Reopening"
     "sessions.delete" -> "Deleting"

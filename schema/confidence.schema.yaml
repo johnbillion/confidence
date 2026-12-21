@@ -149,8 +149,68 @@ $defs:
 
   SessionStatus:
     type: string
-    description: "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself."
-    enum: [idle, running, waiting, background, settled, error]
+    description: "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`."
+    enum: [idle, running, waiting, background, settled, error, scheduled]
+
+  RecurrenceUnit:
+    type: string
+    enum: [minute, hour, day, week, month]
+
+  Recurrence:
+    type: object
+    description: How often a schedule repeats. Runs are counted from the schedule's first run in `timeZone`, so a daily run keeps its local time through daylight saving changes, and a monthly run on the 31st runs on the last day of shorter months.
+    properties:
+      every:
+        type: integer
+        description: Between 1 and 1000.
+      unit:
+        $ref: '#/$defs/RecurrenceUnit'
+      weekdays:
+        type: array
+        items: {type: integer}
+        description: Only with `week`. The days it runs on, 0 for Sunday to 6 for Saturday, at the first run's time of day.
+      timeZone:
+        type: string
+        description: An IANA time zone, for example `Europe/London`.
+    required: [every, unit, timeZone]
+
+  ScheduleRepeat:
+    type: string
+    description: "`newSession` starts a new session for each run. `sameSession` sends the prompt to the same session each time."
+    enum: [newSession, sameSession]
+
+  ScheduleInput:
+    type: object
+    properties:
+      runAt:
+        type: integer
+        description: When to send the prompt, in milliseconds since the epoch. Absent or in the past means now.
+      recurrence:
+        $ref: '#/$defs/Recurrence'
+        description: Absent for a single run.
+      repeat:
+        $ref: '#/$defs/ScheduleRepeat'
+        description: When absent, `sessions.schedule` keeps the current setting. Otherwise it is `newSession` for a session that has not started yet and `sameSession` for one that has.
+
+  Schedule:
+    type: object
+    description: A prompt that waits to be sent at `runAt`. A server that was off when a run was due runs it once when it starts and skips any other runs it missed.
+    properties:
+      runAt:
+        type: integer
+        description: The next run.
+      prompt:
+        type: string
+      attachments:
+        type: array
+        items: {$ref: '#/$defs/Attachment'}
+      recurrence:
+        $ref: '#/$defs/Recurrence'
+      repeat:
+        $ref: '#/$defs/ScheduleRepeat'
+      lastRunAt:
+        type: integer
+    required: [runAt, prompt, repeat]
 
   ForkMethod:
     type: string
@@ -192,6 +252,9 @@ $defs:
         type: integer
       forkedFrom:
         $ref: '#/$defs/ForkInfo'
+      schedule:
+        $ref: '#/$defs/Schedule'
+        description: Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored.
       trashedAt:
         type: integer
       purgeAt:
@@ -1081,7 +1144,7 @@ x-operations:
     kind: create
     removedBy: sessions.delete
     agent: allow
-    description: Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.
+    description: Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.
     input:
       type: object
       properties:
@@ -1095,6 +1158,7 @@ x-operations:
         attachments:
           type: array
           items: {$ref: '#/$defs/AttachmentInput'}
+        schedule: {$ref: '#/$defs/ScheduleInput'}
       required: [sessionId, prompt]
     output:
       type: object
@@ -1172,6 +1236,24 @@ x-operations:
         sessionId: {type: string}
         title: {type: string}
       required: [sessionId, title]
+    output:
+      type: object
+      properties:
+        session: {$ref: '#/$defs/Session'}
+      required: [session]
+
+  sessions.schedule:
+    kind: reversible
+    undo: sessions.schedule
+    agent: ask
+    description: Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.
+    input:
+      type: object
+      properties:
+        sessionId: {type: string}
+        schedule: {$ref: '#/$defs/ScheduleInput'}
+        prompt: {type: string}
+      required: [sessionId]
     output:
       type: object
       properties:

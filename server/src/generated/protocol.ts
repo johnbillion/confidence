@@ -70,8 +70,44 @@ export type FsEntry = {
   isGitRepo?: boolean;
 };
 
-/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. */
-export type SessionStatus = "idle" | "running" | "waiting" | "background" | "settled" | "error";
+/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`. */
+export type SessionStatus = "idle" | "running" | "waiting" | "background" | "settled" | "error" | "scheduled";
+
+export type RecurrenceUnit = "minute" | "hour" | "day" | "week" | "month";
+
+/** How often a schedule repeats. Runs are counted from the schedule's first run in `timeZone`, so a daily run keeps its local time through daylight saving changes, and a monthly run on the 31st runs on the last day of shorter months. */
+export type Recurrence = {
+  /** Between 1 and 1000. */
+  every: number;
+  unit: RecurrenceUnit;
+  /** Only with `week`. The days it runs on, 0 for Sunday to 6 for Saturday, at the first run's time of day. */
+  weekdays?: number[];
+  /** An IANA time zone, for example `Europe/London`. */
+  timeZone: string;
+};
+
+/** `newSession` starts a new session for each run. `sameSession` sends the prompt to the same session each time. */
+export type ScheduleRepeat = "newSession" | "sameSession";
+
+export type ScheduleInput = {
+  /** When to send the prompt, in milliseconds since the epoch. Absent or in the past means now. */
+  runAt?: number;
+  /** Absent for a single run. */
+  recurrence?: Recurrence;
+  /** When absent, `sessions.schedule` keeps the current setting. Otherwise it is `newSession` for a session that has not started yet and `sameSession` for one that has. */
+  repeat?: ScheduleRepeat;
+};
+
+/** A prompt that waits to be sent at `runAt`. A server that was off when a run was due runs it once when it starts and skips any other runs it missed. */
+export type Schedule = {
+  /** The next run. */
+  runAt: number;
+  prompt: string;
+  attachments?: Attachment[];
+  recurrence?: Recurrence;
+  repeat: ScheduleRepeat;
+  lastRunAt?: number;
+};
 
 export type ForkMethod = "native" | "replay";
 
@@ -94,6 +130,8 @@ export type Session = {
   lastActivityAt: number;
   lastSequence: number;
   forkedFrom?: ForkInfo;
+  /** Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored. */
+  schedule?: Schedule;
   trashedAt?: number;
   purgeAt?: number;
 };
@@ -631,6 +669,7 @@ export type SessionsCreateInput = {
   messageId?: string;
   config?: AgentConfigPatch;
   attachments?: AttachmentInput[];
+  schedule?: ScheduleInput;
 };
 
 export type SessionsCreateOutput = {
@@ -675,6 +714,16 @@ export type SessionsRenameInput = {
 };
 
 export type SessionsRenameOutput = {
+  session: Session;
+};
+
+export type SessionsScheduleInput = {
+  sessionId: string;
+  schedule?: ScheduleInput;
+  prompt?: string;
+};
+
+export type SessionsScheduleOutput = {
   session: Session;
 };
 
@@ -862,6 +911,7 @@ export interface OperationMap {
   "sessions.stop": { input: SessionsStopInput; output: SessionsStopOutput };
   "sessions.configure": { input: SessionsConfigureInput; output: SessionsConfigureOutput };
   "sessions.rename": { input: SessionsRenameInput; output: SessionsRenameOutput };
+  "sessions.schedule": { input: SessionsScheduleInput; output: SessionsScheduleOutput };
   "sessions.settle": { input: SessionsSettleInput; output: SessionsSettleOutput };
   "sessions.reopen": { input: SessionsReopenInput; output: SessionsReopenOutput };
   "sessions.delete": { input: SessionsDeleteInput; output: SessionsDeleteOutput };
@@ -912,11 +962,12 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest activity first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
   "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session, with a link that opens it in the app.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
-  "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
+  "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
   "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
   "sessions.stop": {"name":"sessions.stop","kind":"change","agent":"deny","setting":false,"description":"Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.","inputType":"SessionsStopInput","outputType":"SessionsStopOutput"},
   "sessions.configure": {"name":"sessions.configure","kind":"reversible","agent":"ask","setting":true,"undo":"sessions.configure","description":"Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.","inputType":"SessionsConfigureInput","outputType":"SessionsConfigureOutput"},
   "sessions.rename": {"name":"sessions.rename","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.rename","description":"Change a session's title.","inputType":"SessionsRenameInput","outputType":"SessionsRenameOutput"},
+  "sessions.schedule": {"name":"sessions.schedule","kind":"reversible","agent":"ask","setting":false,"undo":"sessions.schedule","description":"Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.","inputType":"SessionsScheduleInput","outputType":"SessionsScheduleOutput"},
   "sessions.settle": {"name":"sessions.settle","kind":"reversible","agent":"deny","setting":false,"undo":"sessions.reopen","description":"Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.","inputType":"SessionsSettleInput","outputType":"SessionsSettleOutput"},
   "sessions.reopen": {"name":"sessions.reopen","kind":"reversible","agent":"deny","setting":false,"undo":"sessions.settle","description":"Reopen a settled session without sending a message. The agent starts again with the next message; terminals closed by settling stay closed.","inputType":"SessionsReopenInput","outputType":"SessionsReopenOutput"},
   "sessions.delete": {"name":"sessions.delete","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.restore","description":"Move a session to the trash. The trash empties after 30 days.","inputType":"SessionsDeleteInput","outputType":"SessionsDeleteOutput"},
@@ -1146,14 +1197,112 @@ export const schemaTypes: Record<string, unknown> = {
   },
   "SessionStatus": {
     "type": "string",
-    "description": "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself.",
+    "description": "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`.",
     "enum": [
       "idle",
       "running",
       "waiting",
       "background",
       "settled",
-      "error"
+      "error",
+      "scheduled"
+    ]
+  },
+  "RecurrenceUnit": {
+    "type": "string",
+    "enum": [
+      "minute",
+      "hour",
+      "day",
+      "week",
+      "month"
+    ]
+  },
+  "Recurrence": {
+    "type": "object",
+    "description": "How often a schedule repeats. Runs are counted from the schedule's first run in `timeZone`, so a daily run keeps its local time through daylight saving changes, and a monthly run on the 31st runs on the last day of shorter months.",
+    "properties": {
+      "every": {
+        "type": "integer",
+        "description": "Between 1 and 1000."
+      },
+      "unit": {
+        "$ref": "#/$defs/RecurrenceUnit"
+      },
+      "weekdays": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "description": "Only with `week`. The days it runs on, 0 for Sunday to 6 for Saturday, at the first run's time of day."
+      },
+      "timeZone": {
+        "type": "string",
+        "description": "An IANA time zone, for example `Europe/London`."
+      }
+    },
+    "required": [
+      "every",
+      "unit",
+      "timeZone"
+    ]
+  },
+  "ScheduleRepeat": {
+    "type": "string",
+    "description": "`newSession` starts a new session for each run. `sameSession` sends the prompt to the same session each time.",
+    "enum": [
+      "newSession",
+      "sameSession"
+    ]
+  },
+  "ScheduleInput": {
+    "type": "object",
+    "properties": {
+      "runAt": {
+        "type": "integer",
+        "description": "When to send the prompt, in milliseconds since the epoch. Absent or in the past means now."
+      },
+      "recurrence": {
+        "$ref": "#/$defs/Recurrence",
+        "description": "Absent for a single run."
+      },
+      "repeat": {
+        "$ref": "#/$defs/ScheduleRepeat",
+        "description": "When absent, `sessions.schedule` keeps the current setting. Otherwise it is `newSession` for a session that has not started yet and `sameSession` for one that has."
+      }
+    }
+  },
+  "Schedule": {
+    "type": "object",
+    "description": "A prompt that waits to be sent at `runAt`. A server that was off when a run was due runs it once when it starts and skips any other runs it missed.",
+    "properties": {
+      "runAt": {
+        "type": "integer",
+        "description": "The next run."
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "attachments": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Attachment"
+        }
+      },
+      "recurrence": {
+        "$ref": "#/$defs/Recurrence"
+      },
+      "repeat": {
+        "$ref": "#/$defs/ScheduleRepeat"
+      },
+      "lastRunAt": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "runAt",
+      "prompt",
+      "repeat"
     ]
   },
   "ForkMethod": {
@@ -1216,6 +1365,10 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "forkedFrom": {
         "$ref": "#/$defs/ForkInfo"
+      },
+      "schedule": {
+        "$ref": "#/$defs/Schedule",
+        "description": "Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored."
       },
       "trashedAt": {
         "type": "integer"
@@ -2969,6 +3122,9 @@ export const schemaTypes: Record<string, unknown> = {
         "items": {
           "$ref": "#/$defs/AttachmentInput"
         }
+      },
+      "schedule": {
+        "$ref": "#/$defs/ScheduleInput"
       }
     },
     "required": [
@@ -3095,6 +3251,34 @@ export const schemaTypes: Record<string, unknown> = {
     ]
   },
   "SessionsRenameOutput": {
+    "type": "object",
+    "properties": {
+      "session": {
+        "$ref": "#/$defs/Session"
+      }
+    },
+    "required": [
+      "session"
+    ]
+  },
+  "SessionsScheduleInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "schedule": {
+        "$ref": "#/$defs/ScheduleInput"
+      },
+      "prompt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "sessionId"
+    ]
+  },
+  "SessionsScheduleOutput": {
     "type": "object",
     "properties": {
       "session": {

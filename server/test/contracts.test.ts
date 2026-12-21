@@ -205,6 +205,26 @@ const contracts: Contracts = {
       expect: (o) => assert.deepEqual(o.session.config, { agent: 'fake', permissions: 'ask', model: 'fake-large', effort: 'high' }),
     },
     { name: 'refuses an unknown agent', input: () => ({ sessionId: newId('s-'), prompt: 'x', config: { agent: 'nope' } }), error: 'invalid_input' },
+    {
+      name: 'waits for a scheduled time without starting the agent',
+      input: (c) => ({ sessionId: newId('s-'), prompt: 'Later', schedule: { runAt: c.server.app.clock.now() + 3_600_000, recurrence: { every: 1, unit: 'day', timeZone: 'Europe/London' } } }),
+      expect: (o, c) => {
+        assert.equal(o.session.status, 'scheduled');
+        assert.equal(o.session.lastSequence, 0);
+        assert.deepEqual(o.session.schedule && { prompt: o.session.schedule.prompt, repeat: o.session.schedule.repeat }, { prompt: 'Later', repeat: 'newSession' });
+        assert.equal(c.server.app.events.read(o.session.id, 0).length, 0);
+      },
+    },
+    {
+      name: 'starts at once when the scheduled time has passed, and keeps a repeat',
+      input: (c) => ({ sessionId: newId('s-'), prompt: 'Now', schedule: { runAt: c.server.app.clock.now() - 1000, recurrence: { every: 1, unit: 'hour', timeZone: 'UTC' }, repeat: 'sameSession' } }),
+      expect: async (o, c) => {
+        assert.notEqual(o.session.status, 'scheduled');
+        assert.ok(o.session.schedule && o.session.schedule.runAt > c.server.app.clock.now());
+        await waitForEvent(c.server.app, o.session.id, turnEnded);
+      },
+    },
+    { name: 'refuses a bad time zone', input: () => ({ sessionId: newId('s-'), prompt: 'x', schedule: { recurrence: { every: 1, unit: 'day', timeZone: 'Mars/Olympus' } } }), error: 'invalid_input' },
   ],
   'sessions.send': [
     {
@@ -248,6 +268,54 @@ const contracts: Contracts = {
     },
   ],
   'sessions.rename': [{ name: 'renames', input: async (c) => ({ sessionId: await c.session(), title: 'New title' }), expect: (o) => assert.equal(o.session.title, 'New title') }],
+  'sessions.schedule': [
+    {
+      name: 'repeats a prompt in a session that has started',
+      input: async (c) => ({ sessionId: await c.session(), prompt: 'Check again', schedule: { runAt: c.server.app.clock.now() + 3_600_000, recurrence: { every: 2, unit: 'week', weekdays: [1, 5], timeZone: 'UTC' } } }),
+      expect: (o) => {
+        assert.equal(o.session.status, 'idle');
+        assert.equal(o.session.schedule?.repeat, 'sameSession');
+        assert.equal(o.session.schedule?.prompt, 'Check again');
+      },
+    },
+    {
+      name: 'moves a session that has not started yet and keeps its prompt',
+      input: async (c) => {
+        const sessionId = newId('s-');
+        await c.run('sessions.create', { sessionId, prompt: 'Tomorrow', schedule: { runAt: c.server.app.clock.now() + 3_600_000 } });
+        return { sessionId, schedule: { runAt: c.server.app.clock.now() + 7_200_000 } };
+      },
+      expect: (o, c) => {
+        assert.equal(o.session.status, 'scheduled');
+        assert.equal(o.session.schedule?.prompt, 'Tomorrow');
+        assert.ok(o.session.schedule!.runAt > c.server.app.clock.now() + 3_600_000);
+      },
+    },
+    {
+      name: 'stops a repeat',
+      input: async (c) => {
+        const sessionId = await c.session();
+        await c.run('sessions.schedule', { sessionId, prompt: 'x', schedule: { runAt: c.server.app.clock.now() + 60_000 } });
+        return { sessionId };
+      },
+      expect: (o) => assert.equal(o.session.schedule, undefined),
+    },
+    {
+      name: 'refuses to clear the schedule of a session that has not started',
+      input: async (c) => {
+        const sessionId = newId('s-');
+        await c.run('sessions.create', { sessionId, prompt: 'Later', schedule: { runAt: c.server.app.clock.now() + 3_600_000 } });
+        return { sessionId };
+      },
+      error: 'invalid_input',
+    },
+    {
+      name: 'refuses a new session per run for a session that has started',
+      input: async (c) => ({ sessionId: await c.session(), prompt: 'x', schedule: { recurrence: { every: 1, unit: 'day', timeZone: 'UTC' }, repeat: 'newSession' } }),
+      error: 'invalid_input',
+    },
+    { name: 'needs a prompt for a new schedule', input: async (c) => ({ sessionId: await c.session(), schedule: { runAt: c.server.app.clock.now() + 60_000 } }), error: 'invalid_input' },
+  ],
   'sessions.settle': [{ name: 'settles and keeps history', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => { assert.equal(o.session.status, 'settled'); assert.ok(o.session.lastSequence > 0); } }],
   'sessions.reopen': [
     {

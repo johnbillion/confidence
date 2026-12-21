@@ -80,6 +80,13 @@ scenarios:
       - expect: {undoResult: notUndoable, outbox: [{op: sessions.create, status: queued}]}
       - network: online
       - expect: {serverRan: [sessions.create], server: {activeSessions: [s9]}, undoOffered: 0}
+  - id: create.sessions.create.scheduled
+    title: Schedule a session; it waits without starting, and sessions.delete cancels it
+    steps:
+      - user: {op: sessions.create, input: {sessionId: s9, prompt: hello, messageId: m1, schedule: {runAt: 9000}}}
+      - expect: {server: {activeSessions: [s9], sessions: {s9: {status: scheduled, runAt: 9000}}}, undoOffered: 0}
+      - user: {op: sessions.delete, input: {sessionId: s9}}
+      - expect: {server: {activeSessions: []}, serverRan: [sessions.create, sessions.delete]}
 
   # ---------------------------------------------------------------- sessions.fork
   - id: create.sessions.fork.online

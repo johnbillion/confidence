@@ -94,7 +94,7 @@ data class FsEntry(
     val isGitRepo: Boolean? = null,
 )
 
-/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. */
+/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`. */
 @Serializable
 enum class SessionStatus(val wire: String) {
     @SerialName("idle") Idle("idle"),
@@ -102,8 +102,59 @@ enum class SessionStatus(val wire: String) {
     @SerialName("waiting") Waiting("waiting"),
     @SerialName("background") Background("background"),
     @SerialName("settled") Settled("settled"),
-    @SerialName("error") Error("error");
+    @SerialName("error") Error("error"),
+    @SerialName("scheduled") Scheduled("scheduled");
 }
+
+@Serializable
+enum class RecurrenceUnit(val wire: String) {
+    @SerialName("minute") Minute("minute"),
+    @SerialName("hour") Hour("hour"),
+    @SerialName("day") Day("day"),
+    @SerialName("week") Week("week"),
+    @SerialName("month") Month("month");
+}
+
+/** How often a schedule repeats. Runs are counted from the schedule's first run in `timeZone`, so a daily run keeps its local time through daylight saving changes, and a monthly run on the 31st runs on the last day of shorter months. */
+@Serializable
+data class Recurrence(
+    /** Between 1 and 1000. */
+    val every: Long,
+    val unit: RecurrenceUnit,
+    /** Only with `week`. The days it runs on, 0 for Sunday to 6 for Saturday, at the first run's time of day. */
+    val weekdays: List<Long>? = null,
+    /** An IANA time zone, for example `Europe/London`. */
+    val timeZone: String,
+)
+
+/** `newSession` starts a new session for each run. `sameSession` sends the prompt to the same session each time. */
+@Serializable
+enum class ScheduleRepeat(val wire: String) {
+    @SerialName("newSession") NewSession("newSession"),
+    @SerialName("sameSession") SameSession("sameSession");
+}
+
+@Serializable
+data class ScheduleInput(
+    /** When to send the prompt, in milliseconds since the epoch. Absent or in the past means now. */
+    val runAt: Long? = null,
+    /** Absent for a single run. */
+    val recurrence: Recurrence? = null,
+    /** When absent, `sessions.schedule` keeps the current setting. Otherwise it is `newSession` for a session that has not started yet and `sameSession` for one that has. */
+    val repeat: ScheduleRepeat? = null,
+)
+
+/** A prompt that waits to be sent at `runAt`. A server that was off when a run was due runs it once when it starts and skips any other runs it missed. */
+@Serializable
+data class Schedule(
+    /** The next run. */
+    val runAt: Long,
+    val prompt: String,
+    val attachments: List<Attachment>? = null,
+    val recurrence: Recurrence? = null,
+    val repeat: ScheduleRepeat,
+    val lastRunAt: Long? = null,
+)
 
 @Serializable
 enum class ForkMethod(val wire: String) {
@@ -132,6 +183,8 @@ data class Session(
     val lastActivityAt: Long,
     val lastSequence: Long,
     val forkedFrom: ForkInfo? = null,
+    /** Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored. */
+    val schedule: Schedule? = null,
     val trashedAt: Long? = null,
     val purgeAt: Long? = null,
 )
@@ -825,6 +878,7 @@ data class SessionsCreateInput(
     val messageId: String? = null,
     val config: AgentConfigPatch? = null,
     val attachments: List<AttachmentInput>? = null,
+    val schedule: ScheduleInput? = null,
 )
 
 @Serializable
@@ -878,6 +932,18 @@ data class SessionsRenameInput(
 
 @Serializable
 data class SessionsRenameOutput(
+    val session: Session,
+)
+
+@Serializable
+data class SessionsScheduleInput(
+    val sessionId: String,
+    val schedule: ScheduleInput? = null,
+    val prompt: String? = null,
+)
+
+@Serializable
+data class SessionsScheduleOutput(
     val session: Session,
 )
 
@@ -1115,6 +1181,7 @@ object Operations {
     const val SESSIONS_STOP: String = "sessions.stop"
     const val SESSIONS_CONFIGURE: String = "sessions.configure"
     const val SESSIONS_RENAME: String = "sessions.rename"
+    const val SESSIONS_SCHEDULE: String = "sessions.schedule"
     const val SESSIONS_SETTLE: String = "sessions.settle"
     const val SESSIONS_REOPEN: String = "sessions.reopen"
     const val SESSIONS_DELETE: String = "sessions.delete"
@@ -1150,11 +1217,12 @@ object Operations {
         OperationSpec("sessions.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.", SessionsListInput.serializer(), SessionsListOutput.serializer()),
         OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get one session, with a link that opens it in the app.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
         OperationSpec("sessions.events", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", SessionsEventsInput.serializer(), SessionsEventsOutput.serializer()),
-        OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
+        OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
         OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),
         OperationSpec("sessions.stop", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", SessionsStopInput.serializer(), SessionsStopOutput.serializer()),
         OperationSpec("sessions.configure", OperationKind.Reversible, AgentPolicy.Ask, true, "sessions.configure", null, null, "Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.", SessionsConfigureInput.serializer(), SessionsConfigureOutput.serializer()),
         OperationSpec("sessions.rename", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.rename", null, null, "Change a session's title.", SessionsRenameInput.serializer(), SessionsRenameOutput.serializer()),
+        OperationSpec("sessions.schedule", OperationKind.Reversible, AgentPolicy.Ask, false, "sessions.schedule", null, null, "Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.", SessionsScheduleInput.serializer(), SessionsScheduleOutput.serializer()),
         OperationSpec("sessions.settle", OperationKind.Reversible, AgentPolicy.Deny, false, "sessions.reopen", null, null, "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.", SessionsSettleInput.serializer(), SessionsSettleOutput.serializer()),
         OperationSpec("sessions.reopen", OperationKind.Reversible, AgentPolicy.Deny, false, "sessions.settle", null, null, "Reopen a settled session without sending a message. The agent starts again with the next message; terminals closed by settling stay closed.", SessionsReopenInput.serializer(), SessionsReopenOutput.serializer()),
         OperationSpec("sessions.delete", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.restore", null, null, "Move a session to the trash. The trash empties after 30 days.", SessionsDeleteInput.serializer(), SessionsDeleteOutput.serializer()),
@@ -1189,6 +1257,11 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "ProjectIconInfo" to ProjectIconInfo.serializer(),
     "FsEntry" to FsEntry.serializer(),
     "SessionStatus" to SessionStatus.serializer(),
+    "RecurrenceUnit" to RecurrenceUnit.serializer(),
+    "Recurrence" to Recurrence.serializer(),
+    "ScheduleRepeat" to ScheduleRepeat.serializer(),
+    "ScheduleInput" to ScheduleInput.serializer(),
+    "Schedule" to Schedule.serializer(),
     "ForkMethod" to ForkMethod.serializer(),
     "ForkInfo" to ForkInfo.serializer(),
     "Session" to Session.serializer(),
@@ -1295,6 +1368,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "SessionsConfigureOutput" to SessionsConfigureOutput.serializer(),
     "SessionsRenameInput" to SessionsRenameInput.serializer(),
     "SessionsRenameOutput" to SessionsRenameOutput.serializer(),
+    "SessionsScheduleInput" to SessionsScheduleInput.serializer(),
+    "SessionsScheduleOutput" to SessionsScheduleOutput.serializer(),
     "SessionsSettleInput" to SessionsSettleInput.serializer(),
     "SessionsSettleOutput" to SessionsSettleOutput.serializer(),
     "SessionsReopenInput" to SessionsReopenInput.serializer(),

@@ -27,6 +27,9 @@ import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
 import com.johnbillion.confidence.protocol.Receipt
 import com.johnbillion.confidence.protocol.ResultMessage
+import com.johnbillion.confidence.protocol.Schedule
+import com.johnbillion.confidence.protocol.ScheduleInput
+import com.johnbillion.confidence.protocol.ScheduleRepeat
 import com.johnbillion.confidence.protocol.ServerMessage
 import com.johnbillion.confidence.protocol.Session
 import com.johnbillion.confidence.protocol.SessionLink
@@ -210,6 +213,8 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
     private fun projectOut(p: Project) = buildJsonObject { put("project", ProtocolJson.encodeToJsonElement(Project.serializer(), p)) }
     private fun sessionOut(s: Session) = buildJsonObject { put("session", ProtocolJson.encodeToJsonElement(Session.serializer(), s)) }
     private fun obj(vararg pairs: Pair<String, String>) = buildJsonObject { pairs.forEach { (k, v) -> put(k, v) } }
+    private fun toSchedule(i: ScheduleInput, prompt: String, repeat: ScheduleRepeat) =
+        Schedule(runAt = i.runAt ?: clock.now(), prompt = prompt, recurrence = i.recurrence, repeat = i.repeat ?: repeat)
 
     fun emit(sessionId: String, body: EventBody) {
         val list = events.getOrPut(sessionId) { mutableListOf() }
@@ -309,13 +314,35 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 if (id in sessions) throw OpFail("duplicate", "Session $id exists")
                 val patch = i["config"]?.let { ProtocolJson.decodeFromJsonElement(AgentConfigPatch.serializer(), it) } ?: AgentConfigPatch()
                 val prompt = i.str("prompt")!!
+                val scheduled = i["schedule"]?.let { ProtocolJson.decodeFromJsonElement(ScheduleInput.serializer(), it) }
                 val s = Session(
-                    id = id, projectId = i.str("projectId"), title = prompt.lineSequence().first().take(60), status = SessionStatus.Running,
+                    id = id, projectId = i.str("projectId"), title = prompt.lineSequence().first().take(60),
+                    status = if (scheduled != null) SessionStatus.Scheduled else SessionStatus.Running,
                     config = mergeConfig(AgentConfig(agent = "claude", permissions = PermissionMode.Ask), patch), createdAt = now, lastActivityAt = now, lastSequence = 0,
+                    schedule = scheduled?.let { toSchedule(it, prompt, ScheduleRepeat.NewSession) },
                 )
                 sessions[id] = s
-                turn(id, i.str("messageId") ?: id, prompt, i)
+                if (scheduled == null) turn(id, i.str("messageId") ?: id, prompt, i)
                 sessionOut(sessions[id]!!) to null
+            }
+            "sessions.schedule" -> {
+                val s = session(i.str("sessionId")!!)
+                val before = s.schedule
+                val input = i["schedule"]?.let { ProtocolJson.decodeFromJsonElement(ScheduleInput.serializer(), it) }
+                val pending = s.status == SessionStatus.Scheduled
+                if (input == null && pending) throw OpFail("invalid_input", "This session hasn't started yet")
+                val prompt = i.str("prompt") ?: before?.prompt
+                if (input != null && prompt == null) throw OpFail("invalid_input", "Type a message to schedule")
+                val repeat = input?.repeat ?: before?.repeat ?: if (pending) ScheduleRepeat.NewSession else ScheduleRepeat.SameSession
+                sessions[s.id] = s.copy(schedule = input?.let { toSchedule(it, prompt!!, repeat) })
+                val undo = buildJsonObject {
+                    put("sessionId", s.id)
+                    if (before != null) {
+                        put("schedule", ProtocolJson.encodeToJsonElement(ScheduleInput.serializer(), ScheduleInput(before.runAt, before.recurrence, before.repeat)))
+                        put("prompt", before.prompt)
+                    }
+                }
+                sessionOut(sessions[s.id]!!) to (undo to "Changed the schedule of ${s.title}")
             }
             "sessions.send" -> {
                 val s = session(i.str("sessionId")!!)

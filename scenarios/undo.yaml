@@ -97,6 +97,25 @@ scenarios:
       - network: online
       - expect: {serverRan: [], server: {sessions: {s1: {title: Hello}}}}
 
+  # ---------------------------------------------------------------- sessions.schedule
+  - id: undo.sessions.schedule.online
+    title: Schedule a message in a session, then undo it, online
+    given: {server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.schedule, input: {sessionId: s1, prompt: Check the build, schedule: {runAt: 5000, repeat: sameSession}}}
+      - expect: {server: {sessions: {s1: {runAt: 5000}}}, undoOffered: 1}
+      - user: {undo: last}
+      - expect: {undoResult: sent, server: {sessions: {s1: {runAt: null}}}, serverRan: [sessions.schedule, undo.run]}
+  - id: undo.sessions.schedule.offline
+    title: Schedule a message offline, then undo it before it is sent
+    given: {network: offline, server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.schedule, input: {sessionId: s1, prompt: Check the build, schedule: {runAt: 5000, repeat: sameSession}}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled, outbox: []}
+      - network: online
+      - expect: {serverRan: [], server: {sessions: {s1: {runAt: null}}}}
+
   # ---------------------------------------------------------------- sessions.settle
   - id: undo.sessions.settle.online
     title: Settle a session, then undo it, online

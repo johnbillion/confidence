@@ -1,0 +1,106 @@
+// Sends scheduled prompts when they are due. Schedules live on their sessions in the database, and
+// one timer waits for the next one, so nothing is lost when the server restarts.
+import type { App } from './app.ts';
+import type { SessionRecord, StoredSchedule } from './db/store.ts';
+import { copyAttachments } from './attachments.ts';
+import { nextRun } from './recurrence.ts';
+import { newId, titleFromPrompt } from './util.ts';
+
+/** Checks the clock at least this often, so a suspended machine or a clock change can't delay a run for long. */
+const MAX_WAIT_MS = 60_000;
+
+export class Scheduler {
+  private readonly app: App;
+  private timer: unknown = null;
+  private unsubscribe: (() => void) | null = null;
+
+  constructor(app: App) {
+    this.app = app;
+  }
+
+  start(): void {
+    this.unsubscribe = this.app.onChange((topic) => {
+      if (topic === 'sessions') this.arm();
+    });
+    this.arm();
+  }
+
+  stop(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    if (this.timer !== null) this.app.clock.clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private arm(): void {
+    if (!this.unsubscribe) return;
+    if (this.timer !== null) this.app.clock.clearTimeout(this.timer);
+    this.timer = null;
+    const times = this.app.store.scheduledSessions().map((s) => s.schedule!.runAt);
+    if (!times.length) return;
+    const wait = Math.min(Math.max(0, Math.min(...times) - this.app.clock.now()), MAX_WAIT_MS);
+    this.timer = this.app.clock.setTimeout(() => this.tick(), wait);
+  }
+
+  private tick(): void {
+    this.timer = null;
+    const now = this.app.clock.now();
+    const due = this.app.store
+      .scheduledSessions()
+      .filter((s) => s.schedule!.runAt <= now)
+      .sort((a, b) => a.schedule!.runAt - b.schedule!.runAt);
+    for (const s of due) void this.run(s);
+    this.arm();
+  }
+
+  /** Runs a session's schedule now. */
+  runNow(sessionId: string): Promise<void> {
+    const s = this.app.store.getSession(sessionId);
+    return s?.schedule && !s.trashedAt ? this.run(s) : Promise.resolve();
+  }
+
+  /** The schedule moves on before anything is awaited, so a run can never fire twice. */
+  private async run(s: SessionRecord): Promise<void> {
+    const { app } = this;
+    const schedule = s.schedule!;
+    const now = app.clock.now();
+    const next = schedule.recurrence ? nextRun(schedule.recurrence, schedule.anchorAt, now) : undefined;
+    let keep: StoredSchedule | null = null;
+    if (next !== undefined && schedule.repeat === 'sameSession') {
+      const { messageId: _messageId, ...rest } = schedule;
+      keep = { ...rest, runAt: next, lastRunAt: now };
+    }
+    const pending = s.status === 'scheduled';
+    app.store.updateSession(s.id, { schedule: keep, ...(pending ? { status: 'idle', lastActivityAt: now } : {}) });
+    if (next !== undefined && schedule.repeat === 'newSession') this.scheduleNextSession(s, schedule, next, now);
+    app.changed('sessions', s.id);
+    try {
+      await app.runtime.send(s.id, schedule.prompt, schedule.messageId ?? newId('m-'), schedule.attachments ?? [], true);
+    } catch (e) {
+      app.runtime.emit(s.id, { type: 'notice', level: 'error', text: `The scheduled message could not be sent: ${(e as Error).message}` });
+    }
+  }
+
+  /** A repeat that starts a new session each time waits in a new `scheduled` session. */
+  private scheduleNextSession(s: SessionRecord, schedule: StoredSchedule, runAt: number, now: number): void {
+    const { app } = this;
+    const id = newId('s-');
+    const { messageId: _messageId, attachments, ...rest } = schedule;
+    const copied = copyAttachments(app.attachmentsPath, id, attachments ?? []);
+    app.store.insertSession({
+      id,
+      ...(s.projectId ? { projectId: s.projectId } : {}),
+      ...(s.titleSource === 'user'
+        ? { title: s.title, titleSource: 'user' as const }
+        : { title: titleFromPrompt(schedule.prompt.trim() ? schedule.prompt : (attachments ?? []).map((a) => a.name).join(', ')), titleSource: 'prompt' as const }),
+      status: 'scheduled',
+      config: s.nextConfig ?? s.config,
+      createdAt: now,
+      lastActivityAt: now,
+      lastSequence: 0,
+      needsReplay: false,
+      schedule: { ...rest, ...(copied.length ? { attachments: copied } : {}), runAt, lastRunAt: now },
+    });
+    app.changed('sessions', id);
+  }
+}
