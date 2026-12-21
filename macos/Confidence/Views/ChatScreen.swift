@@ -269,7 +269,7 @@ private struct ChatRow: View {
             case .user(let u): user(u)
             case .assistant(let a):
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(markdown(a.text)).textSelection(.enabled)
+                    MarkdownView(a.text)
                     CopyButton(text: a.text)
                 }
             case .reasoning(let r): Reasoning(text: r.text)
@@ -334,10 +334,6 @@ private struct ChatRow: View {
                 }
             }
         }
-    }
-
-    private func markdown(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
     }
 }
 
