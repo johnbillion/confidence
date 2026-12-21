@@ -145,3 +145,57 @@ test('a session whose agent host died during the restart ends its turn and rests
     await s.close();
   }
 });
+
+async function killHostAndRestart(s: TestServer, id: string): Promise<TestServer> {
+  const pid = remote(s, id).hello!.pid;
+  await s.stopForRestart();
+  process.kill(pid, 'SIGKILL');
+  await waitUntil(() => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  return startServer({ agentHosts: true, dir: s.dir });
+}
+
+test('an agent that reports its session id late is resumed after its host dies in the first turn', async () => {
+  let s = await startServer({ agentHosts: true });
+  try {
+    const id = await create(s, script([{ text: 'working' }, { hang: true }]), 'fake-late-id');
+    await waitForEvent(s.app, id, (b) => b.type === 'message' && b.text === 'working');
+    const native = s.app.store.getSession(id)?.native?.id;
+    assert.ok(native, 'the native id is saved before the first turn ends');
+    s = await killHostAndRestart(s, id);
+
+    const phone = await s.device();
+    await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: 'again' });
+    await waitForEvent(s.app, id, (b) => b.type === 'message' && b.text === 'You said: again');
+    assert.equal(s.app.store.getSession(id)?.native?.id, native);
+    assert.ok(!bodies(s, id).some((b) => b.type === 'notice' && /replayed/.test(b.text)));
+  } finally {
+    await s.close();
+  }
+});
+
+test('a session whose agent session was lost replays its history to the new agent session, and says so', async () => {
+  let s = await startServer({ agentHosts: true });
+  try {
+    const id = await create(s, script([{ hang: true }]), 'fake-late-id');
+    await waitUntil(() => s.app.runtime.isTurnActive(id));
+    s = await killHostAndRestart(s, id);
+    // As when the server stopped before the agent reported its id.
+    s.app.store.updateSession(id, { native: null });
+
+    const phone = await s.device();
+    await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: 'again' });
+    await waitForEvent(s.app, id, turnEnded);
+    await waitUntil(() => bodies(s, id).filter((b) => b.type === 'turnEnded').length === 2);
+    assert.ok(bodies(s, id).some((b) => b.type === 'notice' && b.level === 'warning' && /replayed/.test(b.text)));
+    assert.equal(s.app.store.getSession(id)?.needsReplay, false);
+  } finally {
+    await s.close();
+  }
+});

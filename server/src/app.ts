@@ -115,6 +115,7 @@ export class App {
       for (const options of [
         { id: 'fake', name: 'Fake agent', canSteer: false, canFork: true },
         { id: 'fake-steer', name: 'Fake agent that steers', canSteer: true, canFork: false },
+        { id: 'fake-late-id', name: 'Fake agent that reports its session id late', canSteer: false, canFork: false, lateId: true },
       ]) add(options.id, fakeFactory(options), { kind: 'fake', options });
     }
     return m;

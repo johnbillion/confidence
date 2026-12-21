@@ -33,6 +33,8 @@ export interface FakeOptions {
   canFork: boolean;
   /** Milliseconds between streamed chunks. */
   chunkDelayMs?: number;
+  /** Has no session id until its first turn starts, as with Claude. */
+  lateId?: boolean;
 }
 
 export function parseScript(prompt: string): FakeStep[] {
@@ -59,11 +61,12 @@ export class FakeAgent implements AgentAdapter {
 
   async start(o: AgentStartOptions): Promise<void> {
     this.config = o.config;
-    this.id = o.resume ?? newId('fake-');
+    this.id = o.resume ?? (this.options.lateId ? undefined : newId('fake-'));
     this.host.emit({ type: 'agentState', state: 'ready' });
   }
 
   async startTurn(text: string): Promise<void> {
+    this.id ??= newId('fake-');
     fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config });
     const abort = new AbortController();
     this.abort = abort;

@@ -42,6 +42,8 @@ class Run {
   stopTimer: unknown = null;
   queue: { text: string; messageId: string }[] = [];
   approvals = new Map<string, PendingApproval>();
+  /** The native session id last written to the store, so each new one is saved once. */
+  savedNative: string | undefined;
   /** Serialises turn starts so two sends cannot both start a turn. */
   chain: Promise<void> = Promise.resolve();
 }
@@ -140,6 +142,9 @@ export class Runtime {
           this.setStatus(sessionId, 'running');
         }
         const native = self?.nativeSessionId();
+        // Saved at once: Claude only reports its id once the first turn is under way, and a
+        // server restart before that turn ends would otherwise lose it.
+        if (native && native !== run.savedNative) this.saveNative(sessionId, run);
         this.emit(sessionId, body, ref && native ? `${native}|${ref}` : undefined);
       },
       requestApproval: (request) => this.requestApproval(sessionId, request),
@@ -259,6 +264,12 @@ export class Runtime {
         const resume = session.native?.agent === session.config.agent ? session.native.id : undefined;
         await adapter.start({ ...this.deps.launch(session, session.config), ...(resume ? { resume } : {}) });
         this.saveNative(sessionId, run);
+        if (!resume && !session.needsReplay && this.hasEarlierMessages(sessionId, messageId)) {
+          // The agent's own session was lost (for example in a server restart), so it starts with no history.
+          this.deps.store.updateSession(sessionId, { needsReplay: true });
+          this.emit(sessionId, { type: 'notice', level: 'warning', text: "The agent's earlier session couldn't be resumed, so the conversation so far is replayed to it." });
+          session = this.session(sessionId);
+        }
       }
       let prompt = text;
       if (session.needsReplay) {
@@ -282,7 +293,14 @@ export class Runtime {
 
   private saveNative(sessionId: string, run: Run) {
     const id = run.adapter?.nativeSessionId();
-    if (id && run.adapterAgent) this.deps.store.updateSession(sessionId, { native: { agent: run.adapterAgent, id } });
+    if (id && run.adapterAgent) {
+      this.deps.store.updateSession(sessionId, { native: { agent: run.adapterAgent, id } });
+      run.savedNative = id;
+    }
+  }
+
+  private hasEarlierMessages(sessionId: string, messageId: string): boolean {
+    return this.deps.events.read(sessionId, 0).some((e) => e.body.type === 'userMessage' && e.body.messageId !== messageId);
   }
 
   private async applyNextConfig(session: SessionRecord, run: Run): Promise<SessionRecord> {
