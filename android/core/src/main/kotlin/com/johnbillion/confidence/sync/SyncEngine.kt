@@ -176,6 +176,8 @@ class SyncEngine(
         resetBackoff()
         val s = socket
         if (s != null && welcomed) {
+            // A probe from a quick background and foreground is still running.
+            if (racing != null) return
             // The old socket may be dead after a sleep: ping it, and race a fresh connection.
             val nonce = "probe-${idFactory()}"
             probeNonce = nonce
