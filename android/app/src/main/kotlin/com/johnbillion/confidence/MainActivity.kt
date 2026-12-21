@@ -12,6 +12,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import com.johnbillion.confidence.protocol.SessionLink
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +53,9 @@ class MainActivity : ComponentActivity() {
     /** A confidence://pair link this activity was opened with, waiting for the user to confirm. */
     private var pairLink by mutableStateOf<String?>(null)
 
+    /** A confidence://session link this activity was opened with, waiting to be opened. */
+    private var sessionLink by mutableStateOf<SessionLink?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -58,7 +63,7 @@ class MainActivity : ComponentActivity() {
         val hub = graph.hub
         if (savedInstanceState == null) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            pairLink = linkFrom(intent)
+            open(intent)
         }
         setContent {
             ConfidenceTheme {
@@ -66,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 val actions = remember { Actions(hub, snackbar, scope) }
                 CompositionLocalProvider(LocalHub provides hub, LocalActions provides actions, LocalQrScanner provides graph.scanner) {
-                    App(snackbar)
+                    App(snackbar, sessionLink) { sessionLink = null }
                     pairLink?.let { PairLinkDialog(it) { pairLink = null } }
                 }
             }
@@ -84,16 +89,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        linkFrom(intent)?.let { pairLink = it }
+        open(intent)
     }
 
-    private fun linkFrom(intent: Intent?): String? = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+    private fun open(intent: Intent?) {
+        val link = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
+        val session = SessionLink.parse(link)
+        if (session != null) sessionLink = session else pairLink = link
+    }
 }
 
 @androidx.compose.runtime.Composable
-private fun App(snackbar: SnackbarHostState) {
+private fun App(snackbar: SnackbarHostState, sessionLink: SessionLink?, onSessionLinkOpened: () -> Unit) {
     val state by appState()
+    val hub = LocalHub.current
+    val actions = LocalActions.current
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
+    LaunchedEffect(sessionLink, state.loaded) {
+        val link = sessionLink ?: return@LaunchedEffect
+        if (!state.loaded) return@LaunchedEffect
+        // A server added by address may have a key that isn't its id, so a lone server takes any link.
+        val server = state.servers.firstOrNull { it.key == link.serverId } ?: state.servers.singleOrNull()
+        if (server == null) {
+            actions.tell("That session is on a server this phone isn't paired with.")
+        } else {
+            hub.setCurrentServer(server.key)
+            stack.removeRange(1, stack.size)
+            stack += Screen.Session(link.sessionId)
+        }
+        onSessionLinkOpened()
+    }
     val nav = remember {
         object : Nav {
             override fun go(screen: Screen) {

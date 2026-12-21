@@ -589,6 +589,8 @@ export type SessionsGetInput = {
 
 export type SessionsGetOutput = {
   session: Session;
+  /** A confidence://session link that opens this session in the app, for example confidence://session?server=srv-abc&id=s-1. */
+  link: string;
 };
 
 export type SessionsEventsInput = {
@@ -888,7 +890,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "projects.remove": {"name":"projects.remove","kind":"reversible","agent":"allow","setting":false,"undo":"projects.restore","description":"Move a project to the trash. Its folder is not touched. \"No project\" cannot be removed.","inputType":"ProjectsRemoveInput","outputType":"ProjectsRemoveOutput"},
   "projects.restore": {"name":"projects.restore","kind":"reversible","agent":"allow","setting":false,"undo":"projects.remove","description":"Bring a project back from the trash.","inputType":"ProjectsRestoreInput","outputType":"ProjectsRestoreOutput"},
   "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest activity first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
-  "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
+  "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session, with a link that opens it in the app.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
   "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
   "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
@@ -2824,10 +2826,15 @@ export const schemaTypes: Record<string, unknown> = {
     "properties": {
       "session": {
         "$ref": "#/$defs/Session"
+      },
+      "link": {
+        "type": "string",
+        "description": "A confidence://session link that opens this session in the app, for example confidence://session?server=srv-abc&id=s-1."
       }
     },
     "required": [
-      "session"
+      "session",
+      "link"
     ]
   },
   "SessionsEventsInput": {

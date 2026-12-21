@@ -777,6 +777,8 @@ data class SessionsGetInput(
 @Serializable
 data class SessionsGetOutput(
     val session: Session,
+    /** A confidence://session link that opens this session in the app, for example confidence://session?server=srv-abc&id=s-1. */
+    val link: String,
 )
 
 @Serializable
@@ -1123,7 +1125,7 @@ object Operations {
         OperationSpec("projects.remove", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.restore", null, null, "Move a project to the trash. Its folder is not touched. \"No project\" cannot be removed.", ProjectsRemoveInput.serializer(), ProjectsRemoveOutput.serializer()),
         OperationSpec("projects.restore", OperationKind.Reversible, AgentPolicy.Allow, false, "projects.remove", null, null, "Bring a project back from the trash.", ProjectsRestoreInput.serializer(), ProjectsRestoreOutput.serializer()),
         OperationSpec("sessions.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.", SessionsListInput.serializer(), SessionsListOutput.serializer()),
-        OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get one session.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
+        OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get one session, with a link that opens it in the app.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
         OperationSpec("sessions.events", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", SessionsEventsInput.serializer(), SessionsEventsOutput.serializer()),
         OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
         OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),

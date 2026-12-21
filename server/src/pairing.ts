@@ -17,6 +17,11 @@ export function pairingLink(p: Omit<Pairing, 'link'>): string {
   return `confidence://pair?${q.toString()}`;
 }
 
+/** A link that opens a session in the app. */
+export function sessionLink(serverId: string, sessionId: string): string {
+  return `confidence://session?${new URLSearchParams({ server: serverId, id: sessionId }).toString()}`;
+}
+
 /** `https://host[:port]`, without the default port or a trailing slash. Anything else is refused. */
 export function normalizeServerUrl(value: string): string {
   let u: URL;

@@ -1015,7 +1015,7 @@ x-operations:
   sessions.get:
     kind: read
     agent: allow
-    description: Get one session.
+    description: Get one session, with a link that opens it in the app.
     input:
       type: object
       properties:
@@ -1025,7 +1025,8 @@ x-operations:
       type: object
       properties:
         session: {$ref: '#/$defs/Session'}
-      required: [session]
+        link: {type: string, description: 'A confidence://session link that opens this session in the app, for example confidence://session?server=srv-abc&id=s-1.'}
+      required: [session, link]
 
   sessions.events:
     kind: read

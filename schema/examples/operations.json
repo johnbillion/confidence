@@ -36,7 +36,7 @@
   "SessionsListOutput": [{"sessions": [{"id": "s-1", "projectId": "p-1", "title": "Hello", "status": "waiting", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}]}],
 
   "SessionsGetInput": [{"sessionId": "s-1"}],
-  "SessionsGetOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}}],
+  "SessionsGetOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}, "link": "confidence://session?server=srv-abc&id=s-1"}],
 
   "SessionsEventsInput": [{"sessionId": "s-1", "afterSequence": 0}, {"sessionId": "s-1", "afterSequence": 10, "limit": 100}],
   "SessionsEventsOutput": [{"events": [{"sessionId": "s-1", "sequence": 11, "at": 5, "body": {"type": "turnEnded", "turnId": "turn-1", "outcome": "completed"}}], "snapshot": false}],

@@ -92,6 +92,7 @@ import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.PlanStatus
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
+import com.johnbillion.confidence.protocol.SessionLink
 import com.johnbillion.confidence.protocol.SettingsListOutput
 import com.johnbillion.confidence.sync.ChatItem
 import com.johnbillion.confidence.sync.OutboxStatus
@@ -341,6 +342,7 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     val responseStart = (lastUser + 1).takeIf { lastUser >= 0 && it < view.items.size }?.plus(if (forkNote != null) 1 else 0)
     val chatScroll = rememberChatScroll(listState, responseStart, view.items.getOrNull(lastUser)?.key, rowCount > 0)
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
     LaunchedEffect(view.turnRunning, stopAt) {
         forceStop = false
         if (view.turnRunning && stopAt != null) {
@@ -443,6 +445,10 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                             nav.go(Screen.NewSession(session.projectId ?: server.projects.firstOrNull { it.kind == ProjectKind.Home }?.id))
                         })
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                        DropdownMenuItem(text = { Text("Copy link") }, modifier = Modifier.testTag("copy-link"), onClick = {
+                            menu = false
+                            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Session link", SessionLink(server.key, sessionId).toString()))) }
+                        })
                         DropdownMenuItem(text = { Text("Terminal") }, onClick = { menu = false; nav.go(Screen.Terminal(sessionId)) })
                         if (isSettled) {
                             DropdownMenuItem(text = { Text("Unsettle") }, modifier = Modifier.testTag("unsettle"), onClick = {

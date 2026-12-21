@@ -408,7 +408,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] App: the message box has no placeholder text
 - [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
 - [x] App: a session's menu has New session, which opens the start screen with that session's project preselected
-- [ ] Deep links to sessions: a `confidence://` link opens a session in the app
+- [x] Deep links to sessions: a `confidence://session?server=<server id>&id=<session id>` link opens a session in the app. `sessions.get` returns the link, so agents can hand it out, and a session's menu has Copy link. A link for a server the phone isn't paired with says so; with only one server paired, any link opens on it, since a server added by address may have a different key
 
 **Fork a session**
 

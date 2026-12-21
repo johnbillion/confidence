@@ -1,6 +1,7 @@
 package com.johnbillion.confidence
 
 import android.content.ClipboardManager
+import android.content.Intent
 import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -290,6 +291,35 @@ class FlowsTest {
                 automation.dropShellPermissionIdentity()
             }
             assertEquals("You said: copy me", copied)
+        }
+    }
+
+    @Test
+    fun aSessionLinkOpensTheSession() {
+        val t = TestGraph(NetworkState.Online)
+        var link: String? = null
+        t.launch().use { scenario ->
+            startSession("link to me")
+            compose.waitUntilAtLeastOneExists(hasText("You said: link to me"), 10_000)
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("copy-link").performClick()
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            automation.adoptShellPermissionIdentity("android.permission.READ_CLIPBOARD_IN_BACKGROUND")
+            try {
+                compose.waitUntil(5_000) {
+                    scenario.onActivity { a -> link = a.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() }
+                    link?.startsWith("confidence://session?") == true
+                }
+            } finally {
+                automation.dropShellPermissionIdentity()
+            }
+        }
+        val id = t.graph.hub.state.value.current!!.sessions.single().id
+        assertTrue(link!!.endsWith("&id=$id"))
+
+        t.launch(Intent(Intent.ACTION_VIEW, Uri.parse(link))).use {
+            compose.waitUntilAtLeastOneExists(hasText("You said: link to me"), 10_000)
+            compose.onNodeWithTag("message-input").assertExists()
         }
     }
 

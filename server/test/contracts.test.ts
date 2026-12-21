@@ -139,7 +139,18 @@ const contracts: Contracts = {
     { name: 'filters sessions with no project', input: () => ({ view: 'all', noProject: true }), expect: (o) => assert.ok(o.sessions.every((s) => !s.projectId)) },
   ],
   'sessions.get': [
-    { name: 'gets a session', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => assert.equal(o.session.title, 'hello') },
+    {
+      name: 'gets a session and its link',
+      input: async (c) => ({ sessionId: await c.session() }),
+      expect: (o) => {
+        assert.equal(o.session.title, 'hello');
+        const u = new URL(o.link);
+        assert.equal(u.protocol, 'confidence:');
+        assert.equal(u.host, 'session');
+        assert.equal(u.searchParams.get('id'), o.session.id);
+        assert.ok(u.searchParams.get('server')?.startsWith('srv-'));
+      },
+    },
     { name: 'reports a missing session', input: () => ({ sessionId: 'nope' }), error: 'not_found' },
   ],
   'sessions.events': [

@@ -10,7 +10,7 @@ import { compactEvents } from '../protocol/compact.ts';
 import { invalid, newId, notFound, OpError, titleFromPrompt } from '../util.ts';
 import { decodeAttachments, saveAttachments, sessionAttachmentsDir } from '../attachments.ts';
 import { SERVER_VERSION } from '../config.ts';
-import { pairing } from '../pairing.ts';
+import { pairing, sessionLink } from '../pairing.ts';
 import { qrText } from '../qr.ts';
 import type { App } from '../app.ts';
 
@@ -183,7 +183,7 @@ export const handlers: Handlers = {
     output: { sessions: app.store.listSessions({ view, projectId, noProject }).map((s) => app.sessionView(s)) },
   }),
 
-  'sessions.get': ({ sessionId }, { app }) => ({ output: { session: app.sessionView(requireSession(app, sessionId)) } }),
+  'sessions.get': ({ sessionId }, { app }) => ({ output: { session: app.sessionView(requireSession(app, sessionId)), link: sessionLink(app.serverId, sessionId) } }),
 
   'sessions.events': ({ sessionId, afterSequence, limit }, { app }) => {
     requireSession(app, sessionId);

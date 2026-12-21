@@ -29,6 +29,7 @@ import com.johnbillion.confidence.protocol.Receipt
 import com.johnbillion.confidence.protocol.ResultMessage
 import com.johnbillion.confidence.protocol.ServerMessage
 import com.johnbillion.confidence.protocol.Session
+import com.johnbillion.confidence.protocol.SessionLink
 import com.johnbillion.confidence.protocol.SessionEventMessage
 import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.protocol.ReopenedEvent
@@ -286,7 +287,11 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 val list = sessions.values.filter { if (view == "trash") it.trashedAt != null else it.trashedAt == null && (view != "active" || it.status != SessionStatus.Settled) }
                 buildJsonObject { put("sessions", JsonArray(list.map { ProtocolJson.encodeToJsonElement(Session.serializer(), it) })) } to null
             }
-            "sessions.get" -> sessionOut(session(i.str("sessionId")!!)) to null
+            "sessions.get" -> buildJsonObject {
+                val s = session(i.str("sessionId")!!)
+                put("session", ProtocolJson.encodeToJsonElement(Session.serializer(), s))
+                put("link", SessionLink(serverId = "fake", sessionId = s.id).toString())
+            } to null
             "sessions.create" -> {
                 val id = i.str("sessionId")!!
                 if (id in sessions) throw OpFail("duplicate", "Session $id exists")
