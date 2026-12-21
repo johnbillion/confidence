@@ -42,12 +42,13 @@ class ChatScroll {
 
 /**
  * [replyRow] is the row of the latest agent message since the user's last message, or null when
- * there is none, and [replyKey] is its key.
+ * there is none, and [replyKey] is its key. [replyIsLast] is whether nothing in the chat comes after it.
  */
 @Composable
-fun rememberChatScroll(listState: LazyListState, replyRow: Int?, replyKey: Any?, loaded: Boolean): ChatScroll {
+fun rememberChatScroll(listState: LazyListState, replyRow: Int?, replyKey: Any?, replyIsLast: Boolean, loaded: Boolean): ChatScroll {
     val s = remember { ChatScroll() }
     val start: State<Int?> = rememberUpdatedState(replyRow)
+    val replyLast = rememberUpdatedState(replyIsLast)
     // A message already there when the session opened is shown from its end; later ones from their
     // top. A SideEffect, so it applies before the new content is laid out and followed.
     SideEffect {
@@ -89,12 +90,13 @@ fun rememberChatScroll(listState: LazyListState, replyRow: Int?, replyKey: Any?,
             val last = info.totalItemsCount - 1
             val toBottom = if (lastVisible.index == last) (lastVisible.offset + lastVisible.size - info.viewportEndOffset).coerceAtLeast(0) else null
             val startIndex = if (pinned) null else start.value
+            val viewport = info.viewportEndOffset - info.viewportStartOffset
+            // A short reply with tool cards after it doesn't stop following once it reaches the top:
+            // only a reply that is still the latest row, or that is taller than the screen, does.
             val toTop = startIndex?.let { idx ->
-                when {
-                    idx < first.index -> 0
-                    idx > lastVisible.index -> null
-                    else -> (visible.first { it.index == idx }.offset - info.viewportStartOffset).coerceAtLeast(0)
-                }
+                val row = visible.firstOrNull { it.index == idx } ?: return@let null
+                if (!replyLast.value && row.size < viewport) return@let null
+                (row.offset - info.viewportStartOffset).coerceAtLeast(0)
             }
             try {
                 when {

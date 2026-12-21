@@ -349,7 +349,7 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     val lastUser = view.items.indexOfLast { it is ChatItem.User }
     val lastReply = view.items.indexOfLast { it is ChatItem.Assistant }.takeIf { it > lastUser }
     val replyRow = lastReply?.plus(if (forkNote != null) 1 else 0)
-    val chatScroll = rememberChatScroll(listState, replyRow, lastReply?.let { view.items[it].key }, rowCount > 0)
+    val chatScroll = rememberChatScroll(listState, replyRow, lastReply?.let { view.items[it].key }, lastReply == view.items.lastIndex, rowCount > 0)
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     LaunchedEffect(view.turnRunning, stopAt) {
