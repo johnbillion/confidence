@@ -550,9 +550,9 @@ The web app has the same features and behaviour as the Android app. This section
 **Status**
 
 - [ ] `web/` workspace builds with `tsc`, `npm run build -w web`; CI builds it and runs its tests
-- [ ] Server serves the built app at `/`, with the Tailscale check on every HTTP request
-- [ ] Server accepts WebSocket and HTTP requests only from its own origin or another `*.ts.net` origin on the same tailnet; requests with no `Origin` are unaffected
-- [ ] `/ws?client=web` gives the browser the device id `<node id>:web`
+- [x] Server serves the built app at `/`, with the Tailscale check on every HTTP request
+- [x] Server accepts WebSocket and HTTP requests only from its own origin or another `*.ts.net` origin on the same tailnet; requests with no `Origin` are unaffected
+- [x] `/ws?client=web` gives the browser the device id `<node id>:web`
 - [ ] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
 - [ ] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
 - [ ] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
