@@ -80,6 +80,7 @@ struct ChatScreen: View {
                         newTitle = session.title
                         renaming = true
                     }
+                    Button("Terminal") { model.route = .terminal(sessionId: sessionId) }
                     SessionMenu(session: session, server: server)
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")

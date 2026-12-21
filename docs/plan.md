@@ -571,7 +571,7 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [ ] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
 - [ ] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server
 - [ ] Local notifications
-- [ ] Terminal, opened from the session menu, same as Android
+- [x] Terminal, opened from the session menu, same as Android
 - [x] `confidence://session` links open the session
 - [ ] Warning when the server's API version is newer
 - [ ] Dock menu actions (see Further features)

@@ -75,6 +75,7 @@ enum Route: Hashable {
     case settled
     case trash
     case undoHistory
+    case terminal(sessionId: String)
 }
 
 /// The short message at the bottom of the window. Reversible actions get Undo for `UndoToast.seconds`.
@@ -113,6 +114,7 @@ final class AppModel {
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var listeners: [String: EngineListener] = [:]
     @ObservationIgnored private var open: [String: [String: Int]] = [:]
+    @ObservationIgnored private var terminalWatchers: [UUID: (String, ServerMessage) -> Void] = [:]
     @ObservationIgnored private var publishScheduled = false
     @ObservationIgnored private var started = false
 
@@ -185,6 +187,22 @@ final class AppModel {
         if topic == "settings" { refreshSettings(key) }
         topicTick += 1
     }
+
+    fileprivate func onTerminal(_ key: String, _ message: ServerMessage) {
+        for w in terminalWatchers.values { w(key, message) }
+    }
+
+    /// Terminal output and exits from every server, until `unwatchTerminal`.
+    func watchTerminal(_ watcher: @escaping (_ serverKey: String, ServerMessage) -> Void) -> UUID {
+        let id = UUID()
+        terminalWatchers[id] = watcher
+        return id
+    }
+
+    func unwatchTerminal(_ id: UUID) { terminalWatchers[id] = nil }
+
+    /// Terminal traffic, which goes straight to the server and never through the outbox.
+    func sendRaw(_ message: ClientMessage, server: String) { _ = engines[server]?.sendRaw(message) }
 
     fileprivate func schedulePublish() {
         guard !publishScheduled else { return }
@@ -515,4 +533,5 @@ nonisolated private final class EngineListener: SyncListener, @unchecked Sendabl
     func onChanged() { MainActor.assumeIsolated { model?.schedulePublish() } }
     func onWelcome(_ welcome: WelcomeMessage) { MainActor.assumeIsolated { model?.onWelcome(key, welcome) } }
     func onTopicChanged(_ topic: String) { MainActor.assumeIsolated { model?.onTopic(key, topic) } }
+    func onTerminal(_ message: ServerMessage) { MainActor.assumeIsolated { model?.onTerminal(key, message) } }
 }

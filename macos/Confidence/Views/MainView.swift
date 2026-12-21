@@ -54,6 +54,7 @@ struct MainView: View {
         case .settled: SessionListScreen(kind: .settled, server: server)
         case .trash: TrashScreen(server: server)
         case .undoHistory: UndoHistoryScreen(server: server)
+        case .terminal(let id): TerminalScreen(sessionId: id, server: server).id("terminal/\(server.key)/\(id)")
         case nil: ContentUnavailableView("No session open", systemImage: "bubble.left.and.text.bubble.right", description: Text("Pick a session, or start a new one with ⌘N."))
         }
     }
