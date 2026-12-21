@@ -527,7 +527,7 @@ The macOS app has the same features and behaviour as the Android app. This secti
 | --- | --- |
 | Build and test | Xcode on the owner's Mac, reached over SSH on the tailnet, for builds, XCTest and XCUITest. A `macos-26` GitHub runner runs the unit tests, shared scenarios and the parity check in CI. |
 | Code layout | `macos/` with a SwiftPM package `ConfidenceCore` (generated protocol types, sync engine, store protocols, fake clock and fake server; no AppKit or SwiftUI, like `android/core`) and an Xcode app target using SwiftUI. |
-| Dependencies | A few well-known Swift packages, pinned by version and checked in `Package.resolved`: Yams (scenario YAML, tests only), swift-cmark or swift-markdown (Markdown) and GRDB (SQLite storage, in place of Room). |
+| Dependencies | A few well-known Swift packages, pinned by version and checked in `Package.resolved`: Yams (scenario YAML, tests only), swift-markdown (Markdown). Storage is JSON files in the app container behind the core's store protocols, not GRDB: the cache is small, each store is read whole at launch, and the outbox is saved on every change, so SQLite adds a dependency without a need. |
 | Window | One main window: a sidebar (Active sessions, Settled sessions, projects) and the chat in the detail pane (`NavigationSplitView`). Settings, undo history, trash and the outbox are in a Settings window. No extra windows or tabs. |
 | Running | Closing the window leaves the app running with its Dock icon, so the outbox flushes and local notifications show. Launch at login is a device setting. Quitting stops both. |
 | Session actions | Context menu on session rows (Settle or Unsettle, Delete, New session, Copy link). Trackpad swipe actions on rows match the Android swipes. A small menu arrow beside Send offers Queue and Fork in place of the long press. Keyboard shortcuts: Return (or Cmd-Return) sends and Shift-Return adds a line, as in Slack; Shift-Cmd-Return queues, Cmd-N starts a new session, Cmd-. stops the turn. |
@@ -552,12 +552,12 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [x] CI: `macos-26` job runs the Swift unit tests and scenarios
 - [x] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either (the reports pass between jobs as job outputs, so no new actions are needed)
 - [x] CI: the macOS job also builds the app and its UI tests
-- [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container standing in for GRDB, live WebSocket transport
+- [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container, live WebSocket transport
 - [x] Startup states: with no server paired, the pairing screen; with a server paired that has never synced, "Connecting to <name>" with what the app is waiting for (no network, Tailscale off, server not answering), Open Tailscale and Pair with a Different Server, instead of empty sessions and projects
 - [x] Chat follows the bottom when a message arrives from another client: it follows the laid-out content height, and a new user message from any device turns following back on (as in Android's `ChatScroll`)
 - [x] Hover and focus states on everything clickable or focusable: system-styled controls brighten on hover, icon buttons and disclosure headers have a fill on hover and press and an accent ring when focused, list rows have a hover fill, and the message box shows focus with an accent border. Thinking and tool output open from real buttons, so they can be reached from the keyboard
 - [x] Message box: Return sends and Shift-Return adds a line at the cursor, as in Slack; Cmd-Return still sends
-- [ ] GRDB storage behind the core's store protocols; local cache readable offline
+- [x] Storage behind the core's store protocols (JSON files, written atomically); local cache readable offline
 - [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
 - [ ] Outbox keeps flushing with the window closed and after sleep
 - [ ] Pairing: open a `confidence://pair` link, paste the link, paste a QR image, select a QR image file; re-pair updates; another server from Settings
