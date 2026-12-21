@@ -545,10 +545,11 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [x] Swift types generated from the schema by `npm run codegen`, checked by `codegen:check`
 - [x] macOS decodes and re-encodes every schema example unchanged (test)
 - [x] `ConfidenceCore` builds and tests on Linux in the `swift:6.2` Docker image until the Mac is reachable over SSH
-- [ ] `ConfidenceCore` sync engine: outbox, receipts, reconnect, backoff, heartbeats, cursor resume
-- [ ] Swift scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
-- [ ] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
-- [ ] CI: `macos-26` job runs the Swift unit tests and scenarios
+- [x] `ConfidenceCore` sync engine: outbox, receipts, reconnect, backoff, heartbeats, cursor resume (a port of `android/core`, with the chat model, session and pairing links, and the fake clock and fake server; the chat model is `ChatState`, since the schema already has a `SessionView` enum)
+- [x] Swift scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server (all 54 pass)
+- [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+- [x] Swift ports of the Android core tests: backoff, API version, chat model, attachments, session and pairing links
+- [x] CI: `macos-26` job runs the Swift unit tests and scenarios
 - [ ] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either
 - [ ] GRDB storage behind the core's store protocols; local cache readable offline
 - [ ] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay

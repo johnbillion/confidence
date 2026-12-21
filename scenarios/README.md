@@ -2,8 +2,9 @@
 
 Scenarios describe how a Confidence client behaves, as steps and expected results. Each client
 plays the same files against its own sync core with a fake clock, a fake network and a fake
-server. The Android runner is `android/core/src/test/kotlin/com/johnbillion/confidence/scenarios/ScenarioTest.kt`.
-A Swift runner for the macOS app should read the same files and follow the rules below.
+server. The Android runner is `android/core/src/test/kotlin/com/johnbillion/confidence/scenarios/ScenarioTest.kt`
+and the macOS runner is `macos/ConfidenceCore/Tests/ConfidenceCoreTests/ScenarioTests.swift`. Other
+clients' runners read the same files and follow the rules below.
 
 Every `*.yaml` file here has a top-level `scenarios:` list. Each scenario has:
 

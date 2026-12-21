@@ -3,8 +3,9 @@
 [docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
 commit: tick what is built, add new items, and note decisions next to the area they belong to.
 
-CI runs the server tests, the Android unit tests and shared scenarios, and the Android build. The
-Compose UI tests need an emulator, so they run locally only.
+CI runs the server tests, the Android unit tests and shared scenarios, the Android build, and the
+macOS core tests and shared scenarios. The Compose UI tests need an emulator, so they run locally
+only.
 
 ## Repository layout
 
@@ -12,9 +13,8 @@ Compose UI tests need an emulator, so they run locally only.
 - `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
   examples for every type. TypeScript, Kotlin and Swift types are generated from it.
 - `android/`: the Android app (Kotlin, Jetpack Compose).
-- `macos/`: the macOS app, in progress. So far only `macos/ConfidenceCore`, a Swift package with
-  the generated protocol types.
-- `scenarios/`: client behaviour scenarios shared by the Android tests and future clients.
+- `macos/`: the macOS app, in progress. So far only `macos/ConfidenceCore`, the Swift sync core.
+- `scenarios/`: client behaviour scenarios shared by the Android and macOS tests and future clients.
 
 ## How it fits together
 
@@ -204,8 +204,11 @@ the service stops, the emulator holds up the restart for up to 20 seconds while 
 
 ## macOS
 
-`macos/ConfidenceCore` is a Swift package with no Apple-only dependencies, so it builds and tests
-on macOS 26 with Xcode 26, or on Linux in the official Swift image:
+`macos/ConfidenceCore` is a Swift package, the macOS counterpart of `android/core`: generated
+protocol types, the sync engine (outbox, receipts, reconnect, backoff, heartbeats, cursor resume),
+the chat model (`ChatState`), store protocols, and a fake clock and fake server for tests. It has no
+Apple-only dependencies, so it builds and tests on macOS 26 with Xcode 26, or on Linux in the
+official Swift image:
 
 ```sh
 cd macos/ConfidenceCore
@@ -216,8 +219,18 @@ swift test
 docker run --rm -v "$PWD":/repo -w /repo/macos/ConfidenceCore swift:6.2 swift test --scratch-path /tmp/build
 ```
 
-Run the Docker command from the repository root. `ProtocolRoundTripTests` checks that every example
-in `schema/examples` decodes into the generated Swift types and re-encodes unchanged.
+Run the Docker command from the repository root. The tests:
+
+- `ProtocolRoundTripTests`: every example in `schema/examples` decodes into the generated Swift
+  types and re-encodes unchanged.
+- `ScenarioTests`: plays every file in `scenarios/`, like the Android `ScenarioTest`. Set
+  `CONFIDENCE_SCENARIO_REPORT=/path/report.json` to write each scenario's result.
+- `ScenarioCoverageTests`: the same coverage rules as Android's `ScenarioCoverageTest`.
+- `CoreTests.swift`: backoff, API version, the chat model, attachments, and session and pairing
+  links, ported from the Android core tests.
+
+The only dependency is Yams, for reading the scenario files in tests. It is pinned to an exact
+version in `Package.swift` and `Package.resolved`.
 
 ## Changing the protocol
 
