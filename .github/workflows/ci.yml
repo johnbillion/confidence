@@ -1,9 +1,16 @@
 name: CI
 
 on:
+  # A change to docs alone runs no tests.
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   push:
     branches: [trunk]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
 
 permissions:
   contents: read

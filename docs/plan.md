@@ -239,6 +239,7 @@ Everything has test coverage. Tests describing client behaviour are written once
 1. [x] CI: Android unit tests and build
 1. [x] CI: Kotlin compiler warnings fail the Android build (`allWarningsAsErrors` in `core` and `app`, which also covers the emulator test sources)
 1. [x] CI: workflow files linted with actionlint and zizmor, actions pinned and checked against `.github/workflows/actions.lock`; zizmor findings fail the run (no SARIF upload, since code scanning needs GitHub Advanced Security on a private repo)
+1. [x] CI: the test workflow skips pushes and pull requests that only change `docs/` or Markdown files
 1. [x] README says which tests (emulator) run locally only, if CI cannot run them
 1. [x] CONTRIBUTING: every pull request with a visual change has Android and web screenshots in its description, with how to take them (the fake server on the emulator for Android, a test-mode server and Chrome on the emulator for the web), how Tailscale works on the emulator, and how to attach them with `gh`
 
