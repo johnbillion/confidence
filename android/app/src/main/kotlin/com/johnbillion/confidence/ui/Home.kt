@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -105,7 +106,7 @@ fun sessionStatusIcon(s: Session, draft: Boolean, unsent: Boolean = false): Imag
     unsent -> Icons.Outlined.EditNote
     draft -> Icons.Outlined.CloudUpload
     else -> when (s.status) {
-        SessionStatus.Idle -> Icons.Outlined.PauseCircle
+        SessionStatus.Idle -> Icons.Outlined.CheckCircle
         SessionStatus.Running -> Icons.Filled.PlayCircle
         SessionStatus.Waiting -> Icons.Filled.NotificationsActive
         SessionStatus.Background -> Icons.Filled.HourglassTop
@@ -122,6 +123,7 @@ fun SessionStatusColumn(s: Session, draft: Boolean, unsent: Boolean) {
         s.status == SessionStatus.Running || s.status == SessionStatus.Background -> colors.primary
         s.status == SessionStatus.Waiting -> colors.tertiary
         s.status == SessionStatus.Error -> colors.error
+        s.status == SessionStatus.Idle -> Color(0xFF43A047)
         else -> colors.onSurfaceVariant
     }
     Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {

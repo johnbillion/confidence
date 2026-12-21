@@ -353,6 +353,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts
 - [x] App: label, icon and colour for the `background` status
 - [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
+- [x] App: the Unsettled status icon is a green check
 - [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 - [x] Approvals and questions answered from the client (server side)
 - [x] App UI for approvals and questions
