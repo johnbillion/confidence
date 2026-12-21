@@ -50,11 +50,13 @@ import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.serialization.Serializable
 
 /**
  * A schedule being picked. [unit] is null for a single run. Weekdays use the server's numbering, 0 for Sunday.
  * [startNow] makes a repeat start when it is saved instead of at [runAt]. A single run always uses [runAt].
  */
+@Serializable
 data class ScheduleChoice(
     val runAt: Long,
     val unit: RecurrenceUnit? = null,
@@ -78,6 +80,13 @@ data class ScheduleChoice(
         val r = recurrence() ?: return describeTime(runAt)
         val from = if (startsNow) "now" else describeTime(runAt).let { t -> if (t.startsWith("Today") || t.startsWith("Tomorrow")) t.replaceFirstChar { it.lowercase() } else t }
         return "${describeRecurrence(r)} from $from"
+    }
+
+    /** For a restored draft: a single run whose time has passed is dropped, and a repeat whose start has passed starts now. */
+    fun restored(now: Long = System.currentTimeMillis()): ScheduleChoice? = when {
+        startsNow || runAt >= now -> this
+        unit == null -> null
+        else -> copy(startNow = true)
     }
 
     companion object {

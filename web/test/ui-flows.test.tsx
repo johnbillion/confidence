@@ -4,8 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Network } from '../src/core/platform.ts';
 import { operations, PROTOCOL_VERSION, type OperationName, type ScheduleInput } from '../src/core/protocol.ts';
-import { sessionLinkText } from '../src/core/links.ts';
-import { absent, allTestIds, byTestId, eventually, gone, launch, settle, type Launched } from './ui.tsx';
+import { sessionLinkText } from '../src/core/links.ts';import { absent, allTestIds, byTestId, eventually, gone, launch, settle, type Launched } from './ui.tsx';
 
 async function home(t: Launched) {
   await eventually(() => byTestId('new-session'));
@@ -456,6 +455,26 @@ await run('schedule a new session to start later', async (t) => {
   gone('message-input');
   fireEvent.click(byTestId('session-menu'));
   gone('settle');
+});
+
+await run('a picked schedule is kept in the draft', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('schedule-picker'));
+  type('message-input', 'nightly report');
+  fireEvent.click(byTestId('schedule-picker'));
+  await eventually(() => byTestId('schedule-dialog'));
+  const when = tomorrowAt930();
+  type('schedule-date', when.date);
+  type('schedule-time', when.time);
+  fireEvent.click(byTestId('schedule-save'));
+  await eventually(() => gone('schedule-dialog'));
+  back();
+  await eventually(() => screen.getByText(/Draft/));
+  fireEvent.click(screen.getByText('nightly report'));
+  await eventually(() => assert.match(byTestId('schedule-picker').textContent ?? '', /^Tomorrow, /));
+  fireEvent.click(byTestId('send'));
+  await eventually(() => assert.equal(onlySession(t).schedule?.runAt, when.at));
 });
 
 await run('a new session scheduled offline shows its schedule before the server has it', async (t) => {

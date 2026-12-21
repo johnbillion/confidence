@@ -21,7 +21,7 @@ import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { Markdown } from './markdown.tsx';
 import { ProjectIcon } from './project-icon.tsx';
-import { choiceFrom, choiceInput, defaultChoice, describeChoice, ScheduleCard, ScheduleDialog, type ScheduleChoice } from './schedule.tsx';
+import { choiceFrom, choiceInput, defaultChoice, describeChoice, restoredChoice, ScheduleCard, ScheduleDialog, type ScheduleChoice } from './schedule.tsx';
 
 /** Typed text is saved this long after the last keystroke, and again when the screen closes. */
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -61,15 +61,23 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
   const [text, setText] = useState(saved?.text ?? '');
   const [files, setFiles] = useState<DraftAttachment[]>(saved?.attachments ?? []);
   const [patch, setPatch] = useState<AgentConfigPatch>(saved?.config ?? {});
-  const [schedule, setSchedule] = useState<ScheduleChoice | null>(null);
+  const [schedule, setSchedule] = useState<ScheduleChoice | null>(() => (saved?.schedule ? restoredChoice(saved.schedule) : null));
   const [scheduling, setScheduling] = useState(false);
   const sent = useRef(false);
   const config = applyPatch(defaultConfig(state, server.key), patch);
 
   useDraftSaver(() => {
     if (sent.current) return;
-    hub.saveSessionDraft(server.key, { id: sessionId, ...(picked ? { projectId: picked } : {}), text, config: patch, updatedAt: Date.now(), attachments: files });
-  }, [text, files, picked, patch]);
+    hub.saveSessionDraft(server.key, {
+      id: sessionId,
+      ...(picked ? { projectId: picked } : {}),
+      text,
+      config: patch,
+      updatedAt: Date.now(),
+      attachments: files,
+      ...(schedule ? { schedule } : {}),
+    });
+  }, [text, files, picked, patch, schedule]);
 
   const send = () => {
     if (!text.trim() && !files.length) return;

@@ -37,6 +37,7 @@ import com.johnbillion.confidence.sync.Transport
 import com.johnbillion.confidence.sync.UndoOffer
 import com.johnbillion.confidence.sync.UndoResult
 import com.johnbillion.confidence.sync.stringField
+import com.johnbillion.confidence.ui.ScheduleChoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -101,6 +102,7 @@ data class SessionDraft(
     val config: AgentConfigPatch = AgentConfigPatch(),
     val updatedAt: Long = 0,
     val attachments: List<DraftAttachment> = emptyList(),
+    val schedule: ScheduleChoice? = null,
 ) {
     val isEmpty: Boolean get() = text.isBlank() && attachments.isEmpty()
 }
