@@ -249,6 +249,14 @@ fun rememberConnectionBannerDue(server: ServerState?): Boolean {
 /** Says plainly why the app can't reach the server. Shows nothing when connected or only briefly disconnected. */
 @Composable
 fun ConnectionBanner(server: ServerState?) {
+    if (server?.serverNewer == true) {
+        Text(
+            "This server runs a newer version of Confidence than this app, so some things may not work. Update the app.",
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 16.dp, vertical = 8.dp).testTag("version-banner"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+    }
     val context = LocalContext.current
     val c = server?.connection
     val content: Pair<String, Boolean>? = when (c?.status) {

@@ -138,7 +138,7 @@ an approval, settling a session from its menu and by swiping it in the list, uns
 (a new session and a message in an existing one), keeping an attached file in a draft and sending
 it with the message, the status column and project name in
 session lists, project icons, New session and Copy link in a session's menu, opening a
-`confidence://session` link, chat scrolling (following a long message only to its top, pausing on
+`confidence://session` link, the warning for a server with a newer API version, chat scrolling (following a long message only to its top, pausing on
 scroll up, jump to bottom), Markdown in replies, and copying a message. `PairingTest` covers the
 first-run pairing screen with a fake camera (scan, paste, the hidden address entry) and opening a
 `confidence://pair` link. They use an in-memory database and the fake server from `:core`, so no
@@ -188,5 +188,8 @@ the service stops, the emulator holds up the restart for up to 20 seconds while 
    `confirm` text (permanent), or `removedBy` (create: the reversible or permanent operation that
    deletes or archives what it made). The code generator fails if any of these is missing.
 2. Add examples for every new type to `schema/examples/*.json`.
-3. Run `npm run codegen`, add a handler in `server/src/ops/handlers.ts` (the type checker tells you
+3. If the change breaks older clients, bump `x-protocol-version` (the major API version). The
+   comment at the top of the schema says what counts as breaking. Clients show a warning when
+   the server's version is newer than theirs.
+4. Run `npm run codegen`, add a handler in `server/src/ops/handlers.ts` (the type checker tells you
    if one is missing) and a contract case in `server/test/contracts.test.ts`.

@@ -33,6 +33,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
+import com.johnbillion.confidence.protocol.PROTOCOL_VERSION
 import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.sync.NetworkState
 import kotlinx.serialization.json.jsonArray
@@ -151,6 +152,28 @@ class FlowsTest {
         t.launch().use {
             compose.waitUntilAtLeastOneExists(hasText("Tailscale is off", substring = true), 5_000)
             compose.onNodeWithText("Open Tailscale").assertExists()
+        }
+    }
+
+    @Test
+    fun aServerWithANewerApiVersionShowsAWarning() {
+        val t = TestGraph(NetworkState.Offline)
+        t.onServer { protocol = PROTOCOL_VERSION + 1L }
+        t.launch().use {
+            compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 10_000)
+            compose.onNodeWithTag("version-banner").assertDoesNotExist()
+            t.network.state.value = NetworkState.Online
+            compose.waitUntilAtLeastOneExists(hasTestTag("version-banner"), 10_000)
+        }
+    }
+
+    @Test
+    fun aServerWithTheSameApiVersionShowsNoWarning() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            t.waitFor("Did not connect") { t.graph.hub.state.value.current?.connected == true }
+            compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 10_000)
+            compose.onNodeWithTag("version-banner").assertDoesNotExist()
         }
     }
 

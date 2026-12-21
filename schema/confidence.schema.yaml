@@ -12,6 +12,13 @@
 #   what it makes (`removedBy`), a reversible one names its `undo` operation, a permanent one
 #   carries `confirm` text.
 # - Every $def and every operation input and output has at least one example in schema/examples.
+#
+# x-protocol-version is the major version of the API, sent as `protocol` in `hello` and `welcome`.
+# Bump it for a breaking change: one that an older client can't cope with, such as removing or
+# renaming a field, operation or message, making an input field required, or adding a value to an
+# enum or union the server sends (older clients fail to decode values they don't know). Adding an
+# optional field or a new operation does not bump it. A client warns when a server's version is
+# newer than its own.
 
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://github.com/johnbillion/confidence/schema/confidence.schema.json
@@ -611,7 +618,9 @@ $defs:
     type: object
     properties:
       type: {const: hello}
-      protocol: {type: integer}
+      protocol:
+        type: integer
+        description: The client's major API version (`x-protocol-version`).
       appVersion: {type: string}
     required: [type, protocol]
 
@@ -697,7 +706,9 @@ $defs:
     type: object
     properties:
       type: {const: welcome}
-      protocol: {type: integer}
+      protocol:
+        type: integer
+        description: The server's major API version (`x-protocol-version`). A client warns when this is newer than its own.
       serverId: {type: string}
       serverName: {type: string}
       deviceId: {type: string}

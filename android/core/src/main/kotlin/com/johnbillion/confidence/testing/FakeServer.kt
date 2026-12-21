@@ -19,6 +19,7 @@ import com.johnbillion.confidence.protocol.ForkMethod
 import com.johnbillion.confidence.protocol.HelloMessage
 import com.johnbillion.confidence.protocol.MessageEvent
 import com.johnbillion.confidence.protocol.Operations
+import com.johnbillion.confidence.protocol.PROTOCOL_VERSION
 import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.PingMessage
 import com.johnbillion.confidence.protocol.PongMessage
@@ -68,6 +69,8 @@ import java.util.Base64
  * clients' test runners can match it.
  */
 class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Transport {
+    /** The API version sent in `welcome`. */
+    var protocol: Long = PROTOCOL_VERSION.toLong()
     /** When false, connections fail as if the server were down. */
     var reachable = true
     /** When false, results are held back until set to true again. */
@@ -148,7 +151,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
         clock.schedule(latencyMs) {
             if (!c.open) return@schedule
             listener.onOpen(c)
-            send(c, WelcomeMessage(protocol = 1, serverId = "fake", serverName = "fake", deviceId = "device-1", user = "me@example.com"))
+            send(c, WelcomeMessage(protocol = protocol,serverId = "fake", serverName = "fake", deviceId = "device-1", user = "me@example.com"))
         }
         return c
     }

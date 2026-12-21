@@ -46,6 +46,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 | Sign-in | No sign-in. The server accepts only devices owned by your Tailscale account, checked with Tailscale whois on each connection. |
 | Transport | One WebSocket carrying JSON, served over HTTPS by `tailscale serve`. |
 | Protocol schema | One JSON Schema, with code generated for TypeScript, Swift and Kotlin. |
+| API version | `x-protocol-version` in the schema is the major API version, sent as `protocol` in `hello` and `welcome`. It goes up only for a breaking change. A client still connects to a server with a newer version, but shows a warning that some things may not work. |
 | Android notifications | Firebase Cloud Messaging from a Firebase project the owner controls. Data messages can wake the device. |
 | macOS notifications | Local notifications while the app runs. No APNs and no wake. |
 | Terminal | A plain terminal in the client, separate from chat. No switching between a chat view and a terminal view of the same agent. |
@@ -63,6 +64,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 - [x] TypeScript types generated from the schema
 - [x] Kotlin types generated from the schema
 - [x] Example messages for every type
+- [x] Major API version in `hello` and `welcome`; Android warns when the server's is newer
 - [x] Claude via `@anthropic-ai/claude-agent-sdk` with partial messages on
 - [x] Codex via `codex app-server` JSON-RPC over stdio
 - [x] Other agents via ACP (JSON-RPC over stdio)

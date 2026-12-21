@@ -1160,7 +1160,8 @@
           "const": "hello"
         },
         "protocol": {
-          "type": "integer"
+          "type": "integer",
+          "description": "The client's major API version (`x-protocol-version`)."
         },
         "appVersion": {
           "type": "string"
@@ -1358,7 +1359,8 @@
           "const": "welcome"
         },
         "protocol": {
-          "type": "integer"
+          "type": "integer",
+          "description": "The server's major API version (`x-protocol-version`). A client warns when this is newer than its own."
         },
         "serverId": {
           "type": "string"

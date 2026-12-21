@@ -352,6 +352,7 @@ export type TerminalInfo = {
 
 export type HelloMessage = {
   type: "hello";
+  /** The client's major API version (`x-protocol-version`). */
   protocol: number;
   appVersion?: string;
 };
@@ -408,6 +409,7 @@ export type ClientMessage = HelloMessage | CommandMessage | SubscribeMessage | U
 
 export type WelcomeMessage = {
   type: "welcome";
+  /** The server's major API version (`x-protocol-version`). A client warns when this is newer than its own. */
   protocol: number;
   serverId: string;
   serverName: string;
@@ -2095,7 +2097,8 @@ export const schemaTypes: Record<string, unknown> = {
         "const": "hello"
       },
       "protocol": {
-        "type": "integer"
+        "type": "integer",
+        "description": "The client's major API version (`x-protocol-version`)."
       },
       "appVersion": {
         "type": "string"
@@ -2293,7 +2296,8 @@ export const schemaTypes: Record<string, unknown> = {
         "const": "welcome"
       },
       "protocol": {
-        "type": "integer"
+        "type": "integer",
+        "description": "The server's major API version (`x-protocol-version`). A client warns when this is newer than its own."
       },
       "serverId": {
         "type": "string"

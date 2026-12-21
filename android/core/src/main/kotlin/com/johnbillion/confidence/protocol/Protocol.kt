@@ -488,6 +488,7 @@ data class TerminalInfo(
 @Serializable
 @SerialName("hello")
 data class HelloMessage(
+    /** The client's major API version (`x-protocol-version`). */
     val protocol: Long,
     val appVersion: String? = null,
 ) : ClientMessage
@@ -554,6 +555,7 @@ sealed interface ClientMessage
 @Serializable
 @SerialName("welcome")
 data class WelcomeMessage(
+    /** The server's major API version (`x-protocol-version`). A client warns when this is newer than its own. */
     val protocol: Long,
     val serverId: String,
     val serverName: String,
