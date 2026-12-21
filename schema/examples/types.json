@@ -117,7 +117,8 @@
   ],
   "Question": [
     {"id": "q1", "prompt": "Which database?", "choices": ["SQLite", "Postgres"]},
-    {"id": "q2", "prompt": "Anything else?"}
+    {"id": "q2", "prompt": "Anything else?"},
+    {"id": "q3", "prompt": "Which features?", "header": "Features", "choices": ["Search", "Export", "Sync"], "multiSelect": true}
   ],
   "NoticeLevel": ["info", "warning", "error"],
   "AgentRunState": ["starting", "ready", "stopped", "crashed"],

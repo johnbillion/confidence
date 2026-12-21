@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -20,44 +21,38 @@ import kotlinx.coroutines.isActive
 /**
  * Automatic scrolling for the chat.
  *
- * While [following], new content scrolls into view, but never past the top of the latest agent
- * message, so a message taller than the screen can be read from its start. The next message picks
- * following up again. Once the user scrolls to the bottom themselves, or taps jump to bottom, it
- * is [pinned] and follows the bottom until a new message starts. Scrolling up pauses it until the
- * user is back at the bottom; sending a message also resumes it.
+ * While [following], the chat follows the bottom. Only the user scrolling up pauses it, until they
+ * are back at the bottom, tap jump to bottom, or send a message. When a turn ends on an agent
+ * message taller than the screen, the chat scrolls back once to the message's top so the answer
+ * can be read from its start.
  */
 class ChatScroll {
     var following by mutableStateOf(true)
-    var pinned by mutableStateOf(true)
     internal var dragging = false
     internal var userScrolled = false
-    internal var seenKey: Any? = null
+    internal var seenUserKey: Any? = null
     internal var seenLoaded = false
 
     fun jumpedToBottom() {
         following = true
-        pinned = true
     }
 }
 
 /**
- * [replyRow] is the row of the latest agent message since the user's last message, or null when
- * there is none, and [replyKey] is its key. [replyIsLast] is whether nothing in the chat comes after it.
+ * [lastUserKey] is the key of the user's latest message. [answerRow] is the row of the last chat
+ * item when it is an agent message, otherwise null. [turnActive] is whether the agent is working,
+ * as opposed to finished or waiting for the user.
  */
 @Composable
-fun rememberChatScroll(listState: LazyListState, replyRow: Int?, replyKey: Any?, replyIsLast: Boolean, loaded: Boolean): ChatScroll {
+fun rememberChatScroll(listState: LazyListState, lastUserKey: Any?, answerRow: Int?, turnActive: Boolean, loaded: Boolean): ChatScroll {
     val s = remember { ChatScroll() }
-    val start: State<Int?> = rememberUpdatedState(replyRow)
-    val replyLast = rememberUpdatedState(replyIsLast)
-    // A message already there when the session opened is shown from its end; later ones from their
-    // top. A SideEffect, so it applies before the new content is laid out and followed.
+    val answer: State<Int?> = rememberUpdatedState(answerRow)
+    val active = rememberUpdatedState(turnActive)
+    val isLoaded = rememberUpdatedState(loaded)
+    // A SideEffect, so it applies before the new content is laid out and followed.
     SideEffect {
-        if (s.seenLoaded && replyKey != s.seenKey) {
-            s.pinned = false
-            // No reply since the user's last message: they have just sent one.
-            if (replyKey == null) s.following = true
-        }
-        s.seenKey = replyKey
+        if (s.seenLoaded && lastUserKey != s.seenUserKey) s.following = true
+        s.seenUserKey = lastUserKey
         if (loaded) s.seenLoaded = true
     }
 
@@ -82,34 +77,41 @@ fun rememberChatScroll(listState: LazyListState, replyRow: Int?, replyKey: Any?,
     }
 
     LaunchedEffect(listState) {
-        snapshotFlow { Triple(listState.layoutInfo, s.following, s.pinned) }.collect { (info, following, pinned) ->
+        snapshotFlow { listState.layoutInfo to s.following }.collect { (info, following) ->
             if (!following || s.dragging || info.totalItemsCount == 0) return@collect
-            val visible = info.visibleItemsInfo
-            val first = visible.firstOrNull() ?: return@collect
-            val lastVisible = visible.last()
+            val lastVisible = info.visibleItemsInfo.lastOrNull() ?: return@collect
             val last = info.totalItemsCount - 1
-            val toBottom = if (lastVisible.index == last) (lastVisible.offset + lastVisible.size - info.viewportEndOffset).coerceAtLeast(0) else null
-            val startIndex = if (pinned) null else start.value
-            val viewport = info.viewportEndOffset - info.viewportStartOffset
-            // A short reply with tool cards after it doesn't stop following once it reaches the top:
-            // only a reply that is still the latest row, or that is taller than the screen, does.
-            val toTop = startIndex?.let { idx ->
-                val row = visible.firstOrNull { it.index == idx } ?: return@let null
-                if (!replyLast.value && row.size < viewport) return@let null
-                (row.offset - info.viewportStartOffset).coerceAtLeast(0)
-            }
             try {
-                when {
-                    toTop == 0 -> Unit
-                    startIndex != null && startIndex > lastVisible.index -> listState.scrollToItem(startIndex)
-                    toBottom == null && toTop == null -> listState.scrollToItem(last)
-                    else -> {
-                        val d = minOf(toBottom ?: Int.MAX_VALUE, toTop ?: Int.MAX_VALUE)
-                        if (d > 0) listState.scrollBy(d.toFloat())
-                    }
+                if (lastVisible.index != last) {
+                    listState.scrollToItem(last)
+                } else {
+                    val d = lastVisible.offset + lastVisible.size - info.viewportEndOffset
+                    if (d > 0) listState.scrollBy(d.toFloat())
                 }
             } catch (e: CancellationException) {
                 // The user's own scrolling takes priority over this one.
+                if (!currentCoroutineContext().isActive) throw e
+            }
+        }
+    }
+
+    LaunchedEffect(listState) {
+        // Null until loaded, so a session opened after its turn ended stays at its end.
+        var wasActive: Boolean? = null
+        snapshotFlow { if (isLoaded.value) active.value else null }.collect { isActive ->
+            val ended = wasActive == true && isActive == false
+            wasActive = isActive
+            if (!ended || !s.following || s.dragging) return@collect
+            // Let the final text and the status note lay out first.
+            withFrameNanos {}
+            val row = answer.value ?: return@collect
+            val info = listState.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.index == row } ?: return@collect
+            if (item.size <= info.viewportEndOffset - info.viewportStartOffset) return@collect
+            s.following = false
+            try {
+                listState.scrollToItem(row)
+            } catch (e: CancellationException) {
                 if (!currentCoroutineContext().isActive) throw e
             }
         }

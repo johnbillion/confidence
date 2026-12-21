@@ -23,16 +23,25 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import com.johnbillion.confidence.protocol.ApprovalKind
+import com.johnbillion.confidence.protocol.ApprovalOption
+import com.johnbillion.confidence.protocol.ApprovalOptionKind
+import com.johnbillion.confidence.protocol.ApprovalRequestedEvent
 import com.johnbillion.confidence.protocol.EventBody
+import com.johnbillion.confidence.protocol.Question
 import com.johnbillion.confidence.protocol.MessageEvent
 import com.johnbillion.confidence.protocol.Project
 import com.johnbillion.confidence.protocol.ProjectIconInfo
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ToolCallEvent
+import com.johnbillion.confidence.protocol.TurnEndedEvent
+import com.johnbillion.confidence.protocol.TurnOutcome
+import com.johnbillion.confidence.protocol.TurnStartedEvent
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
+import com.johnbillion.confidence.protocol.PROTOCOL_VERSION
 import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.sync.NetworkState
 import kotlinx.serialization.json.jsonArray
@@ -155,6 +164,28 @@ class FlowsTest {
     }
 
     @Test
+    fun aServerWithANewerApiVersionShowsAWarning() {
+        val t = TestGraph(NetworkState.Offline)
+        t.onServer { protocol = PROTOCOL_VERSION + 1L }
+        t.launch().use {
+            compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 10_000)
+            compose.onNodeWithTag("version-banner").assertDoesNotExist()
+            t.network.state.value = NetworkState.Online
+            compose.waitUntilAtLeastOneExists(hasTestTag("version-banner"), 10_000)
+        }
+    }
+
+    @Test
+    fun aServerWithTheSameApiVersionShowsNoWarning() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            t.waitFor("Did not connect") { t.graph.hub.state.value.current?.connected == true }
+            compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 10_000)
+            compose.onNodeWithTag("version-banner").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun answerAnApproval() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {
@@ -165,6 +196,44 @@ class FlowsTest {
             compose.waitUntilAtLeastOneExists(hasText("Approved"), 10_000)
             compose.waitUntilAtLeastOneExists(hasText("Answered: Allow"), 5_000)
             assertTrue(t.onServer { ran.any { it.op == "approvals.answer" && it.input.toString().contains("\"allow\"") } })
+        }
+    }
+
+    @Test
+    fun severalQuestionsAreShownOneAtATimeAndOneTakesMoreThanOneChoice() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("hi")
+            compose.waitUntilAtLeastOneExists(hasText("You said: hi"), 10_000)
+            val sessionId = t.onServer { sessions.keys.single() }
+            agentSends(
+                t,
+                sessionId,
+                ApprovalRequestedEvent(
+                    requestId = "q-1",
+                    kind = ApprovalKind.Question,
+                    title = "The agent has some questions",
+                    options = listOf(ApprovalOption("answer", "Send", ApprovalOptionKind.Allow), ApprovalOption("skip", "Skip", ApprovalOptionKind.Deny)),
+                    questions = listOf(
+                        Question(id = "db", prompt = "Which database?", header = "Database", choices = listOf("SQLite", "Postgres")),
+                        Question(id = "features", prompt = "Which features?", header = "Features", choices = listOf("Search", "Export", "Sync"), multiSelect = true),
+                    ),
+                ),
+            )
+            compose.onNodeWithText("1 of 2").assertExists()
+            compose.onNodeWithText("Which database?").assertIsDisplayed()
+            compose.onNodeWithTag("choice-db-SQLite").performClick()
+            // Picking the only choice moves on to the next question.
+            compose.waitUntil(5_000) { shown("2 of 2") && shown("Which features?") }
+            compose.onNodeWithTag("choice-features-Sync").performClick()
+            compose.onNodeWithTag("choice-features-Search").performClick()
+            compose.onNodeWithTag("option-answer").performClick()
+            compose.waitUntil(10_000) {
+                t.onServer { ran.any { it.op == "approvals.answer" } }
+            }
+            val answers = t.onServer { ran.single { it.op == "approvals.answer" }.input.jsonObject["answers"]!!.jsonObject }
+            assertEquals("SQLite", answers["db"]!!.jsonPrimitive.content)
+            assertEquals("Search, Sync", answers["features"]!!.jsonPrimitive.content)
         }
     }
 
@@ -209,27 +278,45 @@ class FlowsTest {
 
     /** Lazy rows off screen don't exist at all, so "not shown" covers both. */
     private fun shown(text: String): Boolean =
-        compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() && runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess
+        compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() &&
+            runCatching { compose.onNodeWithText(text, substring = true).assertIsDisplayed() }.isSuccess
 
     @Test
-    fun aLongMessageIsFollowedOnlyUntilItsTopReachesTheTopOfTheScreen() {
+    fun whileATurnRunsTheChatFollowsTheBottom() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("do lots")
+            compose.waitUntilAtLeastOneExists(hasText("You said: do lots"), 10_000)
+            val id = t.graph.hub.state.value.current!!.sessions.single().id
+            agentSends(t, id, TurnStartedEvent(turnId = "t2"))
+            agentSends(t, id, MessageEvent(itemId = "short", text = "On it"))
+            repeat(30) { agentSends(t, id, tool("tool $it")) }
+            assertTrue(shown("tool 29"))
+            agentSends(t, id, longMessage("middle"))
+            assertTrue(shown("middle line 80"))
+            agentSends(t, id, tool("tool after the long message"))
+            assertTrue(shown("tool after the long message"))
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aLongFinalMessageIsShownFromItsTopWhenTheTurnEnds() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {
             startSession("tell me a lot")
             compose.waitUntilAtLeastOneExists(hasText("You said: tell me a lot"), 10_000)
             val id = t.graph.hub.state.value.current!!.sessions.single().id
+            agentSends(t, id, TurnStartedEvent(turnId = "t2"))
             agentSends(t, id, longMessage("reply"))
-            agentSends(t, id, tool("tool after the reply"))
+            assertTrue(shown("reply line 80"))
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
+
+            agentSends(t, id, TurnEndedEvent(turnId = "t2", outcome = TurnOutcome.Completed))
             val top = compose.onNodeWithText("reply line 1", substring = true).getBoundsInRoot().top
             // The row's own padding sits above the text.
             assertEquals(compose.onNodeWithTag("chat").getBoundsInRoot().top.value + 4f, top.value, 1f)
-            assertFalse(shown("tool after the reply"))
             compose.onNodeWithTag("jump-to-bottom").assertIsDisplayed()
-
-            // The agent's next message picks following up again.
-            agentSends(t, id, MessageEvent(itemId = "next", text = "Next message"))
-            assertTrue(shown("Next message"))
-            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
         }
     }
 
@@ -256,8 +343,8 @@ class FlowsTest {
             val id = t.graph.hub.state.value.current!!.sessions.single().id
             compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
             agentSends(t, id, longMessage("one"))
-            compose.onNodeWithTag("jump-to-bottom").performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
+            assertTrue(shown("one line 80"))
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
 
             // At the bottom, new content is followed.
             agentSends(t, id, tool("tool a"))
@@ -385,6 +472,31 @@ class FlowsTest {
             compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
             compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
             assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
+        }
+    }
+
+    @Test
+    fun undoASwipedSettleBringsTheRowBackWithoutSettlingAgain() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("swipe and undo")
+            compose.waitUntilAtLeastOneExists(hasText("You said: swipe and undo"), 10_000)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-swipe"), 5_000)
+
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
+            compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
+            // What the toast's Undo button calls. The toast itself times out on the test clock before it can be tapped.
+            t.graph.hub.undo(t.onServer { ran.single { it.op == "sessions.settle" }.commandId })
+            compose.waitUntil(10_000) { t.onServer { sessions.values.single().status } != SessionStatus.Settled }
+            t.onServer { announceChanged("sessions") }
+            compose.waitUntilAtLeastOneExists(hasText("swipe and undo"), 10_000)
+            compose.onNodeWithText("swipe and undo").assertIsDisplayed()
+            // A restored swipe state would settle it again a moment later.
+            Thread.sleep(1_000)
+            compose.waitForIdle()
+            assertEquals(1, t.onServer { ran.count { it.op == "sessions.settle" } })
+            compose.onNodeWithText("Settled").assertDoesNotExist()
         }
     }
 

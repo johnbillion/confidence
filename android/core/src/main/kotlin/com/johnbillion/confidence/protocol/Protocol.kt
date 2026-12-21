@@ -283,7 +283,11 @@ data class ApprovalOption(
 data class Question(
     val id: String,
     val prompt: String,
+    /** A short label for the question, for tabs when there are several. */
+    val header: String? = null,
     val choices: List<String>? = null,
+    /** More than one choice may be picked. The answer is the picked choices joined with ", ". */
+    val multiSelect: Boolean? = null,
 )
 
 @Serializable
@@ -541,6 +545,7 @@ data class TerminalInfo(
 @Serializable
 @SerialName("hello")
 data class HelloMessage(
+    /** The client's major API version (`x-protocol-version`). */
     val protocol: Long,
     val appVersion: String? = null,
 ) : ClientMessage
@@ -607,6 +612,7 @@ sealed interface ClientMessage
 @Serializable
 @SerialName("welcome")
 data class WelcomeMessage(
+    /** The server's major API version (`x-protocol-version`). A client warns when this is newer than its own. */
     val protocol: Long,
     val serverId: String,
     val serverName: String,

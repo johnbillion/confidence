@@ -10,7 +10,7 @@ in the same commit.
 A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu server, and native macOS and Android apps drive them over Tailscale.
 
 - **Server:** Linux only (Ubuntu), Node. Runs the agents and does most of the work.
-- **Clients:** native macOS (Swift) and native Android (Kotlin), supporting only the latest versions: macOS 26 and Android 17. They are interfaces to the server and must cope with dropped connections. Both have the same features; nothing is desktop-only.
+- **Clients:** native macOS (Swift) and native Android (Kotlin), supporting only the latest versions: macOS 26 and Android 17, plus a web app served by the server (see Web app). They are interfaces to the server and must cope with dropped connections. All have the same features; nothing is desktop-only.
 - **Agents:** Claude and Codex directly; other agents through ACP.
 - **Network:** Tailscale only. No relay, no public exposure.
 - **Users:** one person. No accounts, sharing or multi-user features.
@@ -46,11 +46,13 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 | Sign-in | No sign-in. The server accepts only devices owned by your Tailscale account, checked with Tailscale whois on each connection. |
 | Transport | One WebSocket carrying JSON, served over HTTPS by `tailscale serve`. |
 | Protocol schema | One JSON Schema, with code generated for TypeScript, Swift and Kotlin. |
+| API version | `x-protocol-version` in the schema is the major API version, sent as `protocol` in `hello` and `welcome`. It goes up only for a breaking change. A client still connects to a server with a newer version, but shows a warning that some things may not work. |
 | Android notifications | Firebase Cloud Messaging from a Firebase project the owner controls. Data messages can wake the device. |
 | macOS notifications | Local notifications while the app runs. No APNs and no wake. |
 | Terminal | A plain terminal in the client, separate from chat. No switching between a chat view and a terminal view of the same agent. |
 | Agent connections | Claude Agent SDK and `codex app-server` directly; ACP for other agents. |
 | Servers | Built for several servers throughout. With one server (the default) the UI never mentions servers; they appear once a second one is added in client settings. |
+| Visual design | One visual language for every client, in [design.md](design.md): Material 3 Expressive, with session cards tinted by status, a status shape per status, project tiles, tool calls as chips and a pill-shaped message box. It is option A of the mockups in `docs/mockups/modern-design.html`. Android takes its base colours from dynamic colour; macOS and web use the fixed palette in the spec. Status colours, shapes, type and spacing are the same everywhere. |
 
 **Status**
 
@@ -63,11 +65,16 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 - [x] TypeScript types generated from the schema
 - [x] Kotlin types generated from the schema
 - [x] Example messages for every type
+- [x] Major API version in `hello` and `welcome`; Android warns when the server's is newer
 - [x] Claude via `@anthropic-ai/claude-agent-sdk` with partial messages on
 - [x] Codex via `codex app-server` JSON-RPC over stdio
 - [x] Other agents via ACP (JSON-RPC over stdio)
 - [x] Multi-server ready data model (everything keyed by server)
 - [x] With one server the UI never mentions servers; a second server can be added in settings
+- [x] Design spec for every client in `docs/design.md`: colour roles and a fixed palette for macOS and web, status tones, shapes, type, spacing, components, status text and platform notes
+- [x] Android follows the design spec: status colours and shapes in `ui/Theme.kt`; home screen with a collapsing large title, Active and Settled chips, session cards tinted by status with a status shape and tag, and sideways project tiles; session screen with the status under the title, agent options and project as pills under it, filled message bubbles, tool calls as chips, plan cards with progress, approval cards in the waiting colour, and a pill message box that shows focus with an outline
+- [ ] macOS app follows the design spec
+- [ ] Web app follows the design spec
 
 ## Network fault tolerance
 
@@ -375,11 +382,11 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - **Start:** choose a project (the last one used is preselected), type, send. Agent, model, effort and permissions default to the project’s last choice.
 - **Title:** generated from the first prompt; editable.
 - **No project:** a session can start without choosing a project. It runs in one fixed hidden folder in the home folder on the server, shared by every session without a project. That folder holds its own AGENTS.md (read by Claude, Codex and ACP agents), skills and memory files, so those sessions keep what they learn. It is a git repository with a commit after each turn, so changes to memory and instructions can be undone. It shows in the session list as “No project” and can’t be removed.
-- **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s toolbar, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
+- **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s header, as a pill under the title, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
 - **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it. Settling has Undo, which reopens the session (`sessions.reopen`) without starting the agent; the closed terminals stay closed. On Android, swiping a session left to right in a session list settles it. Swiping a settled session left to right unsettles it, and right to left moves it to the trash. Swiping an active session right to left has no action yet. A settled session's menu has Unsettle in place of Settle.
 - **Delete:** a separate action from the list (context menu on macOS; on Android, the session menu, or a right-to-left swipe on a settled session). It moves the session to the trash, with Undo; deleting it for good from the trash asks first.
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
-- **Session rows:** each row shows its status as an icon with a short label in a column on the left. The project name shows under the title, except in a project's own session list.
+- **Session rows:** each row is a card tinted by its status, with the status icon in a status shape on the left and a short label in a tag on the right (see [design.md](design.md)). The project name shows under the title, except in a project's own session list.
 - **Drafts:** text typed and not sent is kept on the device. A new session that was never sent shows in the session lists as a draft, with its project and agent options, and opens back into the start screen with the text filled in. An unsent message in an existing session is put back in its message box. Clearing the text or sending removes the draft. Drafts are per device and never reach the server.
 - **Attachments:** files can be added to a message with an attach button (the system file picker, no storage permission) or by pasting them, or inserting an image from the keyboard, into the message box. A message can be files only. The app copies each file into its own storage at once, so a draft or a queued message keeps its files across restarts and offline time; the outbox holds only each file's id, name and type, and the bytes are read and base64 encoded when the command is sent. A queued message whose file has gone fails instead of going without it. Copies are deleted once nothing refers to them. Limit: 10 files and 10 MB per message, because OkHttp closes a WebSocket for any message over 16 MiB. The server saves files under `~/.confidence/attachments/<session>/<file>/<name>`, outside the project so they are never committed, records them on the user's message, and tells the agent their paths after the text. Claude gets that folder as an additional directory. Deleting a session for good deletes its files unless a fork still refers to them.
 
@@ -394,6 +401,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] It shows as "No project" and cannot be removed
 - [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
 - [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
+- [x] App: the dropdown moves out of the crowded top bar to a pill under the session title, next to a project pill
 - [x] Changing agent mid-session continues on the new agent by replaying history
 - [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
 - [x] Settle is reversible with Undo: `sessions.reopen` puts a settled session back in the active list and emits a `reopened` event; settling an already settled session offers no Undo
@@ -411,6 +419,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
 - [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
 - [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
+- [x] App: Undo after swiping a session to settle (or unsettle) brings the row back, instead of it coming back swiped away and settling again
 - [x] App: the message box has no placeholder text
 - [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
 - [x] App: a session's menu has New session, which opens the start screen with that session's project preselected
@@ -466,10 +475,12 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 - [x] Chat scrolling: the stop is at the top of the latest agent message, not of everything since the user's message, so in a long turn with tool calls following only pauses while one message is taller than the screen, and the agent's next message picks it up again. A new agent message no longer overrides a pause from scrolling up
 - [x] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
 - [x] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
-- [x] Chat scrolling: a short agent message followed by tool calls no longer stops following once it reaches the top of the screen. The stop applies only while the message is the latest row or is taller than the screen
+- [x] Chat scrolling: while a turn runs, the chat always follows the bottom, and only scrolling up pauses it. When the turn ends (finished or waiting for the user) on an agent message taller than the screen, the chat scrolls back once to the message's top. Replaces the stop at the top of the latest agent message
 - [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
 - [x] Question cards show the question text once, not as both the title and the prompt
 - [x] Answered question cards show the chosen answers, not "Send"
+- [x] Several questions in one request show one at a time as a carousel (swipe, tabs named by each question's `header`, Back and Next; picking a single choice moves on), instead of stacked
+- [x] Questions that take more than one choice (`multiSelect`, from Claude's AskUserQuestion). The answer is the picked choices joined with ", ", the format Claude expects. Codex has no multi-choice questions; its `header` is passed through
 - [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
 
 **Notifications**
@@ -484,6 +495,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 - [x] Push sender behind an interface, with a fake FCM sender
 - [x] Android push token registration as a stub behind the same interface
+- [ ] Android: a question notification has one-click answer buttons, one per choice, that answer from the notification centre without opening the app. Android shows at most three actions and cuts off long labels, so fall back to a plain notification that opens the question when there are more than three choices, a choice is too long, the question takes more than one choice, or the request has several questions
 
 ### Possibly v1
 
@@ -497,7 +509,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 - Agents run as terminal apps.
 - File browser or editor.
-- Sharing, multiple users, relay, web client.
+- Sharing, multiple users, relay.
 
 ## Further features
 
@@ -508,13 +520,144 @@ To be added from the owner’s list.
 - [x] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule. Built: the server's own scheduler, not cron or systemd timers. A schedule is stored on its session (`schedule` column, migration 3) and one timer waits for the next run, capped at a minute so a suspended machine or clock change can't delay a run for long. `sessions.create` takes a `schedule` (the session is `scheduled` until it runs); `sessions.schedule` (reversible) sets, changes or clears one. Repeats (`every` N minutes, hours, days, weeks on chosen weekdays, or months) are counted from the first run in the client's time zone, so local times hold through daylight saving and a run on the 31st falls on the last day of shorter months. Each repeat picks a new session per run (the next run waits in a new `scheduled` session, with its own copy of attached files) or the same session (queued after a running turn). Runs missed while the server was off run once at start. Schedules of trashed sessions wait until the session is restored. Android: a "Start now" button and a "Schedule…" send option in New session, a schedule card in the session to edit, cancel or stop it, "Schedule…" in a started session's send menu, and a Scheduled status in lists
 - [ ] Scheduled sessions: Compose UI tests in `FlowsTest` (schedule a new session, edit and cancel it, stop a repeat)
 - [ ] Scheduled sessions: keep a picked schedule in a new session's draft
+- [x] Scheduled sessions: the web and macOS fake servers handle `sessions.schedule` and scheduled `sessions.create`, their scenario runners check `runAt`, and both show the `scheduled` status, so the shared scenarios pass on every client
+- [ ] Scheduled sessions: scheduling UI in the web app (schedule a new session, edit and cancel it, schedule a message, stop a repeat)
+- [ ] Scheduled sessions: scheduling UI in the macOS app
 - [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
 - [x] Markdown rendering of chat messages
 - [x] Markdown: plain URLs (`https://…`, `http://…`, `www.…`) become links, leaving out trailing punctuation as GFM does
 - [ ] Suggested next prompt, offered in the composer after each turn. Claude: Agent SDK `promptSuggestions: true` sends a `prompt_suggestion` message after `result` (none on the first turn, in plan mode, or near the usage limit). ACP: unstable `clientCapabilities.session.promptSuggestions` with a `prompt_suggestions_update` notification. Codex: no native support yet (`thread/prediction/*` is declared but not implemented), so wait for it
-- [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, skipping a summary that is only the first prompt or a title set in Claude Code. Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
+- [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, using `customTitle`, which the SDK fills from Claude's ai-title (its summary falls back to a prompt). Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
+- [x] Fix Claude session titles never being applied: the SDK reports Claude's ai-title as `customTitle`, which the adapter skipped as a user rename
 - [ ] Android: actions in the long press menu on the app icon (app shortcuts)
-- [ ] macOS: actions in the right click menu of the Dock icon
+- [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
+
+## macOS app
+
+The macOS app has the same features and behaviour as the Android app. This section covers only what differs on the Mac and how it is built. Where it says nothing, the Android behaviour described elsewhere in this plan applies.
+
+**Decisions**
+
+| Area | Decision |
+| --- | --- |
+| Build and test | Xcode on the owner's Mac, reached over SSH on the tailnet, for builds, XCTest and XCUITest. A `macos-26` GitHub runner runs the unit tests, shared scenarios and the parity check in CI. |
+| Code layout | `macos/` with a SwiftPM package `ConfidenceCore` (generated protocol types, sync engine, store protocols, fake clock and fake server; no AppKit or SwiftUI, like `android/core`) and an Xcode app target using SwiftUI. |
+| Dependencies | A few well-known Swift packages, pinned by version and checked in `Package.resolved`: Yams (scenario YAML, tests only), swift-markdown (Markdown). Storage is JSON files in the app container behind the core's store protocols, not GRDB: the cache is small, each store is read whole at launch, and the outbox is saved on every change, so SQLite adds a dependency without a need. |
+| Window | One main window: a sidebar (Active sessions, Settled sessions, projects) and the chat in the detail pane (`NavigationSplitView`). Settings, undo history, trash and the outbox are in a Settings window. No extra windows or tabs. |
+| Running | Closing the window leaves the app running with its Dock icon, so the outbox flushes and local notifications show. Launch at login is a device setting. Quitting stops both. |
+| Session actions | Context menu on session rows (Settle or Unsettle, Delete, New session, Copy link). Trackpad swipe actions on rows match the Android swipes. A small menu arrow beside Send offers Queue and Fork in place of the long press. Keyboard shortcuts: Return (or Cmd-Return) sends and Shift-Return adds a line, as in Slack; Shift-Cmd-Return queues, Cmd-N starts a new session, Cmd-. stops the turn. |
+| Pairing | Opening a `confidence://pair` link (URL scheme registered by the app) asks "Pair with <name>?". The first-run screen pairs by pasting the pairing link, pasting a QR image, or selecting a QR image file (QR images decoded with Vision). No camera scan, drag and drop, or address entry. |
+| Device settings | `notifications.enabled` (shared with Android), `notifications.alertStyle` (None, Banners or Alerts; only the user can change it, so the app opens its notification settings) and `app.launchAtLogin` (`SMAppService`; the app can set it, so an agent can change it with approval). Android's `notifications.importance` and `battery.unrestricted` do not apply. |
+| Tailscale down | Detected with `NWPathMonitor` (no `utun` interface carrying the tailnet route) or the server's MagicDNS name not resolving. The banner button opens the Tailscale app. |
+| Notifications | Local notifications (`UNUserNotificationCenter`) for turn finished, approval needed, question asked and error, while the app runs. No APNs. |
+| Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
+| Chat scrolling | Built to the open chat scrolling item (follow the bottom during a turn, scroll back once to the top of a tall final message), not the current Android behaviour. |
+| Attachments | Same limits as Android (10 files, 10 MB). `URLSessionWebSocketTask.maximumMessageSize` is raised from its 1 MB default to fit them. |
+| Distribution | Signed with the owner's Developer ID and notarized. App Sandbox on, with network client and user-selected file access. Bundle id `com.johnbillion.confidence`, macOS 26 minimum. |
+
+**Status**
+
+- [x] Swift types generated from the schema by `npm run codegen`, checked by `codegen:check`
+- [x] macOS decodes and re-encodes every schema example unchanged (test)
+- [x] `ConfidenceCore` builds and tests on Linux in the `swift:6.2` Docker image until the Mac is reachable over SSH
+- [x] `ConfidenceCore` sync engine: outbox, receipts, reconnect, backoff, heartbeats, cursor resume (a port of `android/core`, with the chat model, session and pairing links, and the fake clock and fake server; the chat model is `ChatState`, since the schema already has a `SessionView` enum)
+- [x] Swift scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server (all 54 pass)
+- [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+- [x] Swift ports of the Android core tests: backoff, API version, chat model, attachments, session and pairing links
+- [x] CI: `macos-26` job runs the Swift unit tests and scenarios
+- [x] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either (the reports pass between jobs as job outputs, so no new actions are needed)
+- [x] CI: the macOS job also builds the app and its UI tests
+- [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container, live WebSocket transport
+- [x] Startup states: with no server paired, the pairing screen; with a server paired that has never synced, "Connecting to <name>" with what the app is waiting for (no network, Tailscale off, server not answering), Open Tailscale and Pair with a Different Server, instead of empty sessions and projects
+- [x] Chat follows the bottom when a message arrives from another client: it follows the laid-out content height, and a new user message from any device turns following back on (as in Android's `ChatScroll`)
+- [x] Hover and focus states on everything clickable or focusable: system-styled controls brighten on hover, icon buttons and disclosure headers have a fill on hover and press and an accent ring when focused, list rows have a hover fill, and the message box shows focus with an accent border. Thinking and tool output open from real buttons, so they can be reached from the keyboard
+- [x] Message box: Return sends and Shift-Return adds a line at the cursor, as in Slack; Cmd-Return still sends
+- [x] Opening a session this Mac hasn't seen loads it in one go: incoming messages are handed over in batches, and the chat shows "Loading the conversation…" until it reaches the session's last sequence (or 10 s pass), instead of redrawing for every replayed event
+- [x] Storage behind the core's store protocols (JSON files, written atomically); local cache readable offline
+- [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
+- [ ] Outbox keeps flushing with the window closed and after sleep
+- [ ] Pairing: open a `confidence://pair` link, paste the link, paste a QR image, select a QR image file; re-pair updates; another server from Settings
+- [x] Main window: sidebar with Active and Settled sessions and projects, chat in the detail pane
+- [ ] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
+- [ ] Session options dropdown in the session toolbar
+- [ ] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions, chat scrolling as decided above, jump to bottom
+- [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
+- [ ] Session rows: status column, project icon and name, context menu, swipe actions, collapse on settle
+- [x] Attachments from the file picker, paste and drag and drop
+- [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+- [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker, project icons, projects in the trash
+- [x] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
+- [x] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server. A device setting can belong to one platform (`platform` in the definition) and is listed for a device only once that device has reported it, so the Mac doesn't show battery settings and Android doesn't show login items
+- [x] Launch at login applied by the app itself (SMAppService) from the wanted value, and reported back
+- [x] Local notifications: a session needs you, finished, or its turn failed, unless it's the one on screen; off when `push.enabled` is off; clicking opens the session
+- [x] Settings shows the pairing link and its QR code, with Copy Link, Save Image and Share, so the next device can pair from this Mac
+- [x] Terminal, opened from the session menu, same as Android
+- [x] `confidence://session` links open the session
+- [x] Warning when the server's API version is newer
+- [x] Dock menu actions (see Further features)
+- [x] XCUITest flows matching `FlowsTest` and `PairingTest`, against the in-process fake server (`CONFIDENCE_FAKE_SERVER=1`)
+- [ ] Run the UI tests on the Mac: needs Automation Mode turned on once by the owner (`sudo automationmodetool enable-automationmode-without-authentication`)
+- [x] README and CONTRIBUTING: build, run and test the macOS app
+- [x] Release script: Developer ID signing, notarization and stapling (`macos/scripts/release.sh`)
+- [ ] First notarized release: needs notary credentials saved on the Mac by the owner
+
+## Web app
+
+The web app has the same features and behaviour as the Android app. This section covers only what differs in a browser and how it is built. Where it says nothing, the Android behaviour described elsewhere in this plan applies.
+
+**Decisions**
+
+| Area | Decision |
+| --- | --- |
+| Hosting | The Confidence server serves the built app at `/` on its own port, so it is reached at the server's `tailscale serve` HTTPS address. Only tailnet devices owned by the same user get the page: the same Tailscale check as the WebSocket runs on every HTTP request. |
+| Browsers | The latest Chrome, Firefox and Safari. |
+| Stack | Preact with hooks and JSX, compiled by the repo's own TypeScript (no bundler). The build rewrites `preact` imports to point at its ES module files, copied into `web/dist` and served by the server. (An import map would be an inline script, which the server's CSP forbids.) Protocol types come straight from `server/src/generated/protocol.ts`. |
+| Code layout | `web/` as an npm workspace. `web/src/core` is the sync core (generated protocol types, sync engine, store interfaces, fake clock and fake server), with no DOM use, like `android/core`. `web/src/app` is the Preact app. |
+| Storage | IndexedDB behind the core's store interfaces, for the outbox, the cache, drafts and attachments. |
+| Device | A browser is a device of its own: it connects to `/ws?client=web`, and the server gives it the device id `<Tailscale node id>:web`, so its settings never mix with the macOS or Android app on the same machine. Every browser on one machine shares that device. |
+| Pairing | The app pairs itself with the server that serves it on first start, with no pairing screen. Adding another server from Settings: paste the `confidence://pair` link, or pick or paste a QR image (decoded with jsQR). No camera scan or address entry. |
+| Other servers | A web app from one server connects to another server's WebSocket directly. The server accepts WebSocket and HTTP requests only from its own origin or another `https://*.ts.net` origin on the same tailnet (same MagicDNS suffix), so a web page from anywhere else can't use your tailnet identity to reach it. Connections with no `Origin` header (the native apps, the CLI) are unaffected. |
+| Links | `confidence://session` links can't open a browser tab. The web app's own address for a session is `/#/session/<server id>/<session id>`, and a pasted `confidence://session` link opens there. Copy link copies the `confidence://` form, as on Android. |
+| Connection states | No network (`navigator.onLine`), server unreachable and agent stopped. A browser can't see the VPN or resolve names, so "Tailscale down" is not shown separately. |
+| Background | The outbox flushes while a tab is open, including after the computer wakes (`visibilitychange`, `online`). No service worker or background sync. |
+| Notifications | Browser notifications (Notification API) for turn finished, approval needed, question asked and error, while a tab is open. No Web Push. |
+| Device settings | `notifications.enabled` only. Its actual value comes from the browser's notification permission; when it is `default` the app asks for permission, and when it is `denied` the app says how to allow it in the browser's site settings. Android's `notifications.importance` and `battery.unrestricted` do not apply. |
+| Session actions | Session rows have a menu (Settle or Unsettle, Delete, New session, Copy link). Swipes as on Android with touch or a trackpad. A small menu arrow beside Send offers Queue and Fork in place of the long press. Keyboard shortcuts: Ctrl/Cmd-Enter sends, Shift-Ctrl/Cmd-Enter queues. |
+| Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
+| Chat scrolling | Same as Android. |
+| Attachments | Same limits as Android (10 files, 10 MB): file picker, paste, and drag and drop. |
+| Tests | Node's test runner. The sync core plays every file in `scenarios/`; the screens are tested with happy-dom and `@testing-library/preact`, covering the same flows as `FlowsTest` and `PairingTest`. All of it runs in CI. |
+
+**Status**
+
+- [x] `web/` workspace builds with `tsc`, `npm run build -w web`; CI builds it and runs its tests
+- [x] Server serves the built app at `/`, with the Tailscale check on every HTTP request
+- [x] Server accepts WebSocket and HTTP requests only from its own origin or another `*.ts.net` origin on the same tailnet; requests with no `Origin` are unaffected
+- [x] `/ws?client=web` gives the browser the device id `<node id>:web`
+- [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
+- [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
+- [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+- [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline
+- [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
+- [ ] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
+- [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
+- [x] Home: Active sessions, Settled sessions, projects
+- [x] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
+- [x] Session options dropdown in the session toolbar
+- [x] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions (carousel, multiple choice), chat scrolling, jump to bottom
+- [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
+- [x] Session rows: status column, project icon and name, menu, swipe actions, collapse on settle
+- [x] Attachments from the file picker, paste and drag and drop
+- [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+- [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
+- [x] Settings: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one
+- [ ] Browser notifications while a tab is open
+- [x] Terminal, opened from the session menu, same as Android
+- [x] `/#/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
+- [x] Warning when the server's API version is newer
+- [x] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows (chat scrolling needs real layout, so it is checked by hand)
+- [x] README and CONTRIBUTING: use, build and test the web app
+- [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
 
 ## Delivery
 
@@ -526,6 +669,7 @@ To be added from the owner’s list.
 - [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
 - [x] README and CONTRIBUTING: build, run and test the Android app
 - [x] README holds end user information only; repository layout, architecture and test mode moved to CONTRIBUTING
+- [x] README trimmed of technical detail: install internals, pairing link format, MCP and token details
 - [x] worker_done with what was built, test results, what was left out and why, and PR links
 
 ## Open questions

@@ -191,7 +191,11 @@ export type ApprovalOption = {
 export type Question = {
   id: string;
   prompt: string;
+  /** A short label for the question, for tabs when there are several. */
+  header?: string;
   choices?: string[];
+  /** More than one choice may be picked. The answer is the picked choices joined with ", ". */
+  multiSelect?: boolean;
 };
 
 export type NoticeLevel = "info" | "warning" | "error";
@@ -390,6 +394,7 @@ export type TerminalInfo = {
 
 export type HelloMessage = {
   type: "hello";
+  /** The client's major API version (`x-protocol-version`). */
   protocol: number;
   appVersion?: string;
 };
@@ -446,6 +451,7 @@ export type ClientMessage = HelloMessage | CommandMessage | SubscribeMessage | U
 
 export type WelcomeMessage = {
   type: "welcome";
+  /** The server's major API version (`x-protocol-version`). A client warns when this is newer than its own. */
   protocol: number;
   serverId: string;
   serverName: string;
@@ -1557,11 +1563,19 @@ export const schemaTypes: Record<string, unknown> = {
       "prompt": {
         "type": "string"
       },
+      "header": {
+        "description": "A short label for the question, for tabs when there are several.",
+        "type": "string"
+      },
       "choices": {
         "type": "array",
         "items": {
           "type": "string"
         }
+      },
+      "multiSelect": {
+        "description": "More than one choice may be picked. The answer is the picked choices joined with \", \".",
+        "type": "boolean"
       }
     },
     "required": [
@@ -2248,7 +2262,8 @@ export const schemaTypes: Record<string, unknown> = {
         "const": "hello"
       },
       "protocol": {
-        "type": "integer"
+        "type": "integer",
+        "description": "The client's major API version (`x-protocol-version`)."
       },
       "appVersion": {
         "type": "string"
@@ -2446,7 +2461,8 @@ export const schemaTypes: Record<string, unknown> = {
         "const": "welcome"
       },
       "protocol": {
-        "type": "integer"
+        "type": "integer",
+        "description": "The server's major API version (`x-protocol-version`). A client warns when this is newer than its own."
       },
       "serverId": {
         "type": "string"

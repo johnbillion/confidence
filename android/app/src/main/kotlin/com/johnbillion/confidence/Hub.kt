@@ -76,6 +76,8 @@ data class ServerState(
     val confirmation: PendingConfirmation?,
     /** Events of the sessions that are open on screen. */
     val events: Map<String, List<StoredEvent>>,
+    /** The server speaks a newer major API version than this app. */
+    val serverNewer: Boolean = false,
 )
 
 data class AppState(
@@ -268,6 +270,7 @@ class Hub(
                 outbox = items,
                 confirmation = e.pendingConfirmation,
                 events = open[e.serverKey].orEmpty().keys.associateWith { cache.events(e.serverKey, it) },
+                serverNewer = e.serverNewer,
             )
         }
         val pending = servers.any { s -> s.outbox.any { it.status == OutboxStatus.Queued || it.status == OutboxStatus.Sending } }

@@ -181,12 +181,18 @@ export class ClaudeAgent implements AgentAdapter {
     // Confidence's own tools are checked by the server's guard rails when they run.
     if (name.startsWith('mcp__confidence__') || name.startsWith(`mcp__${SESSION_TOOLS}__`)) return { behavior: 'allow' as const, updatedInput: input };
     if (name === 'AskUserQuestion') {
-      const qs = (input.questions as { question: string; options?: { label: string }[] }[] | undefined) ?? [];
+      const qs = (input.questions as { question: string; header?: string; multiSelect?: boolean; options?: { label: string }[] }[] | undefined) ?? [];
       const answer = await this.host.requestApproval({
         kind: 'question',
         title: 'Claude has a question',
         options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
-        questions: qs.map((q, i) => ({ id: String(i), prompt: q.question, ...(q.options?.length ? { choices: q.options.map((o) => o.label) } : {}) })),
+        questions: qs.map((q, i) => ({
+          id: String(i),
+          prompt: q.question,
+          ...(q.header ? { header: q.header } : {}),
+          ...(q.options?.length ? { choices: q.options.map((o) => o.label) } : {}),
+          ...(q.multiSelect ? { multiSelect: true } : {}),
+        })),
       });
       if (answer.optionId === 'skip') return { behavior: 'deny' as const, message: 'The user skipped the question.' };
       const answers = Object.fromEntries(qs.map((q, i) => [q.question, answer.answers?.[String(i)] ?? '']));
@@ -223,7 +229,7 @@ export class ClaudeAgent implements AgentAdapter {
 
   /**
    * Claude Code titles a session in the background after its first turn. The SDK has no event for
-   * it, so look at the session's summary a few times after each of the first turns.
+   * it, so look at the session's info a few times after each of the first turns.
    */
   private async lookForTitle() {
     if (this.titled || this.titleChecks >= 3 || !this.cwd) return;
@@ -234,11 +240,12 @@ export class ClaudeAgent implements AgentAdapter {
       if (wait) await new Promise((r) => setTimeout(r, wait).unref());
       if (this.titled || this.sessionId !== id) return;
       const info = await this.sessionInfo(id).catch(() => undefined);
-      const summary = info?.summary.trim();
-      // The summary falls back to the first prompt when there is no title yet.
-      if (!info || info.customTitle || !summary || summary === info.firstPrompt?.trim()) continue;
+      // Despite its docs, the SDK fills customTitle from Claude's ai-title too. Use it, not summary,
+      // which falls back to the latest prompt when there is no title yet.
+      const title = info?.customTitle?.trim();
+      if (!title) continue;
       this.titled = true;
-      this.host.titled(summary);
+      this.host.titled(title);
       return;
     }
   }

@@ -1,0 +1,350 @@
+import type { ComponentChildren } from 'preact';
+import { createContext } from 'preact';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import type { OutboxStatus } from '../../core/stores.ts';
+import type { ServerState } from '../hub.ts';
+import { UNDO_TOAST_MS, useActionsState, useHub, useNav } from './context.ts';
+import { Icon, type IconName } from './icons.tsx';
+
+export function IconButton(props: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; testid?: string; disabled?: boolean; class?: string; size?: number }) {
+  return (
+    <button
+      type="button"
+      class={`icon-button${props.class ? ` ${props.class}` : ''}`}
+      aria-label={props.label}
+      title={props.label}
+      data-testid={props.testid}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      <Icon name={props.icon} size={props.size ?? 24} />
+    </button>
+  );
+}
+
+/** The bar at the top of a screen. `back` adds the back button. */
+export function TopBar(props: { title: ComponentChildren; back?: boolean; icon?: ComponentChildren; children?: ComponentChildren }) {
+  const nav = useNav();
+  return (
+    <header class="top-bar">
+      {props.back && <IconButton icon="arrowBack" label="Back" onClick={() => nav.back()} testid="back" />}
+      <h1 class="top-bar-title">
+        {props.icon}
+        <span>{props.title}</span>
+      </h1>
+      <div class="top-bar-actions">{props.children}</div>
+    </header>
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  onClick: () => void;
+  testid?: string;
+  disabled?: boolean;
+  selected?: boolean;
+  header?: boolean;
+  icon?: ComponentChildren;
+}
+
+/** A button that opens a small menu. Clicking outside or pressing Escape closes it. */
+export function Menu(props: { trigger: (open: () => void) => ComponentChildren; items: (MenuItem | 'divider')[]; align?: 'left' | 'right'; up?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: Event) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return (
+    <div class="menu-anchor" ref={ref}>
+      {props.trigger(() => setOpen((o) => !o))}
+      {open && (
+        <div class={`menu ${props.align === 'left' ? 'menu-left' : 'menu-right'}${props.up ? ' menu-up' : ''}`} role="menu">
+          {props.items.map((item, i) =>
+            item === 'divider' ? (
+              <hr key={i} />
+            ) : item.header ? (
+              <div key={i} class="menu-header">
+                {item.label}
+              </div>
+            ) : (
+              <button
+                key={i}
+                type="button"
+                role="menuitem"
+                class="menu-item"
+                data-testid={item.testid}
+                disabled={item.disabled}
+                // Keeps focus in the message box, so the keyboard stays up and the layout doesn't jump.
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setOpen(false);
+                  item.onClick();
+                }}
+              >
+                <span class="menu-check">{item.selected ? <Icon name="check" size={18} label="Selected" /> : item.icon}</span>
+                {item.label}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Dialog(props: { title: ComponentChildren; children?: ComponentChildren; actions: ComponentChildren; onDismiss: () => void; testid?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') props.onDismiss();
+    };
+    document.addEventListener('keydown', onKey);
+    ref.current?.querySelector<HTMLElement>('input, textarea, button')?.focus();
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <div class="scrim" onClick={(e) => e.target === e.currentTarget && props.onDismiss()}>
+      <div class="dialog" role="dialog" aria-modal="true" data-testid={props.testid} ref={ref}>
+        <h2>{props.title}</h2>
+        <div class="dialog-body">{props.children}</div>
+        <div class="dialog-actions">{props.actions}</div>
+      </div>
+    </div>
+  );
+}
+
+/** The permanent-operation prompt ("Are you sure?"). */
+export function ConfirmationDialog({ server }: { server: ServerState | undefined }) {
+  const hub = useHub();
+  const c = server?.confirmation;
+  if (!server || !c) return null;
+  return (
+    <Dialog
+      title="Are you sure?"
+      onDismiss={() => hub.confirm(false, server.key)}
+      actions={
+        <>
+          <button type="button" class="text-button" data-testid="confirm-no" onClick={() => hub.confirm(false, server.key)}>
+            Cancel
+          </button>
+          <button type="button" class="text-button danger" data-testid="confirm-yes" onClick={() => hub.confirm(true, server.key)}>
+            Delete
+          </button>
+        </>
+      }
+    >
+      {c.text}
+    </Dialog>
+  );
+}
+
+export function RenameDialog(props: { current: string; onDismiss: () => void; onSave: (v: string) => void }) {
+  const [value, setValue] = useState(props.current);
+  const save = () => {
+    if (!value.trim()) return;
+    props.onSave(value.trim());
+    props.onDismiss();
+  };
+  return (
+    <Dialog
+      title="Rename"
+      onDismiss={props.onDismiss}
+      actions={
+        <>
+          <button type="button" class="text-button" onClick={props.onDismiss}>
+            Cancel
+          </button>
+          <button type="button" class="text-button" disabled={!value.trim()} onClick={save}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <input
+        class="text-field"
+        data-testid="rename-input"
+        value={value}
+        onInput={(e) => setValue(e.currentTarget.value)}
+        onKeyDown={(e) => e.key === 'Enter' && save()}
+      />
+    </Dialog>
+  );
+}
+
+/** How long the connection can be down before the banner shows, so start-up and quick reconnects don't push the screen down. */
+export const CONNECTION_BANNER_DELAY_MS = 2_000;
+
+/** Whether the current server has been down long enough to say so. Set at app level so changing screens doesn't restart the wait. */
+export const BannerDueContext = createContext(true);
+
+export function useConnectionBannerDue(server: ServerState | undefined): boolean {
+  const connected = !server || server.connection.status === 'connected';
+  const [due, setDue] = useState(false);
+  useEffect(() => {
+    setDue(false);
+    if (connected) return;
+    const t = setTimeout(() => setDue(true), CONNECTION_BANNER_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [connected, server?.key]);
+  return due && !connected;
+}
+
+/** Says plainly why the app can't reach the server. Shows nothing when connected or only briefly disconnected. */
+export function ConnectionBanner({ server }: { server: ServerState | undefined }) {
+  const due = useContext(BannerDueContext);
+  const c = server?.connection;
+  let text: string | null = null;
+  switch (c?.status) {
+    case 'noNetwork':
+      text = "No network. Changes are saved and sent when you're back online.";
+      break;
+    case 'tailscaleDown':
+      text = "You're online but Tailscale is off, so the server can't be reached.";
+      break;
+    case 'connecting':
+      text = 'Connecting…';
+      break;
+    case 'serverUnreachable':
+      text = "Can't reach the server. It may be down, not running, or Tailscale may be off on this computer. Trying again.";
+      break;
+  }
+  const last = useRef<string | null>(null);
+  if (text) last.current = text;
+  const shown = !!text && due;
+  return (
+    <>
+      {server?.serverNewer && (
+        <div class="banner banner-error" data-testid="version-banner">
+          This server runs a newer version of Confidence than this app, so some things may not work. Reload the page to update it.
+        </div>
+      )}
+      <div class={`banner-slide${shown ? ' open' : ''}`} aria-hidden={!shown}>
+        <div class="banner" data-testid={shown ? 'connection-banner' : undefined} role={shown ? 'status' : undefined}>
+          {last.current}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The toast at the bottom of the window. An Undo toast has a ring that counts down its 3 seconds. */
+export function ToastHost() {
+  const actions = useActionsState();
+  const t = actions.toast;
+  if (!t) return null;
+  const remaining = Math.max(0, UNDO_TOAST_MS - (Date.now() - t.shownAt));
+  return (
+    <div class="toast" role="status" data-testid="toast" key={t.id}>
+      <span class="toast-text">{t.message}</span>
+      {t.undo && (
+        <button type="button" class="toast-undo" data-testid="undo" onClick={() => actions.undoToast()}>
+          <svg class="toast-ring" viewBox="0 0 44 44" aria-hidden="true">
+            <circle cx="22" cy="22" r="20" pathLength="100" style={{ animationDuration: `${UNDO_TOAST_MS}ms`, animationDelay: `${remaining - UNDO_TOAST_MS}ms` }} />
+          </svg>
+          <span>Undo</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Note({ text, testid }: { text: string; testid?: string }) {
+  return (
+    <div class="note" data-testid={testid}>
+      {text}
+    </div>
+  );
+}
+
+export function SectionTitle({ children }: { children: ComponentChildren }) {
+  return <h2 class="section-title">{children}</h2>;
+}
+
+export function statusLabel(s: OutboxStatus): string {
+  switch (s) {
+    case 'queued':
+      return 'Queued';
+    case 'sending':
+      return 'Sending…';
+    case 'sent':
+      return 'Sent';
+    case 'failed':
+      return 'Failed';
+  }
+}
+
+export function ago(at: number, now = Date.now()): string {
+  const m = Math.floor((now - at) / 60_000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)}h ago`;
+  return `${Math.floor(m / (60 * 24))}d ago`;
+}
+
+export function daysLeft(purgeAt: number | undefined, now = Date.now()): string {
+  if (purgeAt === undefined) return '';
+  const day = 24 * 60 * 60 * 1000;
+  const days = Math.ceil(Math.max(0, purgeAt - now) / day);
+  return days === 0 ? 'Deleted today' : days === 1 ? '1 day left' : `${days} days left`;
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.floor(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function display(v: unknown): string {
+  if (v === null || v === undefined) return 'Not set';
+  if (typeof v === 'string') return v || 'Not set';
+  if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+  return JSON.stringify(v);
+}
+
+export function opLabel(op: string): string {
+  const labels: Record<string, string> = {
+    'projects.create': 'Creating the project',
+    'projects.clone': 'Cloning',
+    'projects.add': 'Adding the folder',
+    'projects.rename': 'Renaming the project',
+    'projects.remove': 'Removing the project',
+    'projects.restore': 'Restoring the project',
+    'sessions.create': 'Starting the session',
+    'sessions.send': 'Sending',
+    'sessions.configure': 'Changing agent settings',
+    'sessions.rename': 'Renaming',
+    'sessions.schedule': 'Changing the schedule',
+    'sessions.settle': 'Settling',
+    'sessions.reopen': 'Reopening',
+    'sessions.delete': 'Deleting',
+    'sessions.restore': 'Restoring',
+    'sessions.purge': 'Deleting for good',
+    'sessions.fork': 'Forking',
+    'sessions.stop': 'Stopping',
+    'approvals.answer': 'Answering',
+    'settings.set': 'Changing the setting',
+    'undo.run': 'Undo',
+  };
+  return labels[op] ?? op;
+}
+
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -4,20 +4,47 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import com.johnbillion.confidence.protocol.Project
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Error
@@ -37,8 +64,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -124,22 +149,27 @@ fun sessionStatusIcon(s: Session, draft: Boolean, unsent: Boolean = false): Imag
     }
 }
 
+/** The status icon in its status shape, filled with the status accent. */
 @Composable
-fun SessionStatusColumn(s: Session, draft: Boolean, unsent: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    val tint = when {
-        unsent || draft -> colors.onSurfaceVariant
-        s.status == SessionStatus.Running || s.status == SessionStatus.Background -> colors.primary
-        s.status == SessionStatus.Waiting -> colors.tertiary
-        s.status == SessionStatus.Error -> colors.error
-        s.status == SessionStatus.Idle -> Color(0xFF43A047)
-        else -> colors.onSurfaceVariant
-    }
-    Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+fun StatusBlob(s: Session, draft: Boolean, unsent: Boolean, size: Dp = 44.dp) {
+    val tone = statusTone(s, draft, unsent)
+    Box(Modifier.size(size).clip(statusShape(s, draft, unsent)).background(tone.accent), contentAlignment = Alignment.Center) {
         val shake = if (!unsent && !draft && s.status == SessionStatus.Waiting) Modifier.shake() else Modifier
-        Icon(sessionStatusIcon(s, draft, unsent), null, shake, tint = tint)
-        Text(sessionStatusLabel(s, draft, unsent), style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+        Icon(sessionStatusIcon(s, draft, unsent), null, shake.size(size / 2), tint = tone.onAccent)
     }
+}
+
+/** A small pill on a tinted card, with the status in words. */
+@Composable
+fun StatusTag(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)).padding(horizontal = 9.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = color,
+        maxLines = 1,
+    )
 }
 
 /** A short bell-style wobble every few seconds. */
@@ -169,18 +199,74 @@ private fun Modifier.shake(): Modifier {
     }
 }
 
+/** Longer than [sessionStatusLabel], for the session screen's subtitle. */
+fun sessionStatusPhrase(s: Session, draft: Boolean) = when {
+    draft -> "Not sent yet"
+    else -> when (s.status) {
+        SessionStatus.Idle -> "Done, not settled"
+        SessionStatus.Running -> "Running"
+        SessionStatus.Waiting -> "Waiting for you"
+        SessionStatus.Background -> "Waiting on background work"
+        SessionStatus.Settled -> "Settled"
+        SessionStatus.Error -> "Error"
+        SessionStatus.Scheduled -> "Scheduled to start"
+    }
+}
+
+/** A small tonal pill for session options and context. Not clickable when [onClick] is null. */
+@Composable
+fun Pill(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val inner = @Composable {
+        ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            Row(
+                Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
+    }
+    if (onClick != null) {
+        Surface(onClick = onClick, modifier = modifier, shape = MaterialTheme.shapes.small, color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceVariant) { inner() }
+    } else {
+        Surface(modifier = modifier, shape = MaterialTheme.shapes.small, color = colors.surfaceContainerHigh, contentColor = colors.onSurfaceVariant) { inner() }
+    }
+}
+
+/** A round tonal icon button, used for every icon action in a top bar. */
+@Composable
+fun BarIconButton(icon: ImageVector, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = modifier,
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) { Icon(icon, description) }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackBar(title: String, nav: Nav, icon: (@Composable () -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+fun BackBar(
+    title: String,
+    nav: Nav,
+    icon: (@Composable () -> Unit)? = null,
+    subtitle: (@Composable () -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
+) {
     TopAppBar(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 icon?.invoke()
-                Text(title, maxLines = 1)
+                Column {
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (subtitle != null) ProvideTextStyle(MaterialTheme.typography.labelMedium) { subtitle() }
+                }
             }
         },
-        navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-        actions = { actions() },
+        navigationIcon = { BarIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", Modifier.padding(start = 8.dp)) { nav.back() } },
+        actions = {
+            Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+        },
     )
 }
 
@@ -191,14 +277,20 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
     val hub = LocalHub.current
     val server = state.current ?: return
     var serverMenu by remember { mutableStateOf(false) }
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            TopAppBar(
+            LargeTopAppBar(
                 title = {
                     // Only with more than one server does the UI mention servers at all.
                     if (state.servers.size > 1) {
+                        val titleStyle = LocalTextStyle.current
                         Box {
-                            TextButton(onClick = { serverMenu = true }) { Text(server.name, style = MaterialTheme.typography.titleLarge) }
+                            TextButton(onClick = { serverMenu = true }) {
+                                Text(server.name, style = titleStyle, fontWeight = FontWeight.SemiBold)
+                                Icon(Icons.Default.ArrowDropDown, null)
+                            }
                             DropdownMenu(serverMenu, { serverMenu = false }) {
                                 state.servers.forEach { s ->
                                     DropdownMenuItem(text = { Text(s.name) }, onClick = { hub.setCurrentServer(s.key); serverMenu = false })
@@ -206,13 +298,16 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
                             }
                         }
                     } else {
-                        Text("Confidence")
+                        Text("Confidence", fontWeight = FontWeight.SemiBold)
                     }
                 },
                 actions = {
-                    IconButton(onClick = { nav.go(Screen.Trash) }, modifier = Modifier.testTag("open-trash")) { Icon(Icons.Default.Delete, "Trash") }
-                    IconButton(onClick = { nav.go(Screen.Settings) }) { Icon(Icons.Default.Settings, "Settings") }
+                    Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BarIconButton(Icons.Default.Delete, "Trash", Modifier.testTag("open-trash")) { nav.go(Screen.Trash) }
+                        BarIconButton(Icons.Default.Settings, "Settings") { nav.go(Screen.Settings) }
+                    }
                 },
+                scrollBehavior = scroll,
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
@@ -220,7 +315,10 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
             ExtendedFloatingActionButton(
                 onClick = { nav.go(Screen.NewSession(null)) },
                 icon = { Icon(Icons.Default.Add, null) },
-                text = { Text("New session") },
+                text = { Text("New session", fontWeight = FontWeight.SemiBold) },
+                shape = RoundedCornerShape(20.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("new-session"),
             )
         },
@@ -231,34 +329,91 @@ fun HomeScreen(nav: Nav, snackbar: SnackbarHostState) {
             val active = activeSessions(server)
             val projects = server.projects.filter { it.trashedAt == null }.sortedWith(compareBy({ it.kind != ProjectKind.Home }, { it.name.lowercase() }))
             LazyColumn(Modifier.fillMaxSize()) {
-                item { SectionTitle("Active") }
-                if (active.isEmpty()) item { Text("Nothing running or waiting.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium) }
+                item {
+                    Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = true, onClick = {}, label = { Text("Active · ${active.size}") })
+                        FilterChip(
+                            selected = false,
+                            onClick = { nav.go(Screen.Settled) },
+                            label = { Text("Settled · ${settledSessions(server).size}") },
+                            modifier = Modifier.testTag("open-settled"),
+                        )
+                    }
+                }
+                if (active.isEmpty()) item { EmptyCard("Nothing running or waiting.") }
                 items(active, key = { "s:" + it.id }) { s -> SwipeableSessionRow(s, server, nav, playsRowMotion = true) }
                 item {
-                    ListItem(
-                        trailingContent = { Text("${settledSessions(server).size}") },
-                        modifier = Modifier.clickable { nav.go(Screen.Settled) }.testTag("open-settled"),
-                    ) { Text("Settled sessions") }
-                }
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         SectionTitle("Projects")
                         TextButton(onClick = { nav.go(Screen.NewProject) }, modifier = Modifier.padding(end = 8.dp).testTag("add-project")) { Text("Add project") }
                     }
                 }
-                items(projects, key = { "p:" + it.id }) { p ->
-                    val count = server.sessions.count { s -> s.trashedAt == null && (s.projectId == p.id || (p.kind == ProjectKind.Home && s.projectId == null)) }
-                    ListItem(
-                        leadingContent = { ProjectIcon(p, 32.dp) },
-                        supportingContent = { Text(if (p.kind == ProjectKind.Home) "Sessions without a project" else p.path) },
-                        trailingContent = { Text("$count") },
-                        modifier = Modifier.clickable { nav.go(Screen.Project(p.id)) },
-                    ) { Text(p.name) }
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(projects, key = { "p:" + it.id }) { p ->
+                            val count = server.sessions.count { s -> s.trashedAt == null && (s.projectId == p.id || (p.kind == ProjectKind.Home && s.projectId == null)) }
+                            ProjectTile(p, count) { nav.go(Screen.Project(p.id)) }
+                        }
+                    }
                 }
-                item { Box(Modifier.padding(40.dp)) }
+                // Room for the floating button.
+                item { Spacer(Modifier.height(96.dp)) }
             }
         }
     }
+}
+
+@Composable
+fun ProjectTile(p: Project, sessionCount: Int, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.width(136.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            ProjectBadge(p, 34.dp)
+            Spacer(Modifier.height(10.dp))
+            Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (sessionCount == 1) "1 session" else "$sessionCount sessions",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private val badgeColors = listOf(Color(0xFF6B4FA8), Color(0xFF2271B1), Color(0xFFD63638), Color(0xFF00796B), Color(0xFFB26A00), Color(0xFF5E6C84))
+
+/** The project's own icon, or its first letter on a colour picked from its name until the icon loads or when it has none. */
+@Composable
+fun ProjectBadge(p: Project, size: Dp) {
+    val shape = RoundedCornerShape(size * 0.32f)
+    if (p.kind == ProjectKind.Home) {
+        Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Home, null, Modifier.size(size * 0.6f), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        return
+    }
+    val bg = badgeColors[Math.floorMod(p.name.hashCode(), badgeColors.size)]
+    Box(Modifier.size(size).clip(shape).background(bg), contentAlignment = Alignment.Center) {
+        Text(p.name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+        if (p.icon != null) ProjectIcon(p, size, fallback = false)
+    }
+}
+
+@Composable
+fun EmptyCard(text: String) {
+    Text(
+        text,
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** Settled sessions across projects, newest activity first. */
@@ -270,8 +425,8 @@ fun SettledScreen(nav: Nav, snackbar: SnackbarHostState) {
     Scaffold(topBar = { BackBar("Settled", nav) }, snackbarHost = { AppSnackbarHost(snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             ConnectionBanner(server)
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (settled.isEmpty()) item { Text("No settled sessions.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                if (settled.isEmpty()) item { EmptyCard("No settled sessions.") }
                 items(settled, key = { it.id }) { s -> SwipeableSessionRow(s, server, nav) }
             }
         }
@@ -280,32 +435,42 @@ fun SettledScreen(nav: Nav, snackbar: SnackbarHostState) {
 
 @Composable
 fun SectionTitle(text: String) {
-    Text(text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    Text(text, Modifier.padding(start = 22.dp, top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
 }
 
+/** A session as a card tinted by its status. The caller gives it its margins and rounded shape. */
 @Composable
 fun SessionRow(s: Session, server: ServerState, nav: Nav, showProject: Boolean = true, trailing: @Composable (() -> Unit)? = null) {
     val p = server.projects.firstOrNull { it.id == s.projectId }
     val project = p?.name ?: "No project"
     val draft = s.id in server.draftIds
     val unsent = server.sessionDrafts[s.id]
-    ListItem(
-        leadingContent = { SessionStatusColumn(s, draft, unsent != null) },
-        supportingContent = {
+    val tone = statusTone(s, draft, unsent != null)
+    Row(
+        Modifier.fillMaxWidth()
+            .background(tone.container)
+            .clickable { nav.go(if (unsent != null) Screen.NewSession(unsent.projectId, unsent.id) else Screen.Session(s.id)) }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("session-row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        StatusBlob(s, draft, unsent != null)
+        Column(Modifier.weight(1f)) {
+            Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = tone.onContainer)
+            val meta = tone.onContainer.copy(alpha = 0.72f)
             if (showProject) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ProjectIcon(p, 14.dp, fallback = false)
-                    Text("$project · ${ago(s.lastActivityAt)}")
+                    Text("$project · ${ago(s.lastActivityAt)}", style = MaterialTheme.typography.bodySmall, color = meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
-                Text(ago(s.lastActivityAt))
+                Text(ago(s.lastActivityAt), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = meta)
             }
-        },
-        trailingContent = trailing,
-        modifier = Modifier.clickable {
-            nav.go(if (unsent != null) Screen.NewSession(unsent.projectId, unsent.id) else Screen.Session(s.id))
-        }.testTag("session-row"),
-    ) { Text(s.title, maxLines = 1) }
+        }
+        StatusTag(sessionStatusLabel(s, draft, unsent != null), tone.onContainer)
+        trailing?.invoke()
+    }
 }
 
 /** Actions the server refused (for example adding a folder that is already a project), with Retry and Dismiss. */

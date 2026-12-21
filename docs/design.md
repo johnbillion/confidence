@@ -1,0 +1,276 @@
+# Confidence design spec
+
+The visual language shared by the Android, macOS and web apps. The Android app is the reference
+build: `android/app/src/main/kotlin/com/johnbillion/confidence/ui/Theme.kt` holds the colour,
+shape and status values below. When a value changes, change it here and in every client in the
+same change.
+
+The direction is Material 3 Expressive: soft tonal surfaces, large rounded shapes, and status shown
+by colour, by shape and in words. Each client uses its own platform controls (Compose, SwiftUI,
+HTML) and matches these values. It does not copy Android's widgets pixel for pixel.
+
+## Colour
+
+### Base roles
+
+Colours are named by Material 3 colour role. Use the role, never a raw hex value, in component
+code.
+
+- **Android** takes the base roles from dynamic colour (the wallpaper).
+- **macOS and web** use the fixed palette below, which is the same purple seed the mockups used.
+  macOS may use the system accent colour for `primary` if it passes contrast, but keep everything
+  else as listed.
+
+| Role | Light | Dark |
+| --- | --- | --- |
+| `primary` | `#6B4FA8` | `#D2BCFF` |
+| `onPrimary` | `#FFFFFF` | `#3B1F75` |
+| `primaryContainer` | `#E8DDFF` | `#533990` |
+| `onPrimaryContainer` | `#24005A` | `#EADDFF` |
+| `secondaryContainer` | `#E9DEF8` | `#4A4458` |
+| `onSecondaryContainer` | `#211A2D` | `#E8DEF8` |
+| `surface` | `#FDF8FF` | `#151218` |
+| `onSurface` | `#1D1A22` | `#E8E0E8` |
+| `onSurfaceVariant` | `#4A4458` | `#CBC4D0` |
+| `surfaceContainerLowest` | `#FFFFFF` | `#100D12` |
+| `surfaceContainerLow` | `#F7F2FA` | `#1D1A20` |
+| `surfaceContainerHigh` | `#ECE6F0` | `#2C292F` |
+| `outlineVariant` | `#CBC4D2` | `#49454E` |
+| `error` | `#BA1A1A` | `#FFB4AB` |
+| `onError` | `#FFFFFF` | `#690005` |
+| `errorContainer` | `#FFDAD6` | `#93000A` |
+| `onErrorContainer` | `#410002` | `#FFDAD6` |
+
+Every client follows the system light or dark setting. There is no in-app theme switch.
+
+### Status tones
+
+Each session status has a tone of four colours:
+
+- `accent` fills the status shape and the primary button on a status card.
+- `onAccent` is the icon or text on top of `accent`.
+- `container` tints the session card, the approval card and the swipe background.
+- `onContainer` is the text on top of `container`.
+
+Waiting and unsettled have fixed hues, so they look the same on every wallpaper. The others come
+from the base roles.
+
+| Tone | Used for | accent | onAccent | container | onContainer |
+| --- | --- | --- | --- | --- | --- |
+| waiting | Waiting, open approvals and questions | light `#A04100`, dark `#FFB59A` | light `#FFFFFF`, dark `#5A1B00` | light `#FFE0D2`, dark `#5C2A10` | light `#3A1200`, dark `#FFDBCB` |
+| unsettled | Idle (done, not settled), the settle swipe | light `#2E7D32`, dark `#8FD894` | light `#FFFFFF`, dark `#003910` | light `#D9F2DC`, dark `#1F4D27` | light `#0B2E10`, dark `#C8F0CB` |
+| running | Running, Background, the unsettle swipe | `primary` | `onPrimary` | `primaryContainer` | `onPrimaryContainer` |
+| error | Error, the delete swipe | `error` | `onError` | `errorContainer` | `onErrorContainer` |
+| neutral | Settled, Scheduled, drafts, not sent, answered approvals | `onSurfaceVariant` | `surface` | `surfaceContainerHigh` | `onSurface` |
+
+## Shape
+
+Corner radii, in dp on Android and points on macOS. On the web they are CSS px.
+
+| Token | Radius | Used for |
+| --- | --- | --- |
+| `extraSmall` | 8 | Small inline elements |
+| `small` | 12 | Pills, chips, tool chips, status tags, code blocks inside cards, attachments |
+| `medium` | 16 | Buttons on cards, the send button, file change cards |
+| `large` | 24 | Session cards, project tiles, approval cards, plan cards, empty-state cards |
+| `extraLarge` | 28 | The message composer |
+
+A project badge is a rounded square with a radius of 32% of its size. Round icon buttons are
+circles.
+
+### Status shapes
+
+The status icon sits in a 44 shape filled with the tone's `accent`. The shape differs by status,
+so the status still reads without colour:
+
+| Status | Shape | Icon |
+| --- | --- | --- |
+| Waiting | Circle with the bottom-start corner at 15% (a speech bubble) | Bell (shakes every 6 s) |
+| Running, Background | Circle with the top-start corner at 15% | Play, hourglass for Background |
+| Idle (unsettled) | Rounded square, radius 16 | Check outline |
+| Error | Rounded square, radius 8 | Error |
+| Settled | Circle | Filled check |
+| Scheduled | Rounded square, radius 12 | Clock |
+| Draft, not sent | Rounded square, radius 12 | Edit note, cloud upload |
+
+The icon is half the shape's size, in `onAccent`.
+
+## Type
+
+Use the platform's system font: Roboto on Android, SF Pro on macOS, `system-ui` on the web.
+Monospace (the platform's own) is only for code, paths, commands, tool output and file changes.
+
+| Style | Size | Weight | Used for |
+| --- | --- | --- | --- |
+| Large title | 32 to 36 | SemiBold | Home screen title, collapses on scroll |
+| Title | 16 | SemiBold | Screen title in the top bar |
+| Card title | 15 | SemiBold | Session and project names, approval titles |
+| Body | 14 to 16 | Regular | Chat text |
+| Label | 12 to 14 | Medium | Pills, chips, buttons, status tags (SemiBold) |
+| Meta | 12 | Regular | Project · time under a title, at 72% opacity of the text colour |
+| Section title | 14 | SemiBold, `primary` | "Projects" |
+
+## Spacing
+
+Spacing is on a 2 grid, mostly in steps of 4.
+
+- Cards sit 14 in from the screen edge with 10 between them.
+- Session card padding is 14 horizontal by 12 vertical, with 14 between the status shape and the
+  text.
+- Section titles are inset 22, which lines them up with the text inside cards.
+- Chat items are inset 12 to 14, with 10 between messages and 2 between tool chips.
+- Leave 96 at the end of a list that has a floating button.
+
+## Components
+
+### Top bar
+
+- **Home** has a large title ("Confidence", or the server picker once there is more than one
+  server) that collapses into a normal bar on scroll. Its actions are round tonal icon buttons
+  (40, `surfaceContainerHigh`): Trash and Settings.
+- **Other screens** have a round tonal Back button, the title, and round tonal action buttons.
+- **Session screens** show the status as a subtitle under the title: "● Waiting for you" in the
+  tone's `accent`. The subtitle wording is in [Status text](#status-text).
+
+### Filter chips
+
+The home screen has "Active · n" (selected) and "Settled · n" chips at the top of the list.
+Settled opens the settled list. macOS and web can show the two as a segmented control in the
+sidebar, with the same text.
+
+### Session card
+
+A full-width card, `large` shape, filled with the tone's `container`:
+
+```
+[status shape 44]  Title (card title, onContainer, one line)      [Status tag]
+                   ◧ project · 2m ago (meta)
+```
+
+- The status tag is a `small` pill: `surface` at 70% opacity, label SemiBold, in `onContainer`.
+  It uses the short label from [Status text](#status-text).
+- The project icon and name are left out in a project's own session list.
+- The whole card is the click target.
+- Swiping a card (Android) shows the swipe action's tone `accent` behind it, with the icon and
+  label in `onAccent`, clipped to the card's shape.
+- Removing a card collapses its height and margins over 250 ms.
+- On macOS the sidebar uses the same card at a smaller size: a 28 shape, one line of meta, and
+  6 between cards. Selection adds a 2 `primary` outline.
+
+### Project tile
+
+A 136-wide tile, `large` shape, `surfaceContainerLowest` with a 1 `outlineVariant` border. It
+holds a 34 project badge, the name (card title) and "n sessions" (meta). On Android and in a
+narrow web window the tiles scroll sideways under "Projects". The macOS sidebar and a wide web
+window list projects as rows with the same badge.
+
+**Project badge:** the project's own icon, if the server found one. Otherwise its first letter in
+white on a colour picked from its name: `#6B4FA8`, `#2271B1`, `#D63638`, `#00796B`, `#B26A00`
+or `#5E6C84`. The index is the name's hash modulo 6, and any stable string hash will do. "No
+project" uses a home icon on `secondaryContainer`.
+
+### Floating button
+
+"New session": `primary`, `onPrimary`, radius 20, SemiBold label with a plus icon. On macOS it is
+a toolbar button and ⌘N. On the web it sits in the sidebar header.
+
+### Empty state
+
+A `large` card with a 1 `outlineVariant` border and no fill. The text is in `onSurfaceVariant`,
+for example "Nothing running or waiting."
+
+### Pills
+
+Small tonal buttons (`small` shape, `surfaceContainerHigh`, `onSurfaceVariant`, label style, 32
+min height). They sit in one row under the session title:
+
+- The agent options dropdown: agent · model · effort, with a dropdown arrow.
+- The project: its badge or icon and name. It opens the project.
+
+On the new session screen the same row has the project picker first, then the agent options. The
+agent options are never inside or attached to the message box.
+
+### Chat
+
+- **Your messages:** right-aligned, up to 300 wide, filled with `primary`, text in `onPrimary`.
+  The corners are 22 except a 6 bottom-end corner.
+- **Agent messages:** plain Markdown on the screen background, no bubble.
+- **Tool calls:** compact chips (`small`, `surfaceContainerHigh`, label medium). A spinner shows
+  while the tool runs, then a 7 dot in the unsettled `accent`, or an error icon on an
+  `errorContainer` chip. Tapping a chip widens it to full width and shows the output in
+  monospace.
+- **File changes:** a `medium` card with "Changed n files" and one monospace line per file.
+- **Plan:** a `large` card with "Plan" and "done of total", a progress bar, then the entries. The
+  entry in progress is SemiBold and finished entries are dimmed.
+- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`.
+- **Status notes** ("Waiting for you.", fork notes): a `medium` block in `surfaceContainerHigh`,
+  with text in `onSurfaceVariant`.
+
+### Approval and question card
+
+A `large` card in the waiting tone:
+
+- "Needs your answer" in `accent` (label, SemiBold), then the title (card title).
+- The command or detail in monospace, in a `small` block of `surface` at 70% opacity.
+- The buttons are `medium` shape. Allow-type options fill with `accent` and `onAccent`. Deny
+  fills with `surface` at 80% opacity, with its text in `accent`.
+- Once answered, the card turns to the neutral tone and shows "Answered: …".
+
+### Composer
+
+One pill (`extraLarge`, `surfaceContainerHigh`), 12 in from the screen edges. In order:
+
+1. The attach button.
+2. A borderless multi-line text field (up to 6 lines, no placeholder).
+3. Stop or force stop while a turn runs.
+4. The send button: a 48 square with radius 16, `primary` with `onPrimary` when it can send,
+   and `onSurface` at 8% with a 38% icon when it can't.
+
+The field has no border of its own, so the pill gets a 2 `primary` outline while the field has
+focus. Long press (Android), right click or the arrow menu (macOS, web) on Send gives Queue and
+Fork.
+
+### Banners
+
+Connection and version banners run full width under the top bar, as today:
+`secondaryContainer` for connection states, `errorContainer` for the version warning.
+
+## Interaction
+
+- Every clickable element has a visible hover state, where the platform has a pointer. Every
+  focusable element has a visible focus state, and can be reached and used from the keyboard.
+  Cards, tiles, pills and chips use the platform's state layer: a ripple on Android, and a hover
+  tint and focus ring on macOS and the web. Use `primary` for focus rings.
+- The waiting bell shakes for about half a second every 6 seconds.
+- Rows collapse and expand over 250 ms. Follow the system's reduced motion setting.
+
+## Status text
+
+| Status | Short label (tags) | Phrase (session subtitle) |
+| --- | --- | --- |
+| Idle | Unsettled | Done, not settled |
+| Running | Running | Running |
+| Waiting | Waiting | Waiting for you |
+| Background | Background | Waiting on background work |
+| Settled | Settled | Settled |
+| Error | Error | Error |
+| Scheduled | Scheduled | Scheduled to start |
+| Draft (never sent) | Draft | Not sent yet |
+| Not yet on the server | Not sent | Not sent yet |
+
+## Platform notes
+
+- **Android:** Compose Material 3, with `MaterialTheme` shapes set to the shape tokens and
+  `LocalStatusColors` for the status tones. Use `ProjectBadge`, `StatusBlob`, `StatusTag`, `Pill`
+  and `BarIconButton` from `ui/` rather than restyling Material defaults screen by screen.
+- **macOS:** SwiftUI. Put the base roles and status tones in an asset catalog with light and
+  dark appearances, and the radii in one `Design` enum. Use native controls (toolbar, sidebar,
+  menus, sheets) styled with these colours and radii. Don't imitate Android widgets such as the
+  floating button.
+- **Web:** CSS custom properties on `:root`, with a `prefers-color-scheme: dark` block. Name them
+  after the roles in kebab case (`--primary`, `--on-primary`, `--surface-container-high`,
+  `--status-waiting-accent`, `--status-waiting-container` and so on) and the radii `--radius-sm`
+  (12), `--radius-md` (16), `--radius-lg` (24) and `--radius-xl` (28). Replace the web app's
+  current `--running`, `--waiting` and `--idle` with the status tones.
+
+The reference mockups are in `docs/mockups/modern-design.html`, option A.

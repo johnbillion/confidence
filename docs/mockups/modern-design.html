@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Confidence Android: three design directions</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Roboto Flex", Roboto, system-ui, sans-serif; background: #e9e7ee; color: #1b1b1f; padding: 40px; }
+  h1 { font-size: 28px; margin-bottom: 8px; }
+  .intro { color: #555; margin-bottom: 40px; max-width: 760px; line-height: 1.5; }
+  section.option { margin-bottom: 72px; }
+  section.option > h2 { font-size: 22px; margin-bottom: 6px; }
+  section.option > p { color: #555; max-width: 760px; line-height: 1.5; margin-bottom: 24px; }
+  .pair { display: flex; gap: 40px; flex-wrap: wrap; }
+  .label { font-size: 13px; color: #666; margin-bottom: 10px; text-transform: uppercase; letter-spacing: .08em; }
+  .phone { width: 360px; height: 780px; border-radius: 36px; overflow: hidden; position: relative; box-shadow: 0 20px 50px rgba(0,0,0,.18), 0 0 0 10px #1b1b1f; display: flex; flex-direction: column; }
+  .statusbar { height: 32px; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font-size: 13px; font-weight: 500; flex-shrink: 0; }
+  .navbar { height: 22px; display: flex; justify-content: center; align-items: center; flex-shrink: 0; }
+  .navbar::after { content: ""; width: 110px; height: 4px; border-radius: 2px; background: currentColor; opacity: .5; }
+  .scroll { flex: 1; overflow: hidden; position: relative; }
+  .mono { font-family: "JetBrains Mono", "Roboto Mono", ui-monospace, monospace; }
+  svg.i { width: 20px; height: 20px; fill: currentColor; flex-shrink: 0; }
+
+  /* ---------- Option A: Expressive tonal ---------- */
+  .a { background: #fdf8ff; color: #1d1a22; }
+  .a .top { padding: 8px 20px 4px; display: flex; justify-content: space-between; align-items: center; }
+  .a .top .icons { display: flex; gap: 6px; }
+  .a .iconbtn { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: #f1ebf7; color: #4a4458; }
+  .a .big { font-size: 34px; font-weight: 600; letter-spacing: -.5px; padding: 6px 20px 14px; }
+  .a .seg { display: flex; gap: 8px; padding: 0 20px 14px; }
+  .a .chip { padding: 8px 14px; border-radius: 12px; font-size: 13px; font-weight: 500; background: #f1ebf7; color: #4a4458; }
+  .a .chip.on { background: #6b4fa8; color: #fff; }
+  .a .card { margin: 0 14px 10px; border-radius: 24px; padding: 14px 16px; background: #f4eff8; display: flex; gap: 14px; align-items: center; }
+  .a .card.waiting { background: #ffe0d2; }
+  .a .card.running { background: #e8ddff; }
+  .a .card.idle { background: #d9f2dc; }
+  .a .blob { width: 44px; height: 44px; border-radius: 16px; display: grid; place-items: center; flex-shrink: 0; }
+  .a .waiting .blob { background: #ff8a50; color: #fff; border-radius: 50% 50% 50% 14px; }
+  .a .running .blob { background: #6b4fa8; color: #fff; border-radius: 14px 50% 50% 50%; }
+  .a .idle .blob { background: #3f9b4b; color: #fff; }
+  .a .card .t { font-weight: 600; font-size: 15px; }
+  .a .card .s { font-size: 12.5px; color: #5e5868; margin-top: 3px; }
+  .a .card .tag { margin-left: auto; font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 10px; background: rgba(255,255,255,.7); white-space: nowrap; }
+  .a .h { font-size: 14px; font-weight: 600; color: #6b4fa8; padding: 14px 22px 8px; display: flex; justify-content: space-between; }
+  .a .projects { display: flex; gap: 10px; padding: 0 14px; overflow: hidden; }
+  .a .proj { min-width: 118px; border-radius: 22px; padding: 14px; background: #fff; border: 1px solid #e6e0ec; }
+  .a .proj .pi { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+  .a .proj .n { font-weight: 600; font-size: 13.5px; }
+  .a .proj .c { font-size: 12px; color: #6d6777; margin-top: 2px; }
+  .a .fab { position: absolute; right: 18px; bottom: 18px; height: 60px; padding: 0 22px 0 18px; border-radius: 20px; background: #6b4fa8; color: #fff; display: flex; gap: 10px; align-items: center; font-weight: 600; box-shadow: 0 6px 16px rgba(107,79,168,.35); }
+  .a .settledrow { margin: 4px 14px 0; padding: 14px 16px; border-radius: 20px; border: 1px dashed #cfc6da; display: flex; justify-content: space-between; font-size: 14px; color: #4a4458; }
+
+  .a .sbar { padding: 6px 12px 10px; display: flex; align-items: center; gap: 10px; }
+  .a .sbar .ttl { flex: 1; min-width: 0; }
+  .a .sbar .ttl b { display: block; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a .sbar .ttl span { font-size: 12px; color: #6b4fa8; font-weight: 500; }
+  .a .agentpill { margin: 0 14px 6px; display: flex; gap: 6px; }
+  .a .agentpill div { font-size: 12px; padding: 6px 11px; border-radius: 10px; background: #f1ebf7; color: #4a4458; font-weight: 500; }
+  .a .msgs { padding: 8px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .a .user { align-self: flex-end; max-width: 80%; background: #6b4fa8; color: #fff; padding: 11px 15px; border-radius: 22px 22px 6px 22px; font-size: 14px; line-height: 1.4; }
+  .a .asst { font-size: 14px; line-height: 1.5; color: #1d1a22; }
+  .a .tools { display: flex; flex-wrap: wrap; gap: 6px; }
+  .a .tool { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 6px 10px; border-radius: 12px; background: #f1ebf7; color: #4a4458; }
+  .a .tool .dot { width: 7px; height: 7px; border-radius: 4px; background: #3f9b4b; }
+  .a .tool.live .dot { background: #6b4fa8; animation: pulse 1s infinite; }
+  .a .approve { background: #ffe0d2; border-radius: 24px; padding: 14px 16px; }
+  .a .approve .k { font-size: 12px; font-weight: 600; color: #a04100; margin-bottom: 4px; }
+  .a .approve code { display: block; font-size: 12.5px; background: rgba(255,255,255,.7); padding: 8px 10px; border-radius: 12px; margin: 8px 0 12px; }
+  .a .btns { display: flex; gap: 8px; }
+  .a .btn { flex: 1; text-align: center; padding: 11px 0; border-radius: 16px; font-size: 13.5px; font-weight: 600; }
+  .a .btn.p { background: #a04100; color: #fff; }
+  .a .btn.o { background: rgba(255,255,255,.8); color: #a04100; }
+  .a .composer { margin: 8px 12px 10px; background: #f1ebf7; border-radius: 28px; padding: 6px 6px 6px 8px; display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .a .composer .ph { flex: 1; color: #7a7385; font-size: 14px; }
+  .a .composer .round { width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; color: #4a4458; }
+  .a .composer .send { background: #6b4fa8; color: #fff; border-radius: 16px; }
+
+  /* ---------- Option B: Dark console ---------- */
+  .b { background: #0d1014; color: #d7dde5; }
+  .b .statusbar, .b .navbar { color: #9aa4b2; }
+  .b .top { padding: 10px 18px 14px; display: flex; align-items: center; gap: 10px; }
+  .b .logo { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #3ddc97, #2aa7ff); display: grid; place-items: center; color: #0d1014; font-weight: 800; font-size: 15px; }
+  .b .top .name { font-weight: 600; font-size: 17px; }
+  .b .top .srv { font-size: 11.5px; color: #3ddc97; display: flex; align-items: center; gap: 5px; }
+  .b .top .srv::before { content: ""; width: 6px; height: 6px; border-radius: 3px; background: #3ddc97; box-shadow: 0 0 6px #3ddc97; }
+  .b .top .sp { flex: 1; }
+  .b .top .ic { color: #7d8794; }
+  .b .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 0 14px 16px; }
+  .b .stat { background: #151a21; border: 1px solid #222a35; border-radius: 14px; padding: 10px 12px; }
+  .b .stat b { font-size: 22px; font-weight: 600; display: block; }
+  .b .stat span { font-size: 11px; color: #7d8794; text-transform: uppercase; letter-spacing: .06em; }
+  .b .stat.w b { color: #ffb547; } .b .stat.r b { color: #2aa7ff; } .b .stat.u b { color: #3ddc97; }
+  .b .h { font-size: 11px; color: #6b7684; text-transform: uppercase; letter-spacing: .12em; padding: 6px 18px 8px; display: flex; justify-content: space-between; }
+  .b .row { margin: 0 14px; padding: 12px 4px; border-bottom: 1px solid #1c232c; display: flex; gap: 12px; align-items: flex-start; }
+  .b .rail { width: 3px; align-self: stretch; border-radius: 2px; }
+  .b .row .t { font-size: 14.5px; font-weight: 500; }
+  .b .row .m { font-size: 12px; color: #7d8794; margin-top: 4px; display: flex; gap: 8px; align-items: center; }
+  .b .row .live { font-size: 11.5px; color: #2aa7ff; margin-top: 6px; }
+  .b .row .ask { font-size: 11.5px; color: #ffb547; margin-top: 6px; }
+  .b .badge { font-size: 10.5px; padding: 2px 7px; border-radius: 6px; background: #1c232c; color: #9aa4b2; }
+  .b .projgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 14px; }
+  .b .pg { background: #151a21; border: 1px solid #222a35; border-radius: 14px; padding: 12px; display: flex; gap: 10px; align-items: center; }
+  .b .pg .pi { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #0d1014; }
+  .b .pg .n { font-size: 13px; font-weight: 500; }
+  .b .pg .c { font-size: 11px; color: #6b7684; }
+  .b .fab { position: absolute; left: 14px; right: 14px; bottom: 12px; height: 52px; border-radius: 16px; background: #d7dde5; color: #0d1014; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 15px; }
+  .b .fab kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; border-radius: 5px; background: #0d1014; color: #d7dde5; }
+
+  .b .sbar { padding: 4px 12px 10px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #1c232c; }
+  .b .sbar .ttl { flex: 1; min-width: 0; }
+  .b .sbar .ttl b { display: block; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b .sbar .ttl span { font-size: 11.5px; color: #7d8794; }
+  .b .progress { height: 2px; background: #1c232c; position: relative; }
+  .b .progress::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 38%; background: linear-gradient(90deg, transparent, #2aa7ff); animation: slide 1.6s infinite linear; }
+  .b .msgs { padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .b .who { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: #6b7684; margin-bottom: 5px; }
+  .b .user { border-left: 2px solid #d7dde5; padding-left: 12px; font-size: 14px; line-height: 1.45; }
+  .b .asst { font-size: 14px; line-height: 1.5; color: #c3cad3; }
+  .b .asst code { background: #1c232c; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; color: #3ddc97; }
+  .b .log { background: #10151b; border: 1px solid #1c232c; border-radius: 12px; padding: 10px 12px; font-size: 12px; line-height: 1.8; }
+  .b .log .ok { color: #3ddc97; } .b .log .run { color: #2aa7ff; } .b .log .dim { color: #6b7684; }
+  .b .diff { background: #10151b; border: 1px solid #1c232c; border-radius: 12px; overflow: hidden; font-size: 12px; }
+  .b .diff .f { display: flex; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #1c232c; }
+  .b .diff .f:last-child { border-bottom: 0; }
+  .b .add { color: #3ddc97; } .b .del { color: #ff6b6b; }
+  .b .composer { border-top: 1px solid #1c232c; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+  .b .composer .box { background: #151a21; border: 1px solid #2a3340; border-radius: 14px; padding: 12px 14px; color: #6b7684; font-size: 14px; display: flex; align-items: center; }
+  .b .composer .box .sp { flex: 1; }
+  .b .composer .bar { display: flex; gap: 6px; align-items: center; }
+  .b .composer .pill { font-size: 11.5px; padding: 5px 9px; border-radius: 8px; background: #151a21; border: 1px solid #222a35; color: #9aa4b2; }
+  .b .composer .stop { margin-left: auto; font-size: 12px; padding: 6px 12px; border-radius: 8px; background: #3a1b1f; color: #ff8a8a; font-weight: 600; }
+
+  /* ---------- Option C: Attention-first light ---------- */
+  .c { background: linear-gradient(180deg, #eef4ff 0%, #f8f9fc 40%); color: #111827; }
+  .c .top { padding: 10px 20px 0; display: flex; justify-content: space-between; align-items: center; }
+  .c .avatar { width: 36px; height: 36px; border-radius: 18px; background: #fff; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.08); color: #4b5563; }
+  .c .hello { padding: 18px 20px 4px; font-size: 15px; color: #6b7280; }
+  .c .headline { padding: 0 20px 18px; font-size: 28px; font-weight: 700; letter-spacing: -.6px; line-height: 1.15; }
+  .c .headline em { font-style: normal; color: #ea580c; }
+  .c .hero { margin: 0 14px 14px; border-radius: 26px; background: #fff; box-shadow: 0 8px 24px rgba(17,24,39,.08); padding: 16px; }
+  .c .hero .k { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #ea580c; }
+  .c .hero .k::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: #ea580c; }
+  .c .hero .t { font-size: 17px; font-weight: 600; margin: 8px 0 4px; }
+  .c .hero .q { font-size: 13.5px; color: #4b5563; line-height: 1.4; }
+  .c .hero .btns { display: flex; gap: 8px; margin-top: 14px; }
+  .c .btn { flex: 1; text-align: center; padding: 12px 0; border-radius: 14px; font-size: 14px; font-weight: 600; }
+  .c .btn.p { background: #111827; color: #fff; }
+  .c .btn.o { background: #f3f4f6; color: #111827; }
+  .c .h { font-size: 13px; font-weight: 600; color: #6b7280; padding: 8px 22px; display: flex; justify-content: space-between; }
+  .c .h a { color: #2563eb; text-decoration: none; }
+  .c .list { margin: 0 14px; background: #fff; border-radius: 22px; overflow: hidden; box-shadow: 0 1px 3px rgba(17,24,39,.05); }
+  .c .item { display: flex; gap: 12px; align-items: center; padding: 13px 14px; border-bottom: 1px solid #f1f2f5; }
+  .c .item:last-child { border-bottom: 0; }
+  .c .ring { width: 38px; height: 38px; border-radius: 19px; display: grid; place-items: center; flex-shrink: 0; }
+  .c .item .t { font-size: 14.5px; font-weight: 500; }
+  .c .item .s { font-size: 12px; color: #6b7280; margin-top: 2px; }
+  .c .item .r { margin-left: auto; font-size: 11.5px; color: #9ca3af; }
+  .c .tabs { position: absolute; left: 0; right: 0; bottom: 0; height: 72px; background: rgba(255,255,255,.92); backdrop-filter: blur(10px); border-top: 1px solid #eef0f3; display: flex; align-items: center; justify-content: space-around; padding: 0 10px; }
+  .c .tab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: #6b7280; }
+  .c .tab.on { color: #111827; font-weight: 600; }
+  .c .tab .ind { padding: 4px 18px; border-radius: 14px; }
+  .c .tab.on .ind { background: #e0e7ff; }
+  .c .newbtn { width: 56px; height: 56px; border-radius: 28px; background: #111827; color: #fff; display: grid; place-items: center; margin-top: -26px; box-shadow: 0 8px 20px rgba(17,24,39,.3); }
+
+  .c .sbar { padding: 6px 12px 8px; display: flex; align-items: center; gap: 8px; }
+  .c .sbar .ttl { flex: 1; text-align: center; min-width: 0; }
+  .c .sbar .ttl b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c .sbar .ttl span { font-size: 11.5px; color: #6b7280; }
+  .c .planstrip { margin: 0 14px 6px; background: #fff; border-radius: 18px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(17,24,39,.06); }
+  .c .planstrip .row1 { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; }
+  .c .planstrip .row1 span { color: #6b7280; font-weight: 500; }
+  .c .bar { height: 6px; border-radius: 3px; background: #eef0f3; margin: 8px 0 6px; overflow: hidden; }
+  .c .bar i { display: block; height: 100%; width: 60%; background: linear-gradient(90deg, #2563eb, #7c3aed); border-radius: 3px; }
+  .c .planstrip .now { font-size: 12px; color: #4b5563; }
+  .c .msgs { padding: 8px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .c .user { align-self: flex-end; max-width: 82%; background: #111827; color: #fff; padding: 11px 15px; border-radius: 20px 20px 4px 20px; font-size: 14px; line-height: 1.4; }
+  .c .asst { background: #fff; border-radius: 20px 20px 20px 4px; padding: 12px 15px; font-size: 14px; line-height: 1.5; box-shadow: 0 1px 3px rgba(17,24,39,.05); max-width: 92%; }
+  .c .steps { display: flex; flex-direction: column; gap: 0; padding-left: 8px; border-left: 2px solid #e5e7eb; margin-left: 10px; }
+  .c .step { font-size: 12.5px; color: #4b5563; padding: 4px 0 4px 12px; position: relative; }
+  .c .step::before { content: ""; position: absolute; left: -7px; top: 9px; width: 10px; height: 10px; border-radius: 5px; background: #10b981; border: 2px solid #f8f9fc; }
+  .c .step.live::before { background: #2563eb; animation: pulse 1s infinite; }
+  .c .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 28px 28px 0 0; box-shadow: 0 -10px 30px rgba(17,24,39,.12); padding: 10px 18px 30px; }
+  .c .sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: #d1d5db; margin: 0 auto 14px; }
+  .c .sheet .k { font-size: 12px; font-weight: 600; color: #ea580c; }
+  .c .sheet .t { font-size: 17px; font-weight: 600; margin: 6px 0 10px; }
+  .c .sheet code { display: block; font-size: 12.5px; background: #f3f4f6; padding: 10px 12px; border-radius: 12px; margin-bottom: 14px; }
+  .c .sheet .btns { display: flex; gap: 8px; }
+  .c .sheet .alt { text-align: center; font-size: 13px; color: #2563eb; margin-top: 12px; font-weight: 500; }
+  .c .scrim { position: absolute; inset: 0; background: rgba(17,24,39,.25); }
+
+  @keyframes pulse { 50% { opacity: .35; } }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(270%); } }
+</style>
+</head>
+<body>
+
+<h1>Confidence Android: three design directions</h1>
+<p class="intro">Each option shows the home screen and a session screen with the same sample data: one session waiting for approval, one running, one unsettled. The current app uses stock Material 3 list items with dynamic colour.</p>
+
+<!-- ======================= OPTION A ======================= -->
+<section class="option">
+  <h2>A. Expressive tonal</h2>
+  <p>Material 3 Expressive. Sessions are rounded cards tinted by status, with shaped status icons. Projects become a horizontal row of tiles. In the session, tool calls collapse into small chips, the approval is an inline card, and the composer is a floating pill. This one is the closest to the current code and works with dynamic colour.</p>
+  <div class="pair">
+    <div>
+      <div class="label">Home</div>
+      <div class="phone a">
+        <div class="statusbar"><span>9:41</span><span>5G ▮▮▮ 82%</span></div>
+        <div class="top">
+          <span></span>
+          <div class="icons">
+            <div class="iconbtn"><svg class="i" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></div>
+            <div class="iconbtn"><svg class="i" viewBox="0 0 24 24"><path d="M19.1 12.9a7 7 0 000-1.8l2-1.6-2-3.4-2.4 1a7 7 0 00-1.5-.9L14.8 3h-4l-.4 2.6a7 7 0 00-1.5.9l-2.4-1-2 3.4 2 1.6a7 7 0 000 1.8l-2 1.6 2 3.4 2.4-1c.5.4 1 .7 1.5.9l.4 2.6h4l.4-2.6c.5-.2 1-.5 1.5-.9l2.4 1 2-3.4-2-1.6zM12.8 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z"/></svg></div>
+          </div>
+        </div>
+        <div class="big">Confidence</div>
+        <div class="seg"><div class="chip on">Active · 3</div><div class="chip">Settled · 41</div></div>
+        <div class="scroll">
+          <div class="card waiting">
+            <div class="blob"><svg class="i" viewBox="0 0 24 24"><path d="M12 22a2 2 0 002-2h-4a2 2 0 002 2zm6-6V11c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 00-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1l-2-2z"/></svg></div>
+            <div><div class="t">Add Gemini agent</div><div class="s">confidence · 2m ago</div></div>
+            <div class="tag">Approve?</div>
+          </div>
+          <div class="card running">
+            <div class="blob"><svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+            <div><div class="t">Fix flaky pairing test</div><div class="s">confidence · running tests</div></div>
+          </div>
+          <div class="card idle">
+            <div class="blob"><svg class="i" viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></div>
+            <div><div class="t">Review Trac #62145</div><div class="s">wordpress-develop · 1h ago</div></div>
+          </div>
+          <div class="h"><span>Projects</span><span>Add</span></div>
+          <div class="projects">
+            <div class="proj"><div class="pi" style="background:#6b4fa8">C</div><div class="n">confidence</div><div class="c">12 sessions</div></div>
+            <div class="proj"><div class="pi" style="background:#2271b1">W</div><div class="n">wordpress-develop</div><div class="c">8 sessions</div></div>
+            <div class="proj"><div class="pi" style="background:#d63638">Q</div><div class="n">query-monitor</div><div class="c">5 sessions</div></div>
+          </div>
+          <div class="fab"><svg class="i" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>New session</div>
+        </div>
+        <div class="navbar"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="label">Session</div>
+      <div class="phone a">
+        <div class="statusbar"><span>9:41</span><span>5G ▮▮▮ 82%</span></div>
+        <div class="sbar">
+          <div class="iconbtn"><svg class="i" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></div>
+          <div class="ttl"><b>Add Gemini agent</b><span>● Waiting for you</span></div>
+          <div class="iconbtn"><svg class="i" viewBox="0 0 24 24"><path d="M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z"/></svg></div>
+        </div>
+        <div class="agentpill"><div>Claude · Opus</div><div>High effort</div><div>confidence</div></div>
+        <div class="scroll">
+          <div class="msgs">
+            <div class="user">Add Gemini as an ACP agent and document the env var in the README.</div>
+            <div class="tools">
+              <div class="tool"><span class="dot"></span>Read agents.js</div>
+              <div class="tool"><span class="dot"></span>Read README.md</div>
+              <div class="tool"><span class="dot"></span>Edited 2 files</div>
+            </div>
+            <div class="asst">I've added a <b>gemini</b> entry to the agent registry and a row for <b>CONFIDENCE_ACP_AGENTS</b> in the settings table. Next I'll run the server tests.</div>
+            <div class="approve">
+              <div class="k">Needs your approval</div>
+              <div style="font-size:14px;font-weight:600">Run a shell command</div>
+              <code class="mono">npm test --workspace server</code>
+              <div class="btns"><div class="btn o">Deny</div><div class="btn o">Always</div><div class="btn p">Allow</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="round"><svg class="i" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></div>
+          <div class="ph">Message</div>
+          <div class="round send"><svg class="i" viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg></div>
+        </div>
+        <div class="navbar"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= OPTION B ======================= -->
+<section class="option">
+  <h2>B. Dark console</h2>
+  <p>A dark, dense layout aimed at developers. A row of counts at the top shows what needs you. Each session row has a coloured rail and a live line of what the agent is doing right now. In the session, tool calls read like a log, file changes show line counts, and agent settings sit as small toggles above the input. Monospace is used only for paths, commands and code.</p>
+  <div class="pair">
+    <div>
+      <div class="label">Home</div>
+      <div class="phone b">
+        <div class="statusbar"><span>9:41</span><span>5G ▮▮▮ 82%</span></div>
+        <div class="top">
+          <div class="logo">C</div>
+          <div><div class="name">Confidence</div><div class="srv">ralph-server</div></div>
+          <div class="sp"></div>
+          <svg class="i ic" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+          <svg class="i ic" viewBox="0 0 24 24"><path d="M19.1 12.9a7 7 0 000-1.8l2-1.6-2-3.4-2.4 1a7 7 0 00-1.5-.9L14.8 3h-4l-.4 2.6a7 7 0 00-1.5.9l-2.4-1-2 3.4 2 1.6a7 7 0 000 1.8l-2 1.6 2 3.4 2.4-1c.5.4 1 .7 1.5.9l.4 2.6h4l.4-2.6c.5-.2 1-.5 1.5-.9l2.4 1 2-3.4-2-1.6zM12.8 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z"/></svg>
+        </div>
+        <div class="stats">
+          <div class="stat w"><b>1</b><span>Waiting</span></div>
+          <div class="stat r"><b>1</b><span>Running</span></div>
+          <div class="stat u"><b>1</b><span>Unsettled</span></div>
+        </div>
+        <div class="scroll">
+          <div class="h"><span>Active</span><span>41 settled ›</span></div>
+          <div class="row">
+            <div class="rail" style="background:#ffb547"></div>
+            <div><div class="t">Add Gemini agent</div><div class="m"><span class="badge">confidence</span>2m</div><div class="ask mono">? allow npm test --workspace server</div></div>
+          </div>
+          <div class="row">
+            <div class="rail" style="background:#2aa7ff"></div>
+            <div><div class="t">Fix flaky pairing test</div><div class="m"><span class="badge">confidence</span>now</div><div class="live mono">▸ running pairing.test.js (14/22)</div></div>
+          </div>
+          <div class="row">
+            <div class="rail" style="background:#3ddc97"></div>
+            <div><div class="t">Review Trac #62145</div><div class="m"><span class="badge">wordpress-develop</span>1h</div></div>
+          </div>
+          <div class="h" style="margin-top:14px"><span>Projects</span><span>+ add</span></div>
+          <div class="projgrid">
+            <div class="pg"><div class="pi" style="background:#3ddc97">C</div><div><div class="n">confidence</div><div class="c">12</div></div></div>
+            <div class="pg"><div class="pi" style="background:#2aa7ff">W</div><div><div class="n">wp-develop</div><div class="c">8</div></div></div>
+            <div class="pg"><div class="pi" style="background:#ff6b6b">Q</div><div><div class="n">query-monitor</div><div class="c">5</div></div></div>
+            <div class="pg"><div class="pi" style="background:#9aa4b2">~</div><div><div class="n">Home</div><div class="c">3</div></div></div>
+          </div>
+          <div class="fab"><svg class="i" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>New session</div>
+        </div>
+        <div class="navbar"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="label">Session</div>
+      <div class="phone b">
+        <div class="statusbar"><span>9:41</span><span>5G ▮▮▮ 82%</span></div>
+        <div class="sbar">
+          <svg class="i" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>
+          <div class="ttl"><b>Fix flaky pairing test</b><span>confidence · running 3m 12s</span></div>
+          <svg class="i" viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V6a2 2 0 00-2-2zm0 14H4V8h16v10zM6 10l4 3-4 3v-6zm5 5h6v1h-6z"/></svg>
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z"/></svg>
+        </div>
+        <div class="progress"></div>
+        <div class="scroll">
+          <div class="msgs">
+            <div><div class="who">You</div><div class="user">The pairing test fails about one run in five. Find out why and fix it.</div></div>
+            <div>
+              <div class="who">Claude</div>
+              <div class="asst">The test reads the QR payload before <code>server.listen()</code> resolves, so the port is sometimes still 0. I'll await the listen promise.</div>
+            </div>
+            <div class="diff mono">
+              <div class="f"><span>server/src/pair.js</span><span><span class="add">+6</span> <span class="del">−2</span></span></div>
+              <div class="f"><span>server/test/pairing.test.js</span><span><span class="add">+3</span> <span class="del">−1</span></span></div>
+            </div>
+            <div class="log mono">
+              <div><span class="ok">✓</span> read server/src/pair.js</div>
+              <div><span class="ok">✓</span> edit 2 files</div>
+              <div><span class="run">▸</span> npm test -- pairing <span class="dim">(×20)</span></div>
+              <div class="dim">&nbsp;&nbsp;14 passed · 0 failed</div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="box"><span>Steer or queue a message…</span><span class="sp"></span><svg class="i" viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg></div>
+          <div class="bar">
+            <div class="pill">Claude Opus</div><div class="pill">high</div><div class="pill">＋ file</div>
+            <div class="stop">■ Stop</div>
+          </div>
+        </div>
+        <div class="navbar"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= OPTION C ======================= -->
+<section class="option">
+  <h2>C. Attention first</h2>
+  <p>A light, calm layout built around one question: what needs me? The top of home shows the most urgent request as a card you can answer without opening the session. Bottom tabs replace the top-bar icons. In the session, a pinned plan strip shows progress, agent steps sit on a thin timeline, and approvals rise as a bottom sheet.</p>
+  <div class="pair">
+    <div>
+      <div class="label">Home</div>
+      <div class="phone c">
+        <div class="statusbar"><span>9:41</span><span>5G ▮▮▮ 82%</span></div>
+        <div class="scroll">
+          <div class="top">
+            <b style="font-size:15px">Confidence</b>
+            <div class="avatar"><svg class="i" viewBox="0 0 24 24"><path d="M20 3H4v10a4 4 0 004 4h6a4 4 0 004-4v-3h2a2 2 0 002-2V5a2 2 0 00-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z"/></svg></div>
+          </div>
+          <div class="hello">Monday afternoon</div>
+          <div class="headline"><em>1 session</em> needs you.<br>1 is working.</div>
+          <div class="hero">
+            <div class="k">Waiting · confidence · 2m</div>
+            <div class="t">Add Gemini agent</div>
+            <div class="q">Wants to run <span class="mono" style="font-size:12.5px">npm test --workspace server</span></div>
+            <div class="btns"><div class="btn o">Open</div><div class="btn o">Deny</div><div class="btn p">Allow</div></div>
+          </div>
+          <div class="h"><span>In progress</span><a>See all</a></div>
+          <div class="list">
+            <div class="item">
+              <div class="ring" style="background:#dbeafe;color:#2563eb"><svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+              <div><div class="t">Fix flaky pairing test</div><div class="s">Running tests · step 3 of 5</div></div>
+              <div class="r">now</div>
+            </div>
+            <div class="item">
+              <div class="ring" style="background:#d1fae5;color:#059669"><svg class="i" viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></div>
+              <div><div class="t">Review Trac #62145</div><div class="s">Done, ready to settle</div></div>
+              <div class="r">1h</div>
+            </div>
+          </div>
+          <div class="h" style="margin-top:6px"><span>Projects</span><a>Add</a></div>
+          <div class="list">
+            <div class="item"><div class="ring" style="background:#ede9fe;color:#7c3aed;font-weight:700">C</div><div><div class="t">confidence</div><div class="s">~/code/confidence</div></div><div class="r">12</div></div>
+          </div>
+        </div>
+        <div class="tabs">
+          <div class="tab on"><div class="ind"><svg class="i" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></div>Home</div>
+          <div class="tab"><div class="ind"><svg class="i" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2h-8l-2-2z"/></svg></div>Projects</div>
+          <div class="newbtn"><svg class="i" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></div>
+          <div class="tab"><div class="ind"><svg class="i" viewBox="0 0 24 24"><path d="M13 3a9 9 0 00-9 9H1l4 4 4-4H6a7 7 0 112 4.9l-1.4 1.4A9 9 0 1013 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></svg></div>History</div>
+          <div class="tab"><div class="ind"><svg class="i" viewBox="0 0 24 24"><path d="M19.1 12.9a7 7 0 000-1.8l2-1.6-2-3.4-2.4 1a7 7 0 00-1.5-.9L14.8 3h-4l-.4 2.6a7 7 0 00-1.5.9l-2.4-1-2 3.4 2 1.6a7 7 0 000 1.8l-2 1.6 2 3.4 2.4-1c.5.4 1 .7 1.5.9l.4 2.6h4l.4-2.6c.5-.2 1-.5 1.5-.9l2.4 1 2-3.4-2-1.6zM12.8 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z"/></svg></div>Settings</div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="label">Session (approval sheet open)</div>
+      <div class="phone c">
+        <div class="statusbar"><span>9:41</span><span>5G ▮▮▮ 82%</span></div>
+        <div class="sbar">
+          <div class="avatar"><svg class="i" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></div>
+          <div class="ttl"><b>Add Gemini agent</b><span>Claude Opus · confidence</span></div>
+          <div class="avatar"><svg class="i" viewBox="0 0 24 24"><path d="M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z"/></svg></div>
+        </div>
+        <div class="planstrip">
+          <div class="row1">Plan <span>3 of 5</span></div>
+          <div class="bar"><i></i></div>
+          <div class="now">Now: run the server tests</div>
+        </div>
+        <div class="scroll">
+          <div class="msgs">
+            <div class="user">Add Gemini as an ACP agent and document the env var in the README.</div>
+            <div class="steps">
+              <div class="step">Read agents.js and README.md</div>
+              <div class="step">Edited 2 files (+14 −1)</div>
+              <div class="step live">Asking to run tests</div>
+            </div>
+            <div class="asst">I've added the Gemini entry and a row for <b>CONFIDENCE_ACP_AGENTS</b> in the README. I'd like to run the server tests to check nothing else broke.</div>
+          </div>
+          <div class="scrim"></div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <div class="k">Needs your approval</div>
+            <div class="t">Run a shell command</div>
+            <code class="mono">npm test --workspace server</code>
+            <div class="btns"><div class="btn o">Deny</div><div class="btn p">Allow</div></div>
+            <div class="alt">Always allow npm test in this project</div>
+          </div>
+        </div>
+        <div class="navbar" style="background:#fff"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

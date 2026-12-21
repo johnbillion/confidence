@@ -30,9 +30,6 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -205,13 +202,6 @@ private fun UndoSnackbar(data: SnackbarData) {
     ) { Text(data.visuals.message) }
 }
 
-@Composable
-fun ConfidenceTheme(content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val scheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    MaterialTheme(colorScheme = scheme, content = content)
-}
-
 /** The permanent-operation prompt ("Are you sure?"). */
 @Composable
 fun ConfirmationDialog(server: ServerState?) {
@@ -249,6 +239,14 @@ fun rememberConnectionBannerDue(server: ServerState?): Boolean {
 /** Says plainly why the app can't reach the server. Shows nothing when connected or only briefly disconnected. */
 @Composable
 fun ConnectionBanner(server: ServerState?) {
+    if (server?.serverNewer == true) {
+        Text(
+            "This server runs a newer version of Confidence than this app, so some things may not work. Update the app.",
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 16.dp, vertical = 8.dp).testTag("version-banner"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+    }
     val context = LocalContext.current
     val c = server?.connection
     val content: Pair<String, Boolean>? = when (c?.status) {

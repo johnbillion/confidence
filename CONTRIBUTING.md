@@ -3,21 +3,32 @@
 [docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
 commit: tick what is built, add new items, and note decisions next to the area they belong to.
 
-CI runs the server tests, the Android unit tests and shared scenarios, and the Android build. The
-Compose UI tests need an emulator, so they run locally only.
+[docs/design.md](docs/design.md) is the visual design spec shared by the Android, macOS and web
+apps. UI changes follow it, and a change to a colour, shape or component updates it and every
+client together.
+
+CI runs the server tests, the web app's build and tests, the Android unit tests and shared
+scenarios, the Android build, the macOS core tests and shared scenarios, the macOS app build, and a
+check that every shared scenario passes on both Android and macOS. The Compose UI tests need an
+emulator and the macOS UI tests need a logged-in Mac, so they run locally only.
 
 ## Repository layout
 
 - `server/`: Node and TypeScript server, CLI and MCP server.
 - `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
-  examples for every type. TypeScript and Kotlin types are generated from it.
+  examples for every type. TypeScript, Kotlin and Swift types are generated from it.
 - `android/`: the Android app (Kotlin, Jetpack Compose).
-- `scenarios/`: client behaviour scenarios shared by the Android tests and future clients.
+- `macos/`: the macOS app, in progress. `macos/Confidence.xcodeproj` is the SwiftUI app and
+  `macos/ConfidenceCore` the Swift sync core.
+- `web/`: the web app (TypeScript, Preact), served by the server.
+- `scenarios/`: client behaviour scenarios shared by the Android, macOS and web tests and future
+  clients.
 
 ## How it fits together
 
 ```
 Android app ──HTTPS/WebSocket over Tailscale──▶ tailscale serve ──▶ 127.0.0.1:7420 Confidence server
+Web app ──────┘                                                        (also serves the web app)
                                                                          │
                          Claude (Agent SDK) ◀───────────────────────────┤
                          Codex (codex app-server, JSON-RPC over stdio) ◀─┤
@@ -49,7 +60,7 @@ there is no build step.
 
 ```sh
 npm ci                  # installs dependencies (node-pty builds a native module)
-npm run codegen         # regenerates TypeScript and Kotlin types from the schema
+npm run codegen         # regenerates TypeScript, Kotlin and Swift types from the schema
 npm run codegen:check   # fails if generated files are out of date (CI runs this)
 npm run typecheck
 npm test                # all server tests
@@ -69,6 +80,24 @@ The fake agent streams back what you send. A prompt that starts with `script:` f
 list of steps controls exactly what it does, for example
 `script:[{"text":"Hello","chunks":3},{"approval":"rm -rf build"},{"hang":true}]`. Steps are listed
 in `server/src/agents/fake.ts`.
+
+### Server details
+
+- `install` writes `~/.config/systemd/user/confidence.service`. `install --print` shows the unit
+  without installing it. Agents run in their own processes and survive a server restart, which
+  relies on the unit's `KillMode=process`. Older installs need `install` re-run and one restart.
+- The server finds its tailnet address from `tailscale serve`. Use
+  `confidence pair --url https://host:port` if that's wrong.
+- `pair` also saves the QR code as `~/.confidence/pairing.png`, and the server prints it on start
+  until a phone has connected. Agents get the same link from the `server.pair` MCP operation. The
+  link is `confidence://pair?v=1&url=…&name=…&id=…`: address, name and id only.
+- ACP agents can also be listed in `~/.confidence/acp-agents.json`.
+- On the server the CLI authenticates with `~/.confidence/local-token`. In agent sessions it uses
+  the session's own token, so the agent guard rails apply.
+- Sessions that run Codex or ACP agents with approvals off don't get the settings tools.
+- The "No project" folder has its own `AGENTS.md` (Claude gets the same text as extra
+  instructions, there is no `CLAUDE.md`), `skills/` and `memory/`. It is a git repository and the
+  server commits after each turn.
 
 ### Tests
 
@@ -138,11 +167,11 @@ has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
-an approval, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
+an approval, several questions shown one at a time with one taking more than one choice, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
 (a new session and a message in an existing one), keeping an attached file in a draft and sending
-it with the message, the status column and project name in
+it with the message, the status label and project name in
 session lists, project icons, New session and Copy link in a session's menu, opening a
-`confidence://session` link, chat scrolling (following a long message only to its top, pausing on
+`confidence://session` link, the warning for a server with a newer API version, chat scrolling (following a long message only to its top, pausing on
 scroll up, jump to bottom), Markdown in replies, and copying a message. `PairingTest` covers the
 first-run pairing screen with a fake camera (scan, paste, the hidden address entry) and opening a
 `confidence://pair` link. They use an in-memory database and the fake server from `:core`, so no
@@ -186,11 +215,137 @@ the service stops, the emulator holds up the restart for up to 20 seconds while 
 `-e class com.johnbillion.confidence.Screenshots`, then copy them off with
 `adb pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots`.
 
+## macOS
+
+Requirements: macOS 26 and Xcode 26.
+
+The app is `macos/Confidence.xcodeproj`, a SwiftUI app that uses the `macos/ConfidenceCore` package.
+Its sources are in `macos/Confidence` (the project picks up every file in that folder, so adding a
+file needs no project change). `macos/Info.plist` registers the `confidence://` scheme and
+`macos/Confidence.entitlements` turns on the App Sandbox with outgoing network connections and
+access to files you pick (read for attachments, write for saving the pairing QR code). Debug builds
+are signed to run locally.
+
+```sh
+cd macos
+xcodebuild -project Confidence.xcodeproj -scheme Confidence -derivedDataPath build build
+open build/Build/Products/Debug/Confidence.app
+```
+
+Or open `macos/Confidence.xcodeproj` in Xcode and run it. Launch Services ignores apps under `/tmp`,
+so for `confidence://` links to reach a build, copy it to `~/Applications` first.
+
+The app keeps its data in its sandbox container,
+`~/Library/Containers/com.johnbillion.confidence/Data/Library/Application Support/Confidence`:
+`servers.json` (paired servers), `prefs.json` (drafts, cached settings and agents), `outbox.json`
+and `cache/` (projects, sessions and events per server). To try it against a test server, run one
+on another port with `CONFIDENCE_TEST_MODE=1`, publish it with `tailscale serve --bg --https=<port>`,
+and pair with the link from `confidence pair --url https://<machine>.<tailnet>.ts.net:<port>`.
+Set `CONFIDENCE_PROFILE=<name>` when launching the app (`open -n --env CONFIDENCE_PROFILE=test …`)
+to keep that instance's data in `Confidence-<name>` instead, next to your real data.
+
+### UI tests
+
+`macos/ConfidenceUITests` holds the UI tests, the counterpart of Android's `FlowsTest` and
+`PairingTest`. They launch the real app with `CONFIDENCE_FAKE_SERVER=1`, which runs it against the
+in-process `FakeServer` from the core, with its own empty data (`CONFIDENCE_PROFILE=uitest`). The
+tests change the network and server through `confidence://test/…` links (see `AppModel.testHook`).
+
+```sh
+cd macos
+xcodebuild -project Confidence.xcodeproj -scheme Confidence -derivedDataPath build test
+```
+
+They drive the real screen, so run them on a Mac you're logged in to, and expect them to quit any
+running copy of Confidence first. macOS asks you to authenticate the first time; to run them over
+SSH, turn on Automation Mode once with
+`sudo automationmodetool enable-automationmode-without-authentication`. CI builds the UI tests but
+doesn't run them.
+
+### Releases
+
+`macos/scripts/release.sh` archives a Release build, signs it with your Developer ID Application
+certificate, notarizes and staples it, and writes `macos/build/release/Confidence.zip`. It needs
+notary credentials saved once with
+`xcrun notarytool store-credentials confidence-notary --apple-id <apple id> --team-id <team id>`.
+
+`macos/ConfidenceCore` is a Swift package, the macOS counterpart of `android/core`: generated
+protocol types, the sync engine (outbox, receipts, reconnect, backoff, heartbeats, cursor resume),
+the chat model (`ChatState`), store protocols, and a fake clock and fake server for tests. It has no
+Apple-only dependencies, so it builds and tests on macOS 26 with Xcode 26, or on Linux in the
+official Swift image:
+
+```sh
+cd macos/ConfidenceCore
+swift test
+```
+
+```sh
+docker run --rm -v "$PWD":/repo -w /repo/macos/ConfidenceCore swift:6.2 swift test --scratch-path /tmp/build
+```
+
+Run the Docker command from the repository root. The tests:
+
+- `ProtocolRoundTripTests`: every example in `schema/examples` decodes into the generated Swift
+  types and re-encodes unchanged.
+- `ScenarioTests`: plays every file in `scenarios/`, like the Android `ScenarioTest`. Set
+  `CONFIDENCE_SCENARIO_REPORT=/path/report.json` to write each scenario's result.
+- `ScenarioCoverageTests`: the same coverage rules as Android's `ScenarioCoverageTest`.
+- `CoreTests.swift`: backoff, API version, the chat model, attachments, and session and pairing
+  links, ported from the Android core tests.
+- `MarkdownTests`: the Markdown blocks the chat draws and bare URL links, ported from Android's
+  `AutolinkTest`.
+
+The dependencies are swift-markdown (with swift-cmark), which parses chat messages, and Yams, for
+reading the scenario files in tests. Both are pinned to exact versions in `Package.swift` and
+`Package.resolved`.
+
+CI runs these on a `macos-26` runner and builds the app and its UI tests. A parity job then
+compares which shared scenarios passed on Android and on macOS (`.github/scripts/scenario-parity.mjs`)
+and fails on any scenario missing, skipped or failing on either.
+
+## Web app
+
+The web app has the same features as the Android app. The plan's Web app section lists where it
+differs. It uses Preact, compiled by the repo's TypeScript with no bundler.
+
+- `web/src/core`: the sync core, a TypeScript port of `android/core` with no DOM use. Protocol
+  types come straight from `server/src/generated/protocol.ts`.
+- `web/src/app`: the app. `hub.ts` is the port of Android's `Hub`, `persist.ts` keeps everything in
+  IndexedDB, and `ui/` has the screens.
+- `web/scripts/build.ts`: compiles `src` into `web/dist`, copies the page, styles and the Preact and
+  jsQR files, and points `preact` imports at the copies. The server's CSP allows no inline scripts,
+  so there is no import map.
+
+```sh
+npm run build -w web       # builds web/dist, which the server serves at /
+npm run typecheck -w web
+npm test -w web            # sync core, shared scenarios and the screens
+```
+
+The server serves `web/dist`. Rebuild after a change and reload the page. Every request has the
+Tailscale check, so open it through `tailscale serve`, not at `127.0.0.1`. The fake-agent server
+above serves it too.
+
+`npm test -w web` plays every file in `scenarios/` against the sync core, with the same coverage
+test as Android, and tests the screens in happy-dom with `@testing-library/preact`, against the
+fake server. `test/ui-flows.test.tsx` covers the `FlowsTest` flows except chat scrolling, which
+needs real layout. `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification
+permission. Run just some flows with `ONLY='<part of a name>'`, for example
+`cd web && npx tsc -p tsconfig.test.json && ONLY=swipe node --test build/test/web/test/ui-flows.test.js`.
+
+In UI tests, never pass DOM nodes to `assert.equal` or `deepEqual`. Their failure message walks the
+whole happy-dom window and can use gigabytes of memory. Use `gone()` and `absent()` from
+`test/ui.tsx`.
+
 ## Changing the protocol
 
 1. Edit `schema/confidence.schema.yaml`. New operations need a `kind`, and an `undo` (reversible),
    `confirm` text (permanent), or `removedBy` (create: the reversible or permanent operation that
    deletes or archives what it made). The code generator fails if any of these is missing.
 2. Add examples for every new type to `schema/examples/*.json`.
-3. Run `npm run codegen`, add a handler in `server/src/ops/handlers.ts` (the type checker tells you
+3. If the change breaks older clients, bump `x-protocol-version` (the major API version). The
+   comment at the top of the schema says what counts as breaking. Clients show a warning when
+   the server's version is newer than theirs.
+4. Run `npm run codegen`, add a handler in `server/src/ops/handlers.ts` (the type checker tells you
    if one is missing) and a contract case in `server/test/contracts.test.ts`.

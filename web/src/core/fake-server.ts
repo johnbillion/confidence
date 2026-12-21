@@ -1,0 +1,590 @@
+import {
+  operations,
+  PROTOCOL_VERSION,
+  type AgentConfig,
+  type AgentConfigPatch,
+  type AttachmentInput,
+  type ClientMessage,
+  type CommandMessage,
+  type EventBody,
+  type OperationName,
+  type Project,
+  type ResultMessage,
+  type Schedule,
+  type ScheduleInput,
+  type ScheduleRepeat,
+  type ServerMessage,
+  type Session,
+  type StoredEvent,
+  type UndoEntry,
+} from './protocol.ts';
+import type { Clock, Socket, Transport, TransportListener } from './platform.ts';
+import { sessionLinkText } from './links.ts';
+
+const DAY = 24 * 60 * 60 * 1000;
+
+class OpFail extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+type Input = Record<string, unknown>;
+
+/**
+ * An in-memory server for client tests, ported from the Android `FakeServer`. It speaks the real
+ * protocol, keeps receipts so a command id runs once, keeps undo entries, and models projects,
+ * sessions and settings. scenarios/README.md describes its behaviour.
+ */
+export class FakeServer implements Transport {
+  /** The API version sent in `welcome`. */
+  protocol = PROTOCOL_VERSION;
+  /** When false, connections fail as if the server were down. */
+  reachable = true;
+  /** Drop this many results (the command still runs). */
+  dropResults = 0;
+  /** Drop this many incoming commands before they reach the server. */
+  dropIncoming = 0;
+
+  readonly received: CommandMessage[] = [];
+  /** Operations that actually ran (after de-duplicating by command id). */
+  readonly ran: CommandMessage[] = [];
+  connections: FakeConn[] = [];
+  readonly projects = new Map<string, Project>();
+  /** Icon bytes, base64 encoded, by project id. */
+  readonly iconData = new Map<string, string>();
+  readonly sessions = new Map<string, Session>();
+  readonly settings = new Map<string, unknown>([['server:server.name', 'fake']]);
+  readonly events = new Map<string, StoredEvent[]>();
+  /** Terminal output by terminal id, and terminal input received. */
+  readonly terminalOutput = new Map<string, string>();
+  readonly terminalInput: { terminalId: string; data: string }[] = [];
+  private readonly receipts = new Map<string, ResultMessage>();
+  private readonly undoEntries = new Map<string, { entry: UndoEntry; op: string; input: Input }>();
+  private heldResults: [FakeConn, ServerMessage][] = [];
+  private counter = 0;
+  private respondFlag = true;
+  readonly clock: Clock;
+  private readonly latencyMs: number;
+
+  constructor(clock: Clock, latencyMs = 0) {
+    this.clock = clock;
+    this.latencyMs = latencyMs;
+    this.projects.set('home', { id: 'home', name: 'No project', path: '/home/me/.confidence/home', kind: 'home', createdAt: 0 });
+  }
+
+  /** When false, results are held back until set to true again. */
+  get respond() {
+    return this.respondFlag;
+  }
+  set respond(value: boolean) {
+    this.respondFlag = value;
+    if (value) {
+      const held = this.heldResults;
+      this.heldResults = [];
+      for (const [c, m] of held) this.deliver(c, m);
+    }
+  }
+
+  /** Existing connections stop answering anything (a half-open socket after sleep); new ones work. */
+  silenceExisting() {
+    for (const c of this.connections) c.silent = true;
+  }
+
+  /** Tells every connection a topic changed, as the real server does after a change the result doesn't carry. */
+  announceChanged(topic: string) {
+    for (const c of this.connections) this.send(c, { type: 'changed', topic });
+  }
+
+  connect(_url: string, listener: TransportListener): Socket {
+    const c = new FakeConn(this, listener);
+    if (!this.reachable) {
+      c.open = false;
+      this.clock.schedule(this.latencyMs, () => listener.onClosed(c, 'unreachable'));
+      return c;
+    }
+    this.connections.push(c);
+    this.clock.schedule(this.latencyMs, () => {
+      if (!c.open) return;
+      listener.onOpen(c);
+      this.send(c, { type: 'welcome', protocol: this.protocol, serverId: 'fake', serverName: 'fake', deviceId: 'device-1', user: 'me@example.com' });
+    });
+    return c;
+  }
+
+  cutAll() {
+    for (const c of [...this.connections]) c.cut();
+  }
+
+  /** @internal */
+  receive(c: FakeConn, text: string) {
+    const msg = JSON.parse(text) as ClientMessage;
+    if (msg.type === 'command' && this.dropIncoming > 0) {
+      this.dropIncoming--;
+      return;
+    }
+    this.clock.schedule(this.latencyMs, () => {
+      if (c.open) this.handle(c, msg);
+    });
+  }
+
+  /** @internal */
+  removeConn(c: FakeConn) {
+    this.connections = this.connections.filter((x) => x !== c);
+  }
+
+  private send(c: FakeConn, m: ServerMessage) {
+    if (!c.open || c.silent) return;
+    c.listener.onMessage(c, JSON.stringify(m));
+  }
+
+  private deliver(c: FakeConn, m: ServerMessage) {
+    this.clock.schedule(this.latencyMs, () => this.send(c, m));
+  }
+
+  private handle(c: FakeConn, m: ClientMessage) {
+    switch (m.type) {
+      case 'ping':
+        this.send(c, { type: 'pong', nonce: m.nonce });
+        return;
+      case 'subscribe':
+        c.subscriptions.add(m.sessionId);
+        for (const e of this.events.get(m.sessionId) ?? []) if (e.sequence > m.afterSequence) this.send(c, { type: 'sessionEvent', event: e });
+        return;
+      case 'unsubscribe':
+        c.subscriptions.delete(m.sessionId);
+        return;
+      case 'command':
+        return this.command(c, m);
+      case 'terminalAttach': {
+        const out = this.terminalOutput.get(m.terminalId);
+        if (out === undefined) this.send(c, { type: 'terminalExit', terminalId: m.terminalId, exitCode: -1 });
+        else if (out.length > m.afterOffset) this.send(c, { type: 'terminalOutput', terminalId: m.terminalId, offset: m.afterOffset, data: out.slice(m.afterOffset) });
+        c.terminals.add(m.terminalId);
+        return;
+      }
+      case 'terminalInput':
+        this.terminalInput.push({ terminalId: m.terminalId, data: m.data });
+        this.terminalWrite(m.terminalId, m.data);
+        return;
+      case 'terminalDetach':
+        c.terminals.delete(m.terminalId);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Adds output to a terminal and sends it to attached connections. */
+  terminalWrite(terminalId: string, data: string) {
+    const before = this.terminalOutput.get(terminalId) ?? '';
+    this.terminalOutput.set(terminalId, before + data);
+    for (const c of this.connections) if (c.terminals.has(terminalId)) this.send(c, { type: 'terminalOutput', terminalId, offset: before.length, data });
+  }
+
+  private command(c: FakeConn, m: CommandMessage) {
+    this.received.push(m);
+    const stored = this.receipts.get(m.commandId);
+    let result: ResultMessage;
+    if (stored) {
+      result = { ...stored, duplicate: true };
+    } else {
+      result = this.execute(m);
+      if (operations[m.op as OperationName]?.kind !== 'read') this.receipts.set(m.commandId, result);
+    }
+    if (this.dropResults > 0) {
+      this.dropResults--;
+      return;
+    }
+    if (!this.respondFlag) this.heldResults.push([c, result]);
+    else this.send(c, result);
+  }
+
+  private execute(m: CommandMessage): ResultMessage {
+    this.ran.push(m);
+    try {
+      const [output, undoInfo] = this.apply(m.op, (m.input ?? {}) as Input);
+      const spec = operations[m.op as OperationName];
+      let entry: UndoEntry | undefined;
+      if (spec?.undo && undoInfo) {
+        entry = { undoId: `u-${++this.counter}`, op: m.op, description: undoInfo[1], createdAt: this.clock.now(), undone: false, actor: 'user' };
+        this.undoEntries.set(entry.undoId, { entry, op: spec.undo, input: undoInfo[0] });
+      }
+      return { type: 'result', commandId: m.commandId, op: m.op, ok: true, output, ...(entry ? { undo: entry } : {}) };
+    } catch (e) {
+      if (!(e instanceof OpFail)) throw e;
+      return { type: 'result', commandId: m.commandId, op: m.op, ok: false, error: { code: e.code, message: e.message } };
+    }
+  }
+
+  private project(id: string): Project {
+    const p = this.projects.get(id);
+    if (!p) throw new OpFail('not_found', `No project ${id}`);
+    return p;
+  }
+
+  private session(id: string): Session {
+    const s = this.sessions.get(id);
+    if (!s) throw new OpFail('not_found', `No session ${id}`);
+    return s;
+  }
+
+  emit(sessionId: string, body: EventBody) {
+    let list = this.events.get(sessionId);
+    if (!list) this.events.set(sessionId, (list = []));
+    const e: StoredEvent = { sessionId, sequence: list.length + 1, at: this.clock.now(), body };
+    list.push(e);
+    const s = this.sessions.get(sessionId);
+    if (s) this.sessions.set(sessionId, { ...s, lastSequence: e.sequence, lastActivityAt: this.clock.now() });
+    for (const c of this.connections) if (c.subscriptions.has(sessionId)) this.send(c, { type: 'sessionEvent', event: e });
+  }
+
+  /** A turn: echo the text, or ask for approval when the text starts with "approve:". */
+  private turn(sessionId: string, messageId: string, text: string, input: Input) {
+    const files = Array.isArray(input.attachments)
+      ? (input.attachments as AttachmentInput[]).map((a) => ({ id: a.id, name: a.name, mimeType: a.mimeType, size: atob(a.data).length, path: `/attachments/${sessionId}/${a.id}/${a.name}` }))
+      : undefined;
+    this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'started', ...(files ? { attachments: files } : {}) });
+    this.emit(sessionId, { type: 'turnStarted', turnId: `turn-${messageId}` });
+    if (text.startsWith('approve:')) {
+      this.sessions.set(sessionId, { ...this.session(sessionId), status: 'waiting' });
+      this.emit(sessionId, {
+        type: 'approvalRequested',
+        requestId: `a-${messageId}`,
+        kind: 'command',
+        title: text.slice('approve:'.length).trim(),
+        options: [
+          { id: 'allow', label: 'Allow', kind: 'allow' },
+          { id: 'deny', label: 'Deny', kind: 'deny' },
+        ],
+      });
+      return;
+    }
+    this.emit(sessionId, { type: 'message', itemId: `m-${messageId}`, text: `You said: ${text}` });
+    this.emit(sessionId, { type: 'turnEnded', turnId: `turn-${messageId}`, outcome: 'completed' });
+    this.sessions.set(sessionId, { ...this.session(sessionId), status: 'idle' });
+  }
+
+  private toSchedule(i: ScheduleInput, prompt: string, repeat: ScheduleRepeat): Schedule {
+    return { runAt: i.runAt ?? this.clock.now(), prompt, ...(i.recurrence ? { recurrence: i.recurrence } : {}), repeat: i.repeat ?? repeat };
+  }
+
+  private mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
+    const out: AgentConfig = { agent: patch.agent ?? base.agent, permissions: patch.permissions ?? base.permissions };
+    const model = patch.model === undefined ? base.model : patch.model || undefined;
+    const effort = patch.effort === undefined ? base.effort : patch.effort || undefined;
+    if (model) out.model = model;
+    if (effort) out.effort = effort;
+    return out;
+  }
+
+  private sameConfig(a: AgentConfig, b: AgentConfig) {
+    return a.agent === b.agent && a.model === b.model && a.effort === b.effort && a.permissions === b.permissions;
+  }
+
+  /** Runs an operation on the model. Returns the output and, for reversible ones, [undo input, description]. */
+  private apply(op: string, i: Input): [unknown, [Input, string] | null] {
+    const now = this.clock.now();
+    const s = (k: string) => (typeof i[k] === 'string' ? (i[k] as string) : undefined);
+    const req = (k: string) => {
+      const v = s(k);
+      if (v === undefined) throw new OpFail('invalid_input', `${k} is required`);
+      return v;
+    };
+    switch (op) {
+      case 'server.info':
+        return [{ serverId: 'fake', serverName: 'fake', version: '0', user: 'me@example.com', home: '/home/me' }, null];
+      case 'projects.list':
+        return [{ projects: [...this.projects.values()].filter((p) => i.includeTrashed === true || !p.trashedAt) }, null];
+      case 'projects.create':
+      case 'projects.clone':
+      case 'projects.add': {
+        const path = s('path') ?? `${s('parentPath')}/${s('name') ?? req('url').split('/').pop()!.replace(/\.git$/, '')}`;
+        if ([...this.projects.values()].some((p) => p.path === path)) throw new OpFail('duplicate', `${path} is already a project`);
+        const p: Project = { id: `p-${++this.counter}`, name: s('name') ?? path.split('/').pop()!, path, kind: 'project', createdAt: now, lastUsedAt: now };
+        this.projects.set(p.id, p);
+        return [{ project: p }, null];
+      }
+      case 'projects.rename': {
+        const p = this.project(req('projectId'));
+        if (p.kind === 'home') throw new OpFail('invalid_input', 'No project cannot be renamed');
+        const next = { ...p, name: req('name') };
+        this.projects.set(p.id, next);
+        return [{ project: next }, [{ projectId: p.id, name: p.name }, `Renamed ${p.name}`]];
+      }
+      case 'projects.remove': {
+        const p = this.project(req('projectId'));
+        if (p.kind === 'home') throw new OpFail('invalid_input', 'No project cannot be removed');
+        const next = { ...p, trashedAt: now, purgeAt: now + 30 * DAY };
+        this.projects.set(p.id, next);
+        return [{ project: next }, [{ projectId: p.id }, `Removed ${p.name}`]];
+      }
+      case 'projects.restore': {
+        const { trashedAt: _t, purgeAt: _p, ...p } = this.project(req('projectId'));
+        this.projects.set(p.id, p);
+        return [{ project: p }, [{ projectId: p.id }, `Restored ${p.name}`]];
+      }
+      case 'projects.icon': {
+        const p = this.project(req('projectId'));
+        if (!p.icon) throw new OpFail('not_found', `${p.name} has no icon`);
+        return [{ hash: p.icon.hash, mimeType: p.icon.mimeType, data: this.iconData.get(p.id) ?? '' }, null];
+      }
+      case 'sessions.list': {
+        const view = s('view');
+        const list = [...this.sessions.values()].filter((x) => (view === 'trash' ? x.trashedAt !== undefined : x.trashedAt === undefined && (view !== 'active' || x.status !== 'settled')));
+        return [{ sessions: list }, null];
+      }
+      case 'sessions.get': {
+        const x = this.session(req('sessionId'));
+        return [{ session: x, link: sessionLinkText({ serverId: 'fake', sessionId: x.id }) }, null];
+      }
+      case 'sessions.events': {
+        const id = req('sessionId');
+        const after = typeof i.afterSequence === 'number' ? i.afterSequence : 0;
+        return [{ events: (this.events.get(id) ?? []).filter((e) => e.sequence > after), snapshot: false }, null];
+      }
+      case 'sessions.create': {
+        const id = req('sessionId');
+        if (this.sessions.has(id)) throw new OpFail('duplicate', `Session ${id} exists`);
+        const patch = (i.config ?? {}) as AgentConfigPatch;
+        const prompt = req('prompt');
+        const scheduled = i.schedule as ScheduleInput | undefined;
+        const x: Session = {
+          id,
+          ...(s('projectId') ? { projectId: s('projectId')! } : {}),
+          title: (prompt.split('\n')[0] ?? '').slice(0, 60),
+          status: scheduled ? 'scheduled' : 'running',
+          config: this.mergeConfig({ agent: 'claude', permissions: 'ask' }, patch),
+          createdAt: now,
+          lastActivityAt: now,
+          lastSequence: 0,
+          ...(scheduled ? { schedule: this.toSchedule(scheduled, prompt, 'newSession') } : {}),
+        };
+        this.sessions.set(id, x);
+        if (!scheduled) this.turn(id, s('messageId') ?? id, prompt, i);
+        return [{ session: this.sessions.get(id) }, null];
+      }
+      case 'sessions.send': {
+        const x = this.session(req('sessionId'));
+        this.sessions.set(x.id, { ...x, status: 'running' });
+        this.turn(x.id, req('messageId'), req('text'), i);
+        return [{ delivery: 'started' }, null];
+      }
+      case 'sessions.stop':
+        return [{ forced: false }, null];
+      case 'sessions.configure': {
+        const x = this.session(req('sessionId'));
+        const before = x.nextConfig ?? x.config;
+        const next = this.mergeConfig(before, i.config as AgentConfigPatch);
+        const { nextConfig: _n, ...rest } = x;
+        const updated: Session = this.sameConfig(next, x.config) ? rest : { ...rest, nextConfig: next };
+        this.sessions.set(x.id, updated);
+        const undoPatch: AgentConfigPatch = { agent: before.agent, model: before.model ?? '', effort: before.effort ?? '', permissions: before.permissions };
+        return [{ session: updated }, [{ sessionId: x.id, config: undoPatch }, 'Changed settings']];
+      }
+      case 'sessions.schedule': {
+        const x = this.session(req('sessionId'));
+        const before = x.schedule;
+        const input = i.schedule as ScheduleInput | undefined;
+        const pending = x.status === 'scheduled';
+        if (!input && pending) throw new OpFail('invalid_input', "This session hasn't started yet");
+        const prompt = s('prompt') ?? before?.prompt;
+        if (input && prompt === undefined) throw new OpFail('invalid_input', 'Type a message to schedule');
+        const repeat = input?.repeat ?? before?.repeat ?? (pending ? 'newSession' : 'sameSession');
+        const { schedule: _, ...rest } = x;
+        const next: Session = input ? { ...rest, schedule: this.toSchedule(input, prompt!, repeat) } : rest;
+        this.sessions.set(x.id, next);
+        const undo = before
+          ? { sessionId: x.id, schedule: { runAt: before.runAt, ...(before.recurrence ? { recurrence: before.recurrence } : {}), repeat: before.repeat }, prompt: before.prompt }
+          : { sessionId: x.id };
+        return [{ session: next }, [undo, `Changed the schedule of ${x.title}`]];
+      }
+      case 'sessions.rename': {
+        const x = this.session(req('sessionId'));
+        const next = { ...x, title: req('title') };
+        this.sessions.set(x.id, next);
+        return [{ session: next }, [{ sessionId: x.id, title: x.title }, `Renamed ${x.title}`]];
+      }
+      case 'sessions.settle': {
+        const x = this.session(req('sessionId'));
+        if (x.status === 'settled') return [{ session: x }, null];
+        this.sessions.set(x.id, { ...x, status: 'settled' });
+        this.emit(x.id, { type: 'settled' });
+        return [{ session: this.sessions.get(x.id) }, [{ sessionId: x.id }, `Settled ${x.title}`]];
+      }
+      case 'sessions.reopen': {
+        const x = this.session(req('sessionId'));
+        if (x.status !== 'settled') return [{ session: x }, null];
+        this.sessions.set(x.id, { ...x, status: 'idle' });
+        this.emit(x.id, { type: 'reopened' });
+        return [{ session: this.sessions.get(x.id) }, [{ sessionId: x.id }, `Reopened ${x.title}`]];
+      }
+      case 'sessions.delete': {
+        const x = this.session(req('sessionId'));
+        const next: Session = { ...x, trashedAt: now, purgeAt: now + 30 * DAY, status: 'settled' };
+        this.sessions.set(x.id, next);
+        return [{ session: next }, [{ sessionId: x.id }, `Moved ${x.title} to the trash`]];
+      }
+      case 'sessions.restore': {
+        const { trashedAt: _t, purgeAt: _p, ...x } = this.session(req('sessionId'));
+        this.sessions.set(x.id, x);
+        return [{ session: x }, [{ sessionId: x.id }, `Restored ${x.title}`]];
+      }
+      case 'sessions.purge': {
+        const x = this.session(req('sessionId'));
+        if (x.trashedAt === undefined) throw new OpFail('invalid_input', 'Not in the trash');
+        this.sessions.delete(x.id);
+        this.events.delete(x.id);
+        return [{ sessionId: x.id }, null];
+      }
+      case 'sessions.fork': {
+        const x = this.session(req('sessionId'));
+        const id = req('newSessionId');
+        const f: Session = {
+          ...x,
+          id,
+          title: `${x.title} (fork)`,
+          status: 'idle',
+          createdAt: now,
+          lastActivityAt: now,
+          lastSequence: 0,
+          forkedFrom: { sessionId: x.id, sequence: Number(i.atSequence), method: 'native' },
+        };
+        this.sessions.set(id, f);
+        const text = s('text');
+        if (text && text.trim()) {
+          this.sessions.set(id, { ...f, status: 'running' });
+          this.turn(id, s('messageId') ?? id, text, i);
+        }
+        return [{ session: this.sessions.get(id) }, null];
+      }
+      case 'approvals.answer': {
+        const sid = req('sessionId');
+        const requestId = req('requestId');
+        const option = req('optionId');
+        this.emit(sid, { type: 'approvalResolved', requestId, optionId: option, by: 'user', ...(i.answers ? { answers: i.answers as Record<string, string> } : {}) });
+        this.emit(sid, { type: 'message', itemId: `m-${requestId}`, text: option === 'deny' ? 'Denied' : 'Approved' });
+        this.emit(sid, { type: 'turnEnded', turnId: `turn-${requestId}`, outcome: 'completed' });
+        this.sessions.set(sid, { ...this.session(sid), status: 'idle' });
+        return [{ resolved: true }, null];
+      }
+      case 'settings.set': {
+        const key = `${req('scope')}:${req('key')}`;
+        const before = this.settings.get(key) ?? '';
+        this.settings.set(key, i.value);
+        return [
+          { setting: { key: s('key'), scope: s('scope'), type: 'string', description: '', changeableBy: 'userOrAgent', value: i.value } },
+          [{ key: s('key'), scope: s('scope'), value: before }, `Changed ${s('key')}`],
+        ];
+      }
+      case 'undo.run': {
+        const id = req('undoId');
+        const u = this.undoEntries.get(id);
+        if (!u) throw new OpFail('not_found', `No undo entry ${id}`);
+        if (u.entry.undone) throw new OpFail('already_undone', 'Already undone');
+        this.apply(u.op, u.input);
+        const entry = { ...u.entry, undone: true };
+        this.undoEntries.set(id, { ...u, entry });
+        return [{ entry }, null];
+      }
+      case 'undo.list':
+        return [{ entries: [...this.undoEntries.values()].map((u) => u.entry).reverse() }, null];
+      case 'commands.receipts': {
+        const ids = (i.commandIds as string[]) ?? [];
+        return [
+          {
+            received: ids.flatMap((id) => {
+              const r = this.receipts.get(id);
+              return r ? [{ commandId: r.commandId, op: r.op, ok: r.ok, ...(r.error ? { error: r.error } : {}) }] : [];
+            }),
+            missing: ids.filter((id) => !this.receipts.has(id)),
+          },
+          null,
+        ];
+      }
+      case 'agents.list':
+        return [
+          {
+            agents: [
+              { id: 'claude', name: 'Claude', available: true, models: [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
+              { id: 'codex', name: 'Codex', available: true, models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
+            ],
+          },
+          null,
+        ];
+      case 'settings.list':
+        return [
+          {
+            settings: [
+              { key: 'defaults.agent', scope: 'server', type: 'enum', allowed: ['claude', 'codex'], description: 'Agent used for new sessions.', changeableBy: 'userOrAgent', value: this.settings.get('server:defaults.agent') ?? 'claude' },
+              { key: 'push.enabled', scope: 'server', type: 'boolean', description: 'Send push notifications when a session needs you or finishes.', changeableBy: 'userOrAgent', value: this.settings.get('server:push.enabled') ?? true },
+              { key: 'notifications.enabled', scope: 'device:device-1', type: 'boolean', description: 'Notifications are allowed on this device.', changeableBy: 'user', value: true, actual: false, systemScreen: 'appNotificationSettings' },
+            ],
+          },
+          null,
+        ];
+      case 'fs.list': {
+        const path = s('path') ?? '/home/me';
+        const parent = path === '/' ? undefined : path.slice(0, path.lastIndexOf('/')) || '/';
+        return [{ path, home: '/home/me', ...(parent ? { parent } : {}), entries: ['code', 'notes'].map((n) => ({ name: n, path: `${path}/${n}`, isDir: true })) }, null];
+      }
+      case 'terminal.open': {
+        const sid = req('sessionId');
+        const terminalId = `term-${sid}`;
+        if (!this.terminalOutput.has(terminalId)) this.terminalOutput.set(terminalId, '$ ');
+        return [{ terminal: { terminalId, sessionId: sid, running: true } }, null];
+      }
+      case 'terminal.close':
+        this.terminalOutput.delete(req('terminalId'));
+        return [{ closed: true }, null];
+      case 'terminal.list':
+        return [{ terminals: [] }, null];
+      case 'audit.list':
+        return [{ entries: [] }, null];
+      case 'devices.report':
+        return [{ settings: [] }, null];
+      case 'push.register':
+        return [{ registered: true }, null];
+      default:
+        throw new OpFail('unknown_operation', `The fake server does not implement ${op}`);
+    }
+  }
+}
+
+export class FakeConn implements Socket {
+  open = true;
+  silent = false;
+  readonly subscriptions = new Set<string>();
+  readonly terminals = new Set<string>();
+  private readonly server: FakeServer;
+  readonly listener: TransportListener;
+
+  constructor(server: FakeServer, listener: TransportListener) {
+    this.server = server;
+    this.listener = listener;
+  }
+
+  send(text: string): boolean {
+    if (!this.open) return false;
+    if (this.silent) return true;
+    this.server.receive(this, text);
+    return true;
+  }
+
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.server.removeConn(this);
+    this.server.clock.schedule(0, () => this.listener.onClosed(this, 'closed by client'));
+  }
+
+  /** The network drops this connection. */
+  cut() {
+    if (!this.open) return;
+    this.open = false;
+    this.server.removeConn(this);
+    this.server.clock.schedule(0, () => this.listener.onClosed(this, 'connection lost'));
+  }
+}

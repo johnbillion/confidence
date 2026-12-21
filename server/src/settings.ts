@@ -12,6 +12,11 @@ export interface SettingDefinition {
   default: unknown;
   /** Device settings only the user can change on the device, and the screen to open for it. */
   systemScreen?: string;
+  /**
+   * A device setting that only one kind of device has. It is listed for a device once that device
+   * has reported it, so a Mac never shows battery settings and a phone never shows login items.
+   */
+  platform?: 'android' | 'macos';
 }
 
 export function settingDefinitions(agentIds: () => string[]): SettingDefinition[] {
@@ -48,6 +53,7 @@ export function settingDefinitions(agentIds: () => string[]): SettingDefinition[
       changeableBy: 'user',
       default: 'high',
       systemScreen: 'channelNotificationSettings',
+      platform: 'android',
     },
     {
       key: 'battery.unrestricted',
@@ -57,6 +63,28 @@ export function settingDefinitions(agentIds: () => string[]): SettingDefinition[
       changeableBy: 'user',
       default: true,
       systemScreen: 'batteryOptimizationSettings',
+      platform: 'android',
+    },
+    {
+      key: 'notifications.alertStyle',
+      scope: 'device',
+      type: 'enum',
+      allowed: () => ['alerts', 'banners', 'none'],
+      description: 'How session notifications show on this Mac: alerts stay until dismissed, banners go away.',
+      changeableBy: 'user',
+      default: 'banners',
+      systemScreen: 'notificationSettings',
+      platform: 'macos',
+    },
+    {
+      key: 'app.launchAtLogin',
+      scope: 'device',
+      type: 'boolean',
+      description: 'The app opens when you log in, so it keeps syncing and can notify you.',
+      changeableBy: 'user',
+      default: true,
+      systemScreen: 'loginItemsSettings',
+      platform: 'macos',
     },
   ];
 }
@@ -107,7 +135,10 @@ export class Settings {
     const out: SettingEntry[] = [];
     for (const s of scopes) {
       const kind = s === 'server' ? 'server' : 'device';
-      for (const def of this.definitions.filter((d) => d.scope === kind)) out.push(this.entry(def, s));
+      for (const def of this.definitions.filter((d) => d.scope === kind)) {
+        if (def.platform && this.store.getActual(s.slice('device:'.length), def.key) === undefined) continue;
+        out.push(this.entry(def, s));
+      }
     }
     return out;
   }

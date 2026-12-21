@@ -2,6 +2,9 @@ package com.johnbillion.confidence.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.contentReceiver
@@ -17,6 +20,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Schedule
@@ -44,18 +53,19 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -78,7 +88,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
@@ -95,6 +107,7 @@ import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.PlanStatus
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
+import com.johnbillion.confidence.protocol.Question
 import com.johnbillion.confidence.protocol.ScheduleInput
 import com.johnbillion.confidence.protocol.ScheduleRepeat
 import com.johnbillion.confidence.protocol.SessionLink
@@ -195,44 +208,45 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
         topBar = {
             BackBar("New session", nav) {
                 if (saved != null) {
-                    IconButton(onClick = {
+                    BarIconButton(Icons.Default.Delete, "Discard draft", Modifier.testTag("discard-draft")) {
                         input.clearText()
                         files.value = emptyList()
                         hub.discardSessionDraft(server.key, sessionId)
                         nav.back()
-                    }, modifier = Modifier.testTag("discard-draft")) { Icon(Icons.Default.Delete, "Discard draft") }
+                    }
                 }
-                AgentMenu(config, false, agentList) { patch = merge(patch, it) }
             }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             ConnectionBanner(server)
-            FlowRow(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Box {
-                    OutlinedButton(onClick = { projectMenu = true }, modifier = Modifier.testTag("project-picker")) {
+                    Pill(onClick = { projectMenu = true }, modifier = Modifier.testTag("project-picker")) {
                         val p = projects.firstOrNull { it.id == picked }
-                        if (p?.icon != null) {
-                            ProjectIcon(p, 18.dp, fallback = false)
-                            Spacer(Modifier.width(8.dp))
-                        }
+                        if (p != null) ProjectBadge(p, 18.dp)
                         Text(p?.name ?: "No project")
+                        Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp))
                     }
                     DropdownMenu(projectMenu, { projectMenu = false }) {
                         projects.sortedWith(compareBy({ it.kind != ProjectKind.Home }, { it.name.lowercase() })).forEach { p ->
-                            DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { ProjectIcon(p, 20.dp) }, onClick = { picked = p.id; projectMenu = false })
+                            DropdownMenuItem(text = { Text(p.name) }, leadingIcon = { ProjectBadge(p, 24.dp) }, onClick = { picked = p.id; projectMenu = false })
                         }
                     }
                 }
-                OutlinedButton(onClick = { scheduling = true }, modifier = Modifier.testTag("schedule-picker")) {
+                Pill(onClick = { scheduling = true }, modifier = Modifier.testTag("schedule-picker")) {
                     Icon(Icons.Default.Schedule, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
                     Text(schedule?.let { c -> c.recurrence()?.let { describeRecurrence(it) + " from " + describeTime(c.runAt) } ?: describeTime(c.runAt) } ?: "Start now")
                 }
                 if (schedule != null) {
-                    IconButton(onClick = { schedule = null }, modifier = Modifier.testTag("schedule-clear")) { Icon(Icons.Default.Close, "Start now instead") }
+                    BarIconButton(Icons.Default.Close, "Start now instead", Modifier.testTag("schedule-clear")) { schedule = null }
                 }
+                AgentMenu(config, false, agentList) { patch = merge(patch, it) }
             }
             Spacer(Modifier.weight(1f))
             MessageBox(input, files, ::send, listOf(SendOption("Schedule…", "send-schedule", true) { scheduling = true }))
@@ -269,14 +283,34 @@ fun MessageBox(
     trailing: @Composable () -> Unit = {},
 ) {
     val picker = rememberAttachmentPicker(files)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         DraftAttachmentRow(files.value) { f -> files.value = files.value - f }
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(colors.surfaceContainerHigh)
+                // The field has no border of its own, so the pill shows focus.
+                .border(2.dp, if (focused) colors.primary else Color.Transparent, RoundedCornerShape(28.dp))
+                .padding(6.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             AttachButton(picker)
-            OutlinedTextField(
+            TextField(
                 state = text,
                 modifier = Modifier.weight(1f).testTag("message-input").contentReceiver { picker.receive(it) },
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                interactionSource = interaction,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                ),
             )
             trailing()
             SendButton(text.text.isNotBlank() || files.value.isNotEmpty(), onSend, sendOptions)
@@ -294,13 +328,15 @@ class SendOption(val label: String, val tag: String, val enabled: Boolean, val o
 @Composable
 private fun SendButton(canSend: Boolean, onSend: () -> Unit, options: List<SendOption>) {
     var menu by remember { mutableStateOf(false) }
-    val tint = LocalContentColor.current.let { if (canSend) it else it.copy(alpha = 0.38f) }
+    val colors = MaterialTheme.colorScheme
+    val tint = if (canSend) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f)
     Box {
         Box(
             Modifier
                 .minimumInteractiveComponentSize()
-                .size(40.dp)
-                .clip(CircleShape)
+                .size(48.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (canSend) colors.primary else colors.onSurface.copy(alpha = 0.08f))
                 .combinedClickable(
                     enabled = canSend || options.isNotEmpty(),
                     role = Role.Button,
@@ -366,12 +402,10 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     }
     // The fork note and status note are list items, so they scroll with the chat instead of pushing it down.
     val rowCount = view.items.size + (if (forkNote != null) 1 else 0) + (if (statusNote != null) 1 else 0)
-    // Following stops at the top of the latest agent message in this turn, so only a message taller
-    // than the screen pauses it, and the next message picks it up again.
-    val lastUser = view.items.indexOfLast { it is ChatItem.User }
-    val lastReply = view.items.indexOfLast { it is ChatItem.Assistant }.takeIf { it > lastUser }
-    val replyRow = lastReply?.plus(if (forkNote != null) 1 else 0)
-    val chatScroll = rememberChatScroll(listState, replyRow, lastReply?.let { view.items[it].key }, lastReply == view.items.lastIndex, rowCount > 0)
+    val lastUserKey = view.items.lastOrNull { it is ChatItem.User }?.key
+    val answerRow = view.items.lastIndex.takeIf { view.items.lastOrNull() is ChatItem.Assistant }?.plus(if (forkNote != null) 1 else 0)
+    val turnActive = view.turnRunning && !view.waitingForYou
+    val chatScroll = rememberChatScroll(listState, lastUserKey, answerRow, turnActive, rowCount > 0)
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     LaunchedEffect(view.turnRunning, stopAt) {
@@ -482,12 +516,15 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
 
     Scaffold(
         topBar = {
-            BackBar(view.title ?: session.title, nav) {
-                AgentMenu(session.nextConfig ?: session.config, session.nextConfig != null, agentList) { p ->
-                    actions.run("sessions.configure", json("sessionId" to sessionId, "config" to ProtocolJson.encodeToJsonElement(AgentConfigPatch.serializer(), p)), "Applies from the next turn")
-                }
+            val draft = sessionId in server.draftIds
+            val tone = statusTone(session, draft, false)
+            BackBar(
+                view.title ?: session.title,
+                nav,
+                subtitle = { Text("● " + sessionStatusPhrase(session, draft), color = tone.accent, fontWeight = FontWeight.Medium) },
+            ) {
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.testTag("session-menu")) { Icon(Icons.Default.MoreVert, "More") }
+                    BarIconButton(Icons.Default.MoreVert, "More", Modifier.testTag("session-menu")) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text("New session") }, modifier = Modifier.testTag("new-session-here"), onClick = {
                             menu = false
@@ -527,6 +564,20 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             ConnectionBanner(server)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AgentMenu(session.nextConfig ?: session.config, session.nextConfig != null, agentList) { p ->
+                    actions.run("sessions.configure", json("sessionId" to sessionId, "config" to ProtocolJson.encodeToJsonElement(AgentConfigPatch.serializer(), p)), "Applies from the next turn")
+                }
+                val project = server.projects.firstOrNull { it.id == session.projectId }
+                Pill(onClick = project?.let { p -> { nav.go(Screen.Project(p.id)) } }) {
+                    ProjectIcon(project, 16.dp, fallback = false)
+                    Text(project?.name ?: "No project")
+                }
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize().testTag("chat"), state = listState) {
                     forkNote?.let { item(key = "note:fork") { Note(it) } }
@@ -608,8 +659,11 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
 fun Note(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -635,16 +689,20 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
                 SelectionContainer {
                     Text(
                         item.text,
-                        Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)).padding(10.dp).testTag("user-message"),
+                        Modifier.widthIn(max = 300.dp)
+                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 6.dp, bottomStart = 22.dp))
+                            .padding(horizontal = 15.dp, vertical = 11.dp)
+                            .testTag("user-message"),
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
                 CopyButton(item.text)
             }
             item.attachments.forEach { f ->
                 Row(
-                    Modifier.padding(top = 4.dp).widthIn(max = 320.dp)
-                        .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 6.dp).testTag("message-attachment"),
+                    Modifier.padding(top = 4.dp).widthIn(max = 300.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small)
+                        .padding(horizontal = 10.dp, vertical = 7.dp).testTag("message-attachment"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -691,38 +749,64 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
         }
         is ChatItem.Tool -> {
             var open by remember { mutableStateOf(false) }
-            Card(pad.fillMaxWidth().clickable { open = !open }) {
-                Column(Modifier.padding(8.dp)) {
+            val colors = MaterialTheme.colorScheme
+            val status = LocalStatusColors.current
+            // A chip while closed, so a run of tool calls stays compact; full width once opened.
+            Surface(
+                onClick = { open = !open },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).then(if (open) Modifier.fillMaxWidth() else Modifier),
+                shape = MaterialTheme.shapes.small,
+                color = if (item.isError) colors.errorContainer else colors.surfaceContainerHigh,
+                contentColor = if (item.isError) colors.onErrorContainer else colors.onSurfaceVariant,
+            ) {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes.
-                        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
                             when {
-                                !item.done -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                                item.isError -> Icon(Icons.Default.Error, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
-                                else -> Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                !item.done -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                                item.isError -> Icon(Icons.Default.Error, null, Modifier.size(14.dp), tint = colors.error)
+                                else -> Box(Modifier.size(7.dp).clip(CircleShape).background(status.unsettled.accent))
                             }
                         }
-                        Text(item.title ?: item.name, style = MaterialTheme.typography.labelLarge, color = if (item.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        Text(item.title ?: item.name, style = MaterialTheme.typography.labelMedium)
                     }
-                    if (open && item.output != null) Text(item.output!!.take(4000), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    if (open && item.output != null) {
+                        Text(item.output!!.take(4000), Modifier.padding(top = 6.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
+                    }
                 }
             }
         }
-        is ChatItem.Files -> Card(pad.fillMaxWidth()) {
-            Column(Modifier.padding(8.dp)) {
+        is ChatItem.Files -> Surface(pad, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(if (item.changes.size == 1) "Changed 1 file" else "Changed ${item.changes.size} files", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 item.changes.forEach { c -> Text("${c.kind.wire} ${c.path}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
             }
         }
-        is ChatItem.Plan -> Card(pad.fillMaxWidth()) {
-            Column(Modifier.padding(8.dp)) {
-                Text("Plan", style = MaterialTheme.typography.labelLarge)
+        is ChatItem.Plan -> Surface(pad.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                val done = item.entries.count { it.status == PlanStatus.Completed }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Plan", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("$done of ${item.entries.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                LinearProgressIndicator(
+                    progress = { if (item.entries.isEmpty()) 0f else done.toFloat() / item.entries.size },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    drawStopIndicator = {},
+                )
                 item.entries.forEach { e ->
                     val mark = when (e.status) {
                         PlanStatus.Completed -> "✓"
                         PlanStatus.InProgress -> "▸"
                         PlanStatus.Pending -> "○"
                     }
-                    Text("$mark ${e.text}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "$mark ${e.text}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = if (e.status == PlanStatus.InProgress) FontWeight.SemiBold else null,
+                        color = if (e.status == PlanStatus.Completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
@@ -751,26 +835,47 @@ private fun CopyButton(text: String) {
 private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: ServerState, modifier: Modifier) {
     val hub = LocalHub.current
     val answers = remember { mutableStateMapOf<String, String>() }
+    // Kept as a set so labels that contain ", " still toggle correctly; joined into `answers` on each change.
+    val picked = remember { mutableStateMapOf<String, Set<String>>() }
     // An answer still in the outbox counts as answered here, so it isn't sent twice.
     val sentAnswer = server.outbox.firstOrNull { it.op == "approvals.answer" && it.input.stringField("requestId") == item.requestId }
     val answered = item.resolvedWith ?: sentAnswer?.input?.stringField("optionId")
     val given = item.answers
         ?: ((sentAnswer?.input as? JsonObject)?.get("answers") as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }?.toMap()
         ?: emptyMap()
-    Card(modifier.fillMaxWidth().testTag("approval"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleSmall)
-            item.detail?.let { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-            for (q in item.questions) {
-                Text(q.prompt, style = MaterialTheme.typography.bodyMedium)
-                val choices = q.choices
-                if (choices.isNullOrEmpty()) {
-                    OutlinedTextField(answers[q.id] ?: given[q.id] ?: "", { answers[q.id] = it }, enabled = answered == null, modifier = Modifier.fillMaxWidth())
-                } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        choices.forEach { c -> FilterChip(selected = (answers[q.id] ?: given[q.id]) == c, onClick = { answers[q.id] = c }, label = { Text(c) }, enabled = answered == null) }
-                    }
-                }
+    val tone = if (answered == null) LocalStatusColors.current.waiting else LocalStatusColors.current.neutral
+    Surface(modifier.fillMaxWidth().testTag("approval"), shape = MaterialTheme.shapes.large, color = tone.container, contentColor = tone.onContainer) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (answered == null) Text("Needs your answer", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = tone.accent)
+            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            item.detail?.let {
+                Text(
+                    it,
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)).padding(horizontal = 10.dp, vertical = 8.dp),
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            val enabled = answered == null
+            val input = @Composable { q: Question, onPicked: () -> Unit ->
+                QuestionInput(
+                    q,
+                    answer = answers[q.id] ?: given[q.id] ?: "",
+                    picked = picked[q.id] ?: given[q.id]?.split(", ")?.toSet() ?: emptySet(),
+                    enabled = enabled,
+                    onAnswer = { answers[q.id] = it },
+                    onChoose = { answers[q.id] = it; onPicked() },
+                    onToggle = { c ->
+                        val now = (picked[q.id] ?: emptySet()).let { if (c in it) it - c else it + c }
+                        picked[q.id] = now
+                        answers[q.id] = q.choices.orEmpty().filter { it in now }.joinToString(", ")
+                    },
+                )
+            }
+            if (item.questions.size > 1) {
+                QuestionCarousel(item.questions, answered = { q -> !(answers[q.id] ?: given[q.id]).isNullOrBlank() }, input)
+            } else {
+                item.questions.forEach { input(it) {} }
             }
             if (answered != null) {
                 // For questions, the option is always "Send", so show what was chosen.
@@ -789,13 +894,95 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
                             Unit
                         }
                         if (o.kind == ApprovalOptionKind.Deny) {
-                            OutlinedButton(onClick = onClick, modifier = Modifier.testTag("option-${o.id}")) { Text(o.label) }
+                            Button(
+                                onClick = onClick,
+                                modifier = Modifier.testTag("option-${o.id}"),
+                                shape = MaterialTheme.shapes.medium,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), contentColor = tone.accent),
+                            ) { Text(o.label) }
                         } else {
-                            Button(onClick = onClick, modifier = Modifier.testTag("option-${o.id}")) { Text(o.label) }
+                            Button(
+                                onClick = onClick,
+                                modifier = Modifier.testTag("option-${o.id}"),
+                                shape = MaterialTheme.shapes.medium,
+                                colors = ButtonDefaults.buttonColors(containerColor = tone.accent, contentColor = tone.onAccent),
+                            ) { Text(o.label) }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuestionInput(
+    q: Question,
+    answer: String,
+    picked: Set<String>,
+    enabled: Boolean,
+    onAnswer: (String) -> Unit,
+    onChoose: (String) -> Unit,
+    onToggle: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(q.prompt, style = MaterialTheme.typography.bodyMedium)
+        val choices = q.choices
+        if (choices.isNullOrEmpty()) {
+            OutlinedTextField(answer, onAnswer, enabled = enabled, modifier = Modifier.fillMaxWidth())
+        } else {
+            if (q.multiSelect == true) Text("Pick any", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                choices.forEach { c ->
+                    val multi = q.multiSelect == true
+                    FilterChip(
+                        selected = if (multi) c in picked else answer == c,
+                        onClick = { if (multi) onToggle(c) else onChoose(c) },
+                        label = { Text(c) },
+                        leadingIcon = if (multi && c in picked) ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null,
+                        enabled = enabled,
+                        modifier = Modifier.testTag("choice-${q.id}-$c"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One question at a time, with tabs and Back/Next, so several questions don't stack into a long card. */
+@Composable
+private fun QuestionCarousel(
+    questions: List<Question>,
+    answered: (Question) -> Boolean,
+    input: @Composable (Question, onPicked: () -> Unit) -> Unit,
+) {
+    val pager = rememberPagerState { questions.size }
+    val scope = rememberCoroutineScope()
+    val goTo = { page: Int -> scope.launch { pager.animateScrollToPage(page) }; Unit }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        questions.forEachIndexed { i, q ->
+            FilterChip(
+                selected = pager.currentPage == i,
+                onClick = { goTo(i) },
+                label = { Text(q.header ?: "${i + 1}") },
+                leadingIcon = if (answered(q)) ({ Icon(Icons.Default.Check, null, Modifier.size(16.dp)) }) else null,
+                modifier = Modifier.testTag("question-tab-$i"),
+            )
+        }
+    }
+    HorizontalPager(pager, verticalAlignment = Alignment.Top, pageSpacing = 16.dp, modifier = Modifier.fillMaxWidth()) { page ->
+        val q = questions[page]
+        // A single choice moves on to the next question.
+        input(q) { if (page < questions.lastIndex) goTo(page + 1) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { goTo(pager.currentPage - 1) }, enabled = pager.currentPage > 0) { Text("Back") }
+        Text(
+            "${pager.currentPage + 1} of ${questions.size}",
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
+        )
+        TextButton(onClick = { goTo(pager.currentPage + 1) }, enabled = pager.currentPage < questions.lastIndex, modifier = Modifier.testTag("question-next")) { Text("Next") }
     }
 }

@@ -100,6 +100,8 @@ class SyncEngine(
         private set
     var welcome: WelcomeMessage? = null
         private set
+    /** The server's major API version is newer than this client's, so some things may not work. */
+    val serverNewer: Boolean get() = (welcome?.protocol ?: 0) > PROTOCOL_VERSION
     var pendingConfirmation: PendingConfirmation? = null
         private set
     /** Number of connection attempts, for tests and diagnostics. */

@@ -10,6 +10,7 @@ import com.johnbillion.confidence.protocol.ApprovalResolvedEvent
 import com.johnbillion.confidence.protocol.Actor
 import com.johnbillion.confidence.protocol.Attachment
 import com.johnbillion.confidence.protocol.AttachmentInput
+import com.johnbillion.confidence.protocol.ChangedMessage
 import com.johnbillion.confidence.protocol.ClientMessage
 import com.johnbillion.confidence.protocol.CommandMessage
 import com.johnbillion.confidence.protocol.ErrorInfo
@@ -19,6 +20,7 @@ import com.johnbillion.confidence.protocol.ForkMethod
 import com.johnbillion.confidence.protocol.HelloMessage
 import com.johnbillion.confidence.protocol.MessageEvent
 import com.johnbillion.confidence.protocol.Operations
+import com.johnbillion.confidence.protocol.PROTOCOL_VERSION
 import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.PingMessage
 import com.johnbillion.confidence.protocol.PongMessage
@@ -71,6 +73,8 @@ import java.util.Base64
  * clients' test runners can match it.
  */
 class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Transport {
+    /** The API version sent in `welcome`. */
+    var protocol: Long = PROTOCOL_VERSION.toLong()
     /** When false, connections fail as if the server were down. */
     var reachable = true
     /** When false, results are held back until set to true again. */
@@ -86,6 +90,9 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
 
     /** Existing connections stop answering anything (a half-open socket after sleep); new ones work. */
     fun silenceExisting() = connections.forEach { it.silent = true }
+
+    /** Tells every connection a topic changed, as the real server does after a change the result doesn't carry (such as an undo). */
+    fun announceChanged(topic: String) = connections.forEach { send(it, ChangedMessage(topic = topic)) }
 
     val received = mutableListOf<CommandMessage>()
     /** Operations that actually ran (after de-duplicating by command id). */
@@ -151,7 +158,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
         clock.schedule(latencyMs) {
             if (!c.open) return@schedule
             listener.onOpen(c)
-            send(c, WelcomeMessage(protocol = 1, serverId = "fake", serverName = "fake", deviceId = "device-1", user = "me@example.com"))
+            send(c, WelcomeMessage(protocol = protocol,serverId = "fake", serverName = "fake", deviceId = "device-1", user = "me@example.com"))
         }
         return c
     }
