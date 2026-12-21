@@ -548,6 +548,7 @@ To be added from the owner’s list.
 1. [ ] Scheduled sessions: scheduling UI in the macOS app
 1. [x] Scheduled sessions: a repeat's start time is optional. The Android and web pickers offer "Now" or "At a time" for a repeat, defaulting to now, and starting now sends no `runAt` so the server starts it on save
 1. [ ] Scheduled sessions: a "Run now" button on a scheduled session's screen that sends the scheduled message straight away. For a repeat it runs once now and keeps the schedule
+1. [ ] Scheduled sessions: a scheduled session can't be settled. Swiping it left to right in a session list cancels its schedule instead, with Undo, and its menu has no Settle
 1. [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
 1. [x] Markdown rendering of chat messages
 1. [x] Markdown: plain URLs (`https://…`, `http://…`, `www.…`) become links, leaving out trailing punctuation as GFM does
