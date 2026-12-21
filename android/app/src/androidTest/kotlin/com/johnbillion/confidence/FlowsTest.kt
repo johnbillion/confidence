@@ -335,7 +335,8 @@ class FlowsTest {
 
     @Test
     fun aProjectsIconShowsNextToItsName() {
-        val t = TestGraph(NetworkState.Online)
+        // Offline until the project is on the server, so the first project list has it.
+        val t = TestGraph(NetworkState.Offline)
         File(t.app.filesDir, "project-icons").deleteRecursively()
         // A 1×1 PNG.
         val png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
@@ -343,6 +344,7 @@ class FlowsTest {
             projects["p-icon"] = Project(id = "p-icon", name = "Iconic", path = "/code/iconic", kind = ProjectKind.Project, createdAt = 1, icon = ProjectIconInfo(hash = "h1", mimeType = "image/png"))
             iconData["p-icon"] = png
         }
+        t.network.state.value = NetworkState.Online
         t.launch().use {
             compose.waitUntilAtLeastOneExists(hasText("Iconic"), 10_000)
             compose.waitUntil(10_000) { t.onServer { ran.any { it.op == "projects.icon" } } }
