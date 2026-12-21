@@ -350,7 +350,8 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] Send during a turn: steer if supported, otherwise queue
 - [x] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead (`sessions.send` takes `queue`)
 - [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
-- [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts
+- [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts and the agent did not survive it
+- [x] Sessions survive a server restart: a session that was running, waiting or in the background when the server stopped keeps going afterwards, instead of losing its Claude process and its turn and dropping to `idle`. Each agent adapter runs in its own detached host process (`server/src/agents/host-process.ts`, its own session via `setsid`), which the server talks to over a unix socket with JSON lines at `~/.confidence/agents/<hash of session id>.sock`. The host buffers what the agent reports until the server acknowledges it, and keeps unanswered approvals open. A normal stop detaches from the hosts and leaves each one the turn id, whether a turn is running and the queued messages; the next server reconnects to every live socket, restores that state and the pending approvals, and replays the buffered events into the log. If a host has gone, its open turn ends as `interrupted` with a notice and any open approval is resolved by the system. After a crash, the open turn is read from the event log instead. Settle, delete, force stop and agent switches still stop the host; a host with no server and nothing running stops by itself after 30 minutes. Per-session tokens are an HMAC of the local token and the session id, so they stay valid. The systemd unit uses `KillMode=process` so a restart stops only the server; re-run `confidence install` to pick it up. `CONFIDENCE_AGENT_HOSTS=0` runs agents in the server process as before; tests do that unless they ask for hosts.
 - [x] App: label, icon and colour for the `background` status
 - [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
 - [x] App: the Unsettled status icon is a green check
@@ -360,7 +361,6 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 - [x] Approvals and questions answered from the client (server side)
 - [x] App UI for approvals and questions
-- [ ] Sessions survive a server restart: a session that was running, waiting or in the background when the server stopped keeps going afterwards, instead of losing its Claude process and its turn and dropping to `idle`
 
 **Session flow (modelled on T3 Code)**
 

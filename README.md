@@ -53,7 +53,10 @@ node server/bin/confidence.js install
 ```
 
 `install` writes `~/.config/systemd/user/confidence.service`, then enables and starts it. Use
-`node server/bin/confidence.js install --print` to see the unit without installing it. To keep the
+`node server/bin/confidence.js install --print` to see the unit without installing it. Agents run in
+their own processes and keep going when the server restarts, so a restart does not end a running
+turn. If you installed before this, re-run `install` to get the unit's `KillMode=process`, then
+restart the service once (agents running at that moment still stop with it). To keep the
 server running while you are logged out:
 
 ```sh

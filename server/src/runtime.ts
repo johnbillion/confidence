@@ -1,11 +1,12 @@
 // Runs agents for sessions: turns, steering and queueing, stop and force stop, approvals,
 // config changes, agent switches by replay, settling and forking.
-import type { AgentConfig, Attachment, EventBody, Session, TurnOutcome } from './generated/protocol.ts';
+import type { AgentConfig, Attachment, EventBody, Session, StoredEvent, TurnOutcome } from './generated/protocol.ts';
 import { promptWithAttachments } from './attachments.ts';
 import type { EventLog } from './db/eventlog.ts';
 import type { SessionRecord, Store } from './db/store.ts';
 import { transcript, replayPrompt } from './protocol/compact.ts';
 import type { AgentAdapter, AgentFactory, AgentHost, AgentStartOptions, ApprovalAnswer, ApprovalRequest } from './agents/types.ts';
+import { type AgentHosts, RemoteAgent } from './agents/hosted.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
 
 export const FORCE_STOP_MS = 2000;
@@ -15,6 +16,8 @@ export interface RuntimeDeps {
   events: EventLog;
   clock?: Clock;
   factory(agentId: string): AgentFactory | undefined;
+  /** Runs agents in their own processes so they outlive a server restart. */
+  hosts?: AgentHosts | null;
   /** How to start an agent for this session: folder, environment and MCP server. */
   launch(session: SessionRecord, config: AgentConfig): AgentStartOptions;
   sessionChanged(sessionId: string): void;
@@ -41,6 +44,26 @@ class Run {
   approvals = new Map<string, PendingApproval>();
   /** Serialises turn starts so two sends cannot both start a turn. */
   chain: Promise<void> = Promise.resolve();
+}
+
+/** What a server leaves with an agent host when it stops, so the next one can carry on. */
+interface SavedRun {
+  turnActive: boolean;
+  turnId: string;
+  queue: { text: string; messageId: string }[];
+}
+
+/** The turn left open at the end of a session's log, and its unanswered approvals. */
+function openTurn(events: StoredEvent[]): { turnId: string; approvals: Map<string, string> } | null {
+  let open: { turnId: string; approvals: Map<string, string> } | null = null;
+  const approvals = new Map<string, string>();
+  for (const { body } of events) {
+    if (body.type === 'turnStarted') open = { turnId: body.turnId, approvals };
+    else if (body.type === 'turnEnded') open = null;
+    else if (body.type === 'approvalRequested') approvals.set(body.requestId, body.options.find((o) => o.kind === 'deny')?.id ?? 'deny');
+    else if (body.type === 'approvalResolved') approvals.delete(body.requestId);
+  }
+  return open;
 }
 
 export class Runtime {
@@ -151,14 +174,15 @@ export class Runtime {
     run.background = false;
     if (!factory) throw new OpError('invalid_input', `Unknown agent ${agentId}`);
     const host = this.host(sessionId, run) as AgentHost & { bind(a: AgentAdapter): void };
-    const adapter = factory.create(host);
+    const hosts = this.deps.hosts;
+    const adapter = hosts?.supports(agentId) ? hosts.create(sessionId, agentId, host) : factory.create(host);
     host.bind(adapter);
     return adapter;
   }
 
   async requestApproval(sessionId: string, request: ApprovalRequest): Promise<ApprovalAnswer> {
     const run = this.run(sessionId);
-    const requestId = newId('a-');
+    const requestId = request.id ?? newId('a-');
     const promise = new Promise<ApprovalAnswer>((resolve, reject) => run.approvals.set(requestId, { request, resolve, reject }));
     this.emit(sessionId, {
       type: 'approvalRequested',
@@ -406,8 +430,60 @@ export class Runtime {
     this.runs.delete(sessionId);
   }
 
-  async shutdown(): Promise<void> {
+  /** Takes over an agent that kept running in its own process while the server restarted. */
+  restore(agent: RemoteAgent): boolean {
+    const session = this.deps.store.getSession(agent.sessionId);
+    const hello = agent.hello;
+    if (!hello || !session || session.trashedAt || session.status === 'settled' || session.config.agent !== agent.agentId) return false;
+    const id = session.id;
+    const run = this.run(id);
+    run.adapter = agent;
+    run.adapterAgent = agent.agentId;
+    run.background = hello.background;
+    const saved = hello.state as SavedRun | undefined;
+    if (saved) {
+      run.turnActive = saved.turnActive;
+      run.turnId = saved.turnId;
+      run.queue = saved.queue;
+    } else {
+      // The last server did not stop cleanly; its log says whether a turn was running.
+      const open = openTurn(this.deps.events.read(id, 0));
+      run.turnActive = !!open;
+      run.turnId = open?.turnId ?? '';
+    }
+    for (const a of hello.approvals) {
+      run.approvals.set(a.id, { request: a.request, resolve: (answer) => agent.answer(a.id, answer), reject: (e) => agent.answer(a.id, undefined, e.message) });
+    }
+    this.setStatus(id, run.approvals.size ? 'waiting' : run.turnActive ? 'running' : this.restingStatus(run));
+    const host = this.host(id, run) as AgentHost & { bind(a: AgentAdapter): void };
+    host.bind(agent);
+    agent.bind(host);
+    return true;
+  }
+
+  /** Ends the turn of a session whose agent did not survive a server restart, and rests it. */
+  recover(sessionId: string): void {
+    const session = this.session(sessionId);
+    const open = openTurn(this.deps.events.read(sessionId, 0));
+    if (open) {
+      for (const [requestId, deny] of open.approvals) this.emit(sessionId, { type: 'approvalResolved', requestId, optionId: deny, by: 'system' });
+      this.emit(sessionId, { type: 'notice', level: 'warning', text: 'The agent stopped while the server restarted' });
+      this.emit(sessionId, { type: 'turnEnded', turnId: open.turnId, outcome: 'interrupted', error: 'The server stopped' });
+    }
+    if (session.status === 'running' || session.status === 'waiting' || session.status === 'background') this.deps.store.updateSession(sessionId, { status: 'idle' });
+  }
+
+  /**
+   * Stops every agent. With `detach`, agents in their own processes keep running, with their turns,
+   * for the next server to take over.
+   */
+  async shutdown(detach = false): Promise<void> {
     for (const [id, run] of this.runs) {
+      if (run.stopTimer) this.clock.clearTimeout(run.stopTimer);
+      if (detach && run.adapter instanceof RemoteAgent) {
+        run.adapter.detach({ turnActive: run.turnActive, turnId: run.turnId, queue: run.queue } satisfies SavedRun);
+        continue;
+      }
       run.queue = [];
       await run.adapter?.close().catch(() => {});
       run.adapter = null;

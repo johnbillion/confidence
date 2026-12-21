@@ -17,7 +17,7 @@ export async function serve(): Promise<void> {
   await printPairingIfUnpaired(app);
   const stop = async () => {
     await hub.close();
-    await app.close();
+    await app.close({ detachAgents: true });
     process.exit(0);
   };
   process.on('SIGTERM', () => void stop());

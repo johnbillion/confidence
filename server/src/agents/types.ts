@@ -6,6 +6,8 @@ export interface ApprovalRequest {
   detail?: string;
   options: ApprovalOption[];
   questions?: Question[];
+  /** The request id to use. Set by agents running in their own process, which pick it themselves. */
+  id?: string;
 }
 
 export interface ApprovalAnswer {

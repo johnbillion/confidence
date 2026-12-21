@@ -1,6 +1,6 @@
 // Wires the server together: storage, settings, agents, the session runtime and operations.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { type Config, paths, cliPath, serverRoot } from './config.ts';
@@ -14,6 +14,7 @@ import { Runtime } from './runtime.ts';
 import { removeSessionAttachments } from './attachments.ts';
 import { Dispatcher } from './ops/dispatch.ts';
 import type { AgentFactory, AgentStartOptions } from './agents/types.ts';
+import { AgentHosts, type FactorySpec } from './agents/hosted.ts';
 import { claudeFactory } from './agents/claude.ts';
 import { codexFactory } from './agents/codex.ts';
 import { acpFactory } from './agents/acp.ts';
@@ -33,6 +34,8 @@ export interface AppOptions {
   /** Replace the agent list (tests). */
   agents?: Map<string, AgentFactory>;
   dbPath?: string;
+  /** How long an agent host with nothing to do waits for a server before it stops. */
+  agentHostOrphanMs?: number;
 }
 
 const HOME_PROJECT_ID = 'home';
@@ -53,7 +56,9 @@ export class App {
   readonly localToken: string;
   /** Token -> session id, for the CLI and MCP server running inside agent sessions. */
   readonly agentTokens = new Map<string, string>();
-  private readonly sessionTokens = new Map<string, string>();
+  /** Agents in their own processes, so they outlive a server restart. Off when `config.agentHosts` is. */
+  readonly hosts: AgentHosts | null;
+  private readonly agentSpecs = new Map<string, FactorySpec>();
   serverId = '';
   ownerLogin = '';
   port = 0;
@@ -74,11 +79,15 @@ export class App {
     this.settings = new Settings(this.store, settingDefinitions(() => [...this.agents.keys()]));
     this.terminals = new Terminals();
     this.localToken = this.loadLocalToken();
+    this.hosts = o.config.agentHosts
+      ? new AgentHosts(paths(o.config).agents, (id) => (this.agents.has(id) ? this.agentSpecs.get(id) : undefined), { orphanMs: o.agentHostOrphanMs })
+      : null;
     this.runtime = new Runtime({
       store: this.store,
       events: this.events,
       clock: this.clock,
       factory: (id) => this.agents.get(id),
+      hosts: this.hosts,
       launch: (s, c) => this.launch(s, c),
       sessionChanged: (id) => this.changed('sessions', id),
       closeTerminals: (id) => {
@@ -91,17 +100,22 @@ export class App {
   }
 
   private defaultAgents(): Map<string, AgentFactory> {
-    const m = new Map<string, AgentFactory>([
-      ['claude', claudeFactory],
-      ['codex', codexFactory],
-    ]);
+    const m = new Map<string, AgentFactory>();
+    const add = (id: string, factory: AgentFactory, spec: FactorySpec) => {
+      m.set(id, factory);
+      this.agentSpecs.set(id, spec);
+    };
+    add('claude', claudeFactory, { kind: 'claude' });
+    add('codex', codexFactory, { kind: 'codex' });
     const acp = [...this.config.acpAgents];
     const file = paths(this.config).acpAgents;
     if (existsSync(file)) acp.push(...(JSON.parse(readFileSync(file, 'utf8')) as typeof acp));
-    for (const a of acp) m.set(`acp:${a.id}`, acpFactory(a));
+    for (const a of acp) add(`acp:${a.id}`, acpFactory(a), { kind: 'acp', config: a });
     if (this.config.testMode) {
-      m.set('fake', fakeFactory({ id: 'fake', name: 'Fake agent', canSteer: false, canFork: true }));
-      m.set('fake-steer', fakeFactory({ id: 'fake-steer', name: 'Fake agent that steers', canSteer: true, canFork: false }));
+      for (const options of [
+        { id: 'fake', name: 'Fake agent', canSteer: false, canFork: true },
+        { id: 'fake-steer', name: 'Fake agent that steers', canSteer: true, canFork: false },
+      ]) add(options.id, fakeFactory(options), { kind: 'fake', options });
     }
     return m;
   }
@@ -125,9 +139,13 @@ export class App {
     if (!this.store.getProject(HOME_PROJECT_ID)) {
       this.store.insertProject({ id: HOME_PROJECT_ID, name: 'No project', path: this.homeProjectPath, kind: 'home', createdAt: this.clock.now() });
     }
-    // Sessions that were running when the server stopped are idle now.
+    for (const agent of (await this.hosts?.reattach()) ?? []) {
+      if (this.runtime.restore(agent)) this.tokenFor(agent.sessionId);
+      else await agent.close();
+    }
+    // Sessions whose agent did not keep running are idle now.
     for (const s of this.store.listSessions({ view: 'active' })) {
-      if (s.status === 'running' || s.status === 'waiting' || s.status === 'background') this.store.updateSession(s.id, { status: 'idle' });
+      if (!this.runtime.hasAgent(s.id) && (s.status === 'running' || s.status === 'waiting' || s.status === 'background')) this.runtime.recover(s.id);
     }
     this.purgeTrash();
     this.purgeTimer = setInterval(() => this.purgeTrash(), 60 * 60 * 1000);
@@ -191,13 +209,10 @@ export class App {
     return s.config.agent === 'claude' || s.config.permissions !== 'full';
   }
 
+  /** Derived from the local token, so an agent that outlives a server restart keeps a valid token. */
   private tokenFor(sessionId: string): string {
-    let t = this.sessionTokens.get(sessionId);
-    if (!t) {
-      t = randomBytes(24).toString('hex');
-      this.sessionTokens.set(sessionId, t);
-      this.agentTokens.set(t, sessionId);
-    }
+    const t = createHmac('sha256', this.localToken).update(`agent:${sessionId}`).digest('hex');
+    this.agentTokens.set(t, sessionId);
     return t;
   }
 
@@ -258,9 +273,10 @@ export class App {
     }
   }
 
-  async close(): Promise<void> {
+  /** With `detachAgents`, agents in their own processes keep running for the next server. */
+  async close(options: { detachAgents?: boolean } = {}): Promise<void> {
     if (this.purgeTimer) clearInterval(this.purgeTimer);
-    await this.runtime.shutdown();
+    await this.runtime.shutdown(options.detachAgents);
     this.terminals.closeAll();
     this.events.close();
     this.db.close();

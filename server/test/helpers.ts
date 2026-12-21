@@ -25,16 +25,27 @@ export interface TestServer {
   device(headers?: Record<string, string>): Promise<Client>;
   local(): Promise<Client>;
   close(): Promise<void>;
+  /** Stops the server as a restart does: agents in their own processes keep running, data stays. */
+  stopForRestart(): Promise<void>;
 }
 
-export async function startServer(options: { eventLog?: Partial<EventLogOptions>; clock?: Clock } = {}): Promise<TestServer> {
-  const dir = mkdtempSync(join(tmpdir(), 'confidence-test-'));
-  const config = loadConfig({ dataDir: join(dir, 'data'), home: dir, testMode: true, port: 0, serverName: 'test-server', acpAgents: [] });
+export interface StartOptions {
+  eventLog?: Partial<EventLogOptions>;
+  clock?: Clock;
+  /** Run agents in their own processes, as the real server does. */
+  agentHosts?: boolean;
+  /** Reuse the data of a server stopped with `stopForRestart`. */
+  dir?: string;
+}
+
+export async function startServer(options: StartOptions = {}): Promise<TestServer> {
+  const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'confidence-test-'));
+  const config = loadConfig({ dataDir: join(dir, 'data'), home: dir, testMode: true, port: 0, serverName: 'test-server', acpAgents: [], agentHosts: !!options.agentHosts });
   const tailscale = new FakeTailscale(OWNER);
   tailscale.addDevice(PHONE_IP, OWNER, PHONE_ID, 'phone');
   tailscale.addDevice('100.64.0.9', 'someone-else@example.com', 'nOther', 'other');
   const push = new FakeFcmSender();
-  const app = new App({ config, tailscale, push, eventLog: { coalesceMs: 10, flushMs: 20, ...options.eventLog }, clock: options.clock });
+  const app = new App({ config, tailscale, push, eventLog: { coalesceMs: 10, flushMs: 20, ...options.eventLog }, clock: options.clock, agentHostOrphanMs: 30_000 });
   // Only the fake agents in tests: no real Claude or Codex.
   for (const id of [...app.agents.keys()]) if (!id.startsWith('fake')) app.agents.delete(id);
   app.store.putSetting('server', 'defaults.agent', 'fake');
@@ -65,6 +76,11 @@ export async function startServer(options: { eventLog?: Partial<EventLogOptions>
       await hub.close();
       await app.close();
       rmSync(dir, { recursive: true, force: true });
+    },
+    stopForRestart: async () => {
+      for (const c of clients) c.close();
+      await hub.close();
+      await app.close({ detachAgents: true });
     },
   };
 }

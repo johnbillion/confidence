@@ -38,7 +38,11 @@ in `server/src/agents/fake.ts`.
   must have at least one case; each runs over a real WebSocket and checks the output against the
   schema.
 - `test/runtime.test.ts`, `test/guardrails.test.ts`, `test/terminal.test.ts`: session behaviour
-  with the fake agent, guard rails for agent-run operations, terminals.
+  with the fake agent, guard rails for agent-run operations, terminals. These run agents in the
+  test process.
+- `test/restart.test.ts`: agents in their own host processes (as the real server runs them), and
+  sessions that keep going through a server restart: a running turn, a pending approval, events
+  from while the server was down, and a host that died during the restart.
 - `test/claude.test.ts`: the Claude adapter's turn handling, fed SDK messages directly with no
   Claude process.
 - `test/cli.test.ts`: the CLI and MCP server against a test server, including large output
