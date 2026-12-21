@@ -311,6 +311,11 @@ h2 {
   background: var(--bg);
 }
 
+/* Mixed into --bg, not transparent, so the swipe background stays hidden under the row. */
+.session-row:hover {
+  background: color-mix(in srgb, var(--text) 8%, var(--bg));
+}
+
 .session-row-main {
   flex: 1;
   min-width: 0;
@@ -321,6 +326,11 @@ h2 {
   border: 0;
   background: transparent;
   text-align: left;
+}
+
+/* The swipe wrapper clips overflow, so the focus ring is drawn inside the button. */
+.session-row-main:focus-visible {
+  outline-offset: -2px;
 }
 
 .session-title {
