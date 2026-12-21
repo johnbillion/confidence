@@ -116,6 +116,7 @@ The client tells these apart and shows each plainly:
 - [x] A failed message stays where it was sent in the chat, with Retry and Discard; queued and sending ones stay at the end
 - [x] A failed message shows the server's error; receipts carry the error too, so it survives a lost result and reconnect
 - [x] A thread started offline is a local draft with its first message queued
+- [x] App: any other action the server refused (for example adding a folder that is already a project) shows on the home screen with Retry and Dismiss
 - [x] Every command carries a client-made id; receipts make a resent command run once (server)
 - [x] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
 - [x] Show no network
@@ -131,6 +132,7 @@ The client tells these apart and shows each plainly:
 - [x] Per-session cursor resume
 - [x] Clients catch up from `afterSequence`; snapshot when the gap is too big (server)
 - [x] Local cache readable offline
+- [x] App: settings and the server's agent list are cached on the device, so settings show and a session's agent options can be changed while offline
 - [x] WorkManager job with a network constraint flushes the outbox in the background
 
 ## Undo and confirmation
@@ -310,6 +312,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] Settings: typed, self-describing entries, scoped `server` or `device:<id>`, with type, allowed values, description, scope and who may change them
 - [x] Device settings store desired and actual values
 - [x] App reports actual OS state (notification permission, channel importance, battery optimisation)
+- [x] App: settings screen with this device's settings (wanted and actual values), the server's settings, a link to undo history, a "Waiting to send" list of the outbox with Retry, and the server list once there is more than one
 - [x] App offers to open the right system screen for what only the user can change
 
 ## Features
@@ -403,6 +406,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
 - [x] App: a settled session's menu has Unsettle (`sessions.reopen`) in place of Settle; in a session list, swipe a settled session left to right to unsettle it and right to left to delete it
 - [x] App: an unsent message in an existing session is saved and put back in the message box
+- [x] App: a new session's agent, model, effort and permissions start from the server's `defaults.*` settings (not yet the project's last choice, as Start above says)
 - [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
 - [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
 - [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
@@ -456,7 +460,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 - [x] Plain terminal per session (PTY on the server)
 - [x] Shell keeps running across disconnects; scrollback replayed on reconnect
-- [x] Terminal screen in the app
+- [x] Terminal screen in the app, opened from the session menu: plain text with escape codes stripped (no terminal emulation), a fixed 80×40 size, a one-line command box, and Ctrl-C, Tab and ↑ buttons
 - [x] Chat scrolling while a response streams: follow it only until the top of the latest response reaches the top of the screen, so a reply taller than the screen can be read from its start, instead of always scrolling to the bottom. Opening a session still shows the end of a reply already under way, and once the user scrolls to the bottom or taps jump to bottom, the chat follows the bottom until the next message
 - [x] Chat scrolling: the stop is at the top of the latest agent message, not of everything since the user's message, so in a long turn with tool calls following only pauses while one message is taller than the screen, and the agent's next message picks it up again. A new agent message no longer overrides a pause from scrolling up
 - [x] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
@@ -464,6 +468,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 - [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
 - [x] Question cards show the question text once, not as both the title and the prompt
 - [x] Answered question cards show the chosen answers, not "Send"
+- [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
 
 **Notifications**
 
@@ -503,6 +508,8 @@ To be added from the owner’s list.
 - [x] Markdown rendering of chat messages
 - [ ] Suggested next prompt, offered in the composer after each turn. Claude: Agent SDK `promptSuggestions: true` sends a `prompt_suggestion` message after `result` (none on the first turn, in plan mode, or near the usage limit). ACP: unstable `clientCapabilities.session.promptSuggestions` with a `prompt_suggestions_update` notification. Codex: no native support yet (`thread/prediction/*` is declared but not implemented), so wait for it
 - [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, skipping a summary that is only the first prompt or a title set in Claude Code. Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
+- [ ] Android: actions in the long press menu on the app icon (app shortcuts)
+- [ ] macOS: actions in the right click menu of the Dock icon
 
 ## Delivery
 
