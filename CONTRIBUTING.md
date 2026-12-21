@@ -125,6 +125,10 @@ adb shell am instrument -w -e class com.johnbillion.confidence.FlowsTest,com.joh
 adb emu kill
 ```
 
+Always stop the emulator when the tests finish (`adb -s emulator-5554 emu kill` if a phone is also
+connected). An emulator started from an agent session runs inside the Confidence service, and when
+the service stops, the emulator holds up the restart for up to 20 seconds while it shuts down.
+
 `Screenshots` is not a check. It saves screenshots of the main screens on the device. Run it with
 `-e class com.johnbillion.confidence.Screenshots`, then copy them off with
 `adb pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots`.
