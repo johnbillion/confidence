@@ -359,6 +359,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 - [x] Approvals and questions answered from the client (server side)
 - [x] App UI for approvals and questions
+- [ ] Sessions survive a server restart: a session that was running, waiting or in the background when the server stopped keeps going afterwards, instead of losing its Claude process and its turn and dropping to `idle`
 
 **Session flow (modelled on T3 Code)**
 
