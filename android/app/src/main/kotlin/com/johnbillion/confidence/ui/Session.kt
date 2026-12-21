@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
@@ -51,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +93,7 @@ import com.johnbillion.confidence.sync.OutboxStatus
 import com.johnbillion.confidence.sync.buildSessionView
 import com.johnbillion.confidence.sync.stringField
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -328,13 +332,10 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     }
     // The fork note and status note are list items, so they scroll with the chat instead of pushing it down.
     val rowCount = view.items.size + (if (forkNote != null) 1 else 0) + (if (statusNote != null) 1 else 0)
-    var scrolledOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(rowCount) {
-        if (rowCount == 0) return@LaunchedEffect
-        // Opening a session jumps to the end; only later additions animate.
-        if (scrolledOnce) listState.animateScrollToItem(rowCount - 1) else listState.scrollToItem(rowCount - 1)
-        scrolledOnce = true
-    }
+    val lastUser = view.items.indexOfLast { it is ChatItem.User }
+    val responseStart = (lastUser + 1).takeIf { lastUser >= 0 && it < view.items.size }?.plus(if (forkNote != null) 1 else 0)
+    val chatScroll = rememberChatScroll(listState, responseStart, view.items.getOrNull(lastUser)?.key, rowCount > 0)
+    val scope = rememberCoroutineScope()
     LaunchedEffect(view.turnRunning, stopAt) {
         forceStop = false
         if (view.turnRunning && stopAt != null) {
@@ -464,11 +465,24 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             ConnectionBanner(server)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
-                forkNote?.let { item(key = "note:fork") { Note(it) } }
-                items(view.items, key = { it.key }) { item -> ChatRow(item, sessionId, server) }
-                statusNote?.let { (text, tag) ->
-                    item(key = "note:status") { Note(text, if (tag != null) Modifier.testTag(tag) else Modifier) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(Modifier.fillMaxSize().testTag("chat"), state = listState) {
+                    forkNote?.let { item(key = "note:fork") { Note(it) } }
+                    items(view.items, key = { it.key }) { item -> ChatRow(item, sessionId, server) }
+                    statusNote?.let { (text, tag) ->
+                        item(key = "note:status") { Note(text, if (tag != null) Modifier.testTag(tag) else Modifier) }
+                    }
+                }
+                if (listState.canScrollForward) {
+                    SmallFloatingActionButton(
+                        onClick = {
+                            scope.launch {
+                                listState.animateScrollToItem((rowCount - 1).coerceAtLeast(0))
+                                chatScroll.jumpedToBottom()
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).testTag("jump-to-bottom"),
+                    ) { Icon(Icons.Default.ArrowDownward, "Jump to bottom") }
                 }
             }
             MessageBox(input, files, { send() }, sendOptions) {

@@ -16,8 +16,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import com.johnbillion.confidence.protocol.MessageEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
@@ -27,6 +30,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -180,6 +184,71 @@ class FlowsTest {
             compose.waitUntilAtLeastOneExists(hasTestTag("project-picker"), 5_000)
             compose.onNodeWithTag("project-picker").assertTextEquals("No project")
             compose.onNodeWithTag("message-input").assertTextEquals("")
+        }
+    }
+
+    /** A reply taller than the screen, then a short "<name> END" message after it. */
+    private fun longReply(t: TestGraph, sessionId: String, name: String) {
+        t.onServer {
+            emit(sessionId, MessageEvent(itemId = name, text = (1..80).joinToString("\n") { "$name line $it" }))
+            emit(sessionId, MessageEvent(itemId = "$name-end", text = "$name END"))
+        }
+        compose.waitUntil(10_000) {
+            t.graph.hub.state.value.current!!.events[sessionId].orEmpty().any { (it.body as? MessageEvent)?.itemId == "$name-end" }
+        }
+        compose.waitForIdle()
+    }
+
+    /** Lazy rows off screen don't exist at all, so "not shown" covers both. */
+    private fun shown(text: String): Boolean =
+        compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() && runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess
+
+    @Test
+    fun aLongReplyIsFollowedOnlyUntilItsTopReachesTheTopOfTheScreen() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("tell me a lot")
+            compose.waitUntilAtLeastOneExists(hasText("You said: tell me a lot"), 10_000)
+            val id = t.graph.hub.state.value.current!!.sessions.single().id
+            longReply(t, id, "reply")
+            assertTrue(shown("You said: tell me a lot"))
+            assertFalse(shown("reply END"))
+            compose.onNodeWithTag("jump-to-bottom").assertIsDisplayed()
+
+            compose.onNodeWithTag("jump-to-bottom").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
+            assertTrue(shown("reply END"))
+        }
+    }
+
+    @Test
+    fun scrollingUpPausesFollowingUntilBackAtTheBottom() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("first")
+            compose.waitUntilAtLeastOneExists(hasText("You said: first"), 10_000)
+            val id = t.graph.hub.state.value.current!!.sessions.single().id
+            compose.onNodeWithTag("jump-to-bottom").assertDoesNotExist()
+            longReply(t, id, "one")
+            compose.onNodeWithTag("jump-to-bottom").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
+
+            // Pinned to the bottom, new content is followed.
+            longReply(t, id, "two")
+            assertTrue(shown("two END"))
+
+            // Scrolled up, it is not.
+            compose.onNodeWithTag("chat").performTouchInput { swipeDown() }
+            compose.waitForIdle()
+            longReply(t, id, "three")
+            assertFalse(shown("three END"))
+            compose.onNodeWithTag("jump-to-bottom").assertIsDisplayed()
+
+            // Back at the bottom, it follows again.
+            compose.onNodeWithTag("chat").performTouchInput { repeat(8) { swipeUp() } }
+            compose.waitUntilDoesNotExist(hasTestTag("jump-to-bottom"), 5_000)
+            longReply(t, id, "four")
+            assertTrue(shown("four END"))
         }
     }
 
