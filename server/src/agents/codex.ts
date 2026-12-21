@@ -65,7 +65,7 @@ export class CodexAgent implements AgentAdapter {
       const qs = p.questions as { id: string; question: string; options: { label: string }[] | null }[];
       const a = await this.host.requestApproval({
         kind: 'question',
-        title: qs[0]?.question ?? 'Codex has a question',
+        title: 'Codex has a question',
         options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
         questions: qs.map((q) => ({ id: q.id, prompt: q.question, ...(q.options?.length ? { choices: q.options.map((o) => o.label) } : {}) })),
       });

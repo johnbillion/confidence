@@ -609,6 +609,9 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
     // An answer still in the outbox counts as answered here, so it isn't sent twice.
     val sentAnswer = server.outbox.firstOrNull { it.op == "approvals.answer" && it.input.stringField("requestId") == item.requestId }
     val answered = item.resolvedWith ?: sentAnswer?.input?.stringField("optionId")
+    val given = item.answers
+        ?: ((sentAnswer?.input as? JsonObject)?.get("answers") as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }?.toMap()
+        ?: emptyMap()
     Card(modifier.fillMaxWidth().testTag("approval"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleSmall)
@@ -617,15 +620,17 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
                 Text(q.prompt, style = MaterialTheme.typography.bodyMedium)
                 val choices = q.choices
                 if (choices.isNullOrEmpty()) {
-                    OutlinedTextField(answers[q.id] ?: "", { answers[q.id] = it }, enabled = answered == null, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(answers[q.id] ?: given[q.id] ?: "", { answers[q.id] = it }, enabled = answered == null, modifier = Modifier.fillMaxWidth())
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        choices.forEach { c -> FilterChip(selected = answers[q.id] == c, onClick = { answers[q.id] = c }, label = { Text(c) }, enabled = answered == null) }
+                        choices.forEach { c -> FilterChip(selected = (answers[q.id] ?: given[q.id]) == c, onClick = { answers[q.id] = c }, label = { Text(c) }, enabled = answered == null) }
                     }
                 }
             }
             if (answered != null) {
-                val label = item.options.firstOrNull { it.id == answered }?.label ?: answered
+                // For questions, the option is always "Send", so show what was chosen.
+                val chosen = item.questions.mapNotNull { q -> given[q.id]?.takeIf { it.isNotBlank() } }
+                val label = chosen.joinToString(", ").ifEmpty { item.options.firstOrNull { it.id == answered }?.label ?: answered }
                 Text("Answered: $label" + if (item.resolvedWith == null) " (${statusLabel(sentAnswer!!.status).lowercase()})" else "", style = MaterialTheme.typography.labelLarge)
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

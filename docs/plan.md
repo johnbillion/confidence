@@ -458,6 +458,8 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 - [ ] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
 - [ ] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
 - [ ] Chat text can be selected, and messages have a copy button
+- [x] Question cards show the question text once, not as both the title and the prompt
+- [x] Answered question cards show the chosen answers, not "Send"
 
 **Notifications**
 

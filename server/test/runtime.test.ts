@@ -130,6 +130,7 @@ test('questions are answered from the client', async () => {
   assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'waiting');
   const body = req.body as Extract<EventBody, { type: 'approvalRequested' }>;
   assert.deepEqual(body.questions?.[0].choices, ['SQLite', 'Postgres']);
+  assert.notEqual(body.title, body.questions?.[0].prompt);
   await phone.run('approvals.answer', { sessionId: id, requestId: body.requestId, optionId: 'answer', answers: { q1: 'SQLite' } });
   await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'Answer: SQLite');
 });

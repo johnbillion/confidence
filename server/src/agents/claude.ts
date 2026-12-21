@@ -174,7 +174,7 @@ export class ClaudeAgent implements AgentAdapter {
       const qs = (input.questions as { question: string; options?: { label: string }[] }[] | undefined) ?? [];
       const answer = await this.host.requestApproval({
         kind: 'question',
-        title: qs[0]?.question ?? 'The agent has a question',
+        title: 'Claude has a question',
         options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
         questions: qs.map((q, i) => ({ id: String(i), prompt: q.question, ...(q.options?.length ? { choices: q.options.map((o) => o.label) } : {}) })),
       });

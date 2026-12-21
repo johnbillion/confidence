@@ -111,7 +111,7 @@ export class FakeAgent implements AgentAdapter {
         } else if ('question' in step) {
           const answer = await this.host.requestApproval({
             kind: 'question',
-            title: step.question,
+            title: 'The agent has a question',
             options: [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }],
             questions: [{ id: 'q1', prompt: step.question, ...(step.choices ? { choices: step.choices } : {}) }],
           });
