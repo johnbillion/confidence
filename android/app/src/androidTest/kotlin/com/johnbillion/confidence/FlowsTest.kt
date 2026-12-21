@@ -253,6 +253,22 @@ class FlowsTest {
     }
 
     @Test
+    fun repliesAreRenderedAsMarkdown() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("format it")
+            compose.waitUntilAtLeastOneExists(hasText("You said: format it"), 10_000)
+            val id = t.graph.hub.state.value.current!!.sessions.single().id
+            t.onServer { emit(id, MessageEvent(itemId = "md", text = "# Title\n\nSome **bold** and `code`.\n\n- first\n- second\n\n```\nval x = 1\n```")) }
+            compose.waitUntilAtLeastOneExists(hasText("Some bold and code."), 10_000)
+            compose.onNodeWithText("Title").assertExists()
+            compose.onNodeWithText("first").assertExists()
+            compose.onNodeWithText("val x = 1").assertExists()
+            compose.onNodeWithText("**", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun swipeASessionToSettleIt() {
         val t = TestGraph(NetworkState.Online)
         t.launch().use {
