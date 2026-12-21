@@ -81,3 +81,12 @@ export const allowDenyOptions = (allowAlways = true): ApprovalOption[] => [
   ...(allowAlways ? [{ id: 'always', label: 'Always allow', kind: 'allowAlways' as const }] : []),
   { id: 'deny', label: 'Deny', kind: 'deny' },
 ];
+
+/** The name every adapter gives an MCP tool call, as Claude names them. The clients show it readably. */
+export const mcpToolName = (server: string, tool: string) => `mcp__${server}__${tool}`;
+
+/** `mcp__confidence_session__wait_for_tasks` as "confidence session: wait for tasks", or null for any other tool. */
+export function readableMcpName(name: string): string | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  return m ? `${m[1]!.replace(/_/g, ' ')}: ${m[2]!.replace(/_/g, ' ')}` : null;
+}

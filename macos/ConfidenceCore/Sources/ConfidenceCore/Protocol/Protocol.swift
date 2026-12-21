@@ -905,6 +905,7 @@ public struct ReasoningEvent: Codable, Hashable, Sendable {
 
 public struct ToolCallEvent: Codable, Hashable, Sendable {
     public var itemId: String
+    /// The tool's name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as "<server>: <tool>" with underscores as spaces and the server's first word in bold.
     public var name: String
     public var title: String?
     public var input: JSONValue?

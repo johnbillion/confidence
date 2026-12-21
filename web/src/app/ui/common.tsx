@@ -313,6 +313,30 @@ export function display(v: unknown): string {
   return JSON.stringify(v);
 }
 
+/**
+ * An MCP tool's name split for showing: `mcp__confidence_session__wait_for_tasks` gives
+ * `['confidence', ' session: wait for tasks']`, the first part shown in bold. Null for other tools.
+ */
+export function mcpToolLabel(name: string): [string, string] | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  if (!m) return null;
+  const [lead, ...more] = m[1]!.split('_');
+  return [lead!, `${more.map((w) => ` ${w}`).join('')}: ${m[2]!.replace(/_/g, ' ')}`];
+}
+
+/** A tool card's name: its title, else the tool's name, with an MCP tool's server in bold. */
+export function ToolName({ name, title }: { name: string; title?: string | undefined }) {
+  if (title) return <>{title}</>;
+  const mcp = mcpToolLabel(name);
+  if (!mcp) return <>{name}</>;
+  return (
+    <>
+      <strong>{mcp[0]}</strong>
+      {mcp[1]}
+    </>
+  );
+}
+
 export function opLabel(op: string): string {
   const labels: Record<string, string> = {
     'projects.create': 'Creating the project',

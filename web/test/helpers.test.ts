@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autolinks } from '../src/app/ui/markdown.tsx';
-import { daysLeft } from '../src/app/ui/common.tsx';
+import { daysLeft, mcpToolLabel } from '../src/app/ui/common.tsx';
 import { plainTerminalText } from '../src/app/ui/terminal.tsx';
 import { rewriteImports } from '../scripts/build.ts';
 
@@ -49,6 +49,13 @@ test('days left rounds up', () => {
 test('terminal text drops escape codes', () => {
   assert.equal(plainTerminalText('\u001B[32mok\u001B[0m\r\nnext'), 'ok\nnext');
   assert.equal(plainTerminalText('\u001B]0;tab\u0007title gone'), 'title gone');
+});
+
+test("an MCP tool's name splits into the server's first word and the rest, with underscores as spaces", () => {
+  assert.deepEqual(mcpToolLabel('mcp__confidence_session__wait_for_tasks'), ['confidence', ' session: wait for tasks']);
+  assert.deepEqual(mcpToolLabel('mcp__github__create_issue'), ['github', ': create issue']);
+  assert.equal(mcpToolLabel('Bash'), null);
+  assert.equal(mcpToolLabel('mcp__broken'), null);
 });
 
 test('the build points bare preact imports at the served files', () => {

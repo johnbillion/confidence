@@ -769,7 +769,7 @@ private fun ChatRow(item: ChatItem, sessionId: String, server: ServerState) {
                                 else -> Box(Modifier.size(7.dp).clip(CircleShape).background(status.unsettled.accent))
                             }
                         }
-                        Text(item.title ?: item.name, style = MaterialTheme.typography.labelMedium)
+                        Text(toolNameText(item.name, item.title), style = MaterialTheme.typography.labelMedium)
                     }
                     if (open && item.output != null) {
                         Text(item.output!!.take(4000), Modifier.padding(top = 6.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = colors.onSurface)

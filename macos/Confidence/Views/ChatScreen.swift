@@ -419,8 +419,15 @@ private struct ToolCard: View {
                 }
             }
             .frame(width: 16, height: 16)
-            Text(tool.title ?? tool.name).font(.callout.weight(.medium)).foregroundStyle(tool.isError ? .red : .primary)
+            toolName.font(.callout.weight(.medium)).foregroundStyle(tool.isError ? .red : .primary)
         }
+    }
+
+    /// The title, else the tool's name, with an MCP tool's server in bold.
+    private var toolName: Text {
+        if let title = tool.title { return Text(verbatim: title) }
+        guard let mcp = McpToolLabel(tool.name) else { return Text(verbatim: tool.name) }
+        return Text("\(Text(verbatim: mcp.lead).bold())\(Text(verbatim: mcp.rest))")
     }
 }
 

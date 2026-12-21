@@ -2,7 +2,7 @@
 import process from 'node:process';
 import type { AgentConfig, AgentInfo, FileChange, PermissionMode, PlanEntry } from '../generated/protocol.ts';
 import { JsonRpcProcess } from './jsonrpc.ts';
-import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { allowDenyOptions, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { SERVER_VERSION } from '../config.ts';
 
 const policy: Record<PermissionMode, { approvalPolicy: string; sandbox: string }> = {
@@ -242,7 +242,7 @@ export class CodexAgent implements AgentAdapter {
         this.host.emit({ type: 'toolCall', itemId: item.id, name: 'command', title: item.command, input: { command: item.command, cwd: item.cwd } }, ref);
         return;
       case 'mcpToolCall':
-        this.host.emit({ type: 'toolCall', itemId: item.id, name: `${item.server}.${item.tool}`, input: item.arguments ?? {} }, ref);
+        this.host.emit({ type: 'toolCall', itemId: item.id, name: mcpToolName(item.server, item.tool), input: item.arguments ?? {} }, ref);
         return;
       case 'webSearch':
         this.host.emit({ type: 'toolCall', itemId: item.id, name: 'webSearch', ...(item.query ? { title: item.query } : {}) }, ref);

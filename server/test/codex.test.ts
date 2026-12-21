@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexAgent, cleanTitle } from '../src/agents/codex.ts';
 import type { AgentHost } from '../src/agents/types.ts';
+import type { EventBody } from '../src/generated/protocol.ts';
 
 test('cleanTitle keeps the first line without quotes, labels or a full stop', () => {
   assert.equal(cleanTitle('"Fix the login bug."'), 'Fix the login bug');
@@ -67,4 +68,23 @@ test('after the first turn a side thread on a small model writes the title, save
   notify('turn/completed', { threadId: 'main', turn: { id: 't-2', status: 'completed' } });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(calls.filter((c) => c.method === 'thread/name/set').length, 1);
+});
+
+test('an MCP tool call is named as Claude names them, so the clients show it the same way', () => {
+  const events: EventBody[] = [];
+  const host = {
+    emit: (e: EventBody) => void events.push(e),
+    requestApproval: () => Promise.reject(new Error('not used')),
+    turnEnded: () => {},
+    backgroundWork: () => {},
+    titled: () => {},
+    exited: () => {},
+    log: () => {},
+  } satisfies AgentHost;
+  const agent = new CodexAgent(host);
+  (agent as unknown as { onNotification(m: string, p: unknown): void }).onNotification('item/started', {
+    turnId: 't-1',
+    item: { type: 'mcpToolCall', id: 'i-1', server: 'confidence_session', tool: 'wait_for_tasks', arguments: {} },
+  });
+  assert.deepEqual(events.map((e) => e.type === 'toolCall' && e.name), ['mcp__confidence_session__wait_for_tasks']);
 });

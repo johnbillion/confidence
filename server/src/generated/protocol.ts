@@ -255,6 +255,7 @@ export type ReasoningEvent = {
 export type ToolCallEvent = {
   type: "toolCall";
   itemId: string;
+  /** The tool's name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as "<server>: <tool>" with underscores as spaces and the server's first word in bold. */
   name: string;
   title?: string;
   input?: unknown;
@@ -1763,7 +1764,8 @@ export const schemaTypes: Record<string, unknown> = {
         "type": "string"
       },
       "name": {
-        "type": "string"
+        "type": "string",
+        "description": "The tool's name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as \"<server>: <tool>\" with underscores as spaces and the server's first word in bold."
       },
       "title": {
         "type": "string"

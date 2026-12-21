@@ -1,7 +1,10 @@
 package com.johnbillion.confidence
 
 import com.johnbillion.confidence.ui.daysLeft
+import com.johnbillion.confidence.ui.mcpToolLabel
 import com.johnbillion.confidence.ui.plainTerminalText
+import com.johnbillion.confidence.ui.toolNameText
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -14,6 +17,23 @@ class HelpersTest {
         assertEquals("wss://box.tail1234.ts.net/ws", Hub.serverUrl("https://box.tail1234.ts.net/"))
         assertEquals("ws://10.0.2.2:7420/ws", Hub.serverUrl("http://10.0.2.2:7420"))
         assertEquals("wss://box/custom", Hub.serverUrl("wss://box/custom"))
+    }
+
+    @Test
+    fun mcpToolNamesSplitIntoTheServersFirstWordAndTheRest() {
+        assertEquals("confidence" to " session: wait for tasks", mcpToolLabel("mcp__confidence_session__wait_for_tasks"))
+        assertEquals("github" to ": create issue", mcpToolLabel("mcp__github__create_issue"))
+        assertNull(mcpToolLabel("Bash"))
+        assertNull(mcpToolLabel("mcp__broken"))
+    }
+
+    @Test
+    fun toolNameTextBoldsAnMcpServerAndPrefersTheTitle() {
+        val mcp = toolNameText("mcp__confidence_session__wait_for_tasks", null)
+        assertEquals("confidence session: wait for tasks", mcp.text)
+        assertEquals(listOf(0 to 10), mcp.spanStyles.map { it.start to it.end })
+        assertEquals("List files", toolNameText("Bash", "List files").text)
+        assertEquals("Bash", toolNameText("Bash", null).text)
     }
 
     @Test
