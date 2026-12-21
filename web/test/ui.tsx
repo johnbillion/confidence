@@ -1,0 +1,141 @@
+// The real app (hub, sync engine, screens) in happy-dom, wired to the fake server and a fake network.
+import './dom.ts';
+import { cleanup, render, screen, waitFor } from '@testing-library/preact/pure';
+import { FakeServer } from '../src/core/fake-server.ts';
+import { Network, realClock, type NetworkState } from '../src/core/platform.ts';
+import { Hub, type NetworkSource, type Notifier } from '../src/app/hub.ts';
+import { MemoryPersistence } from '../src/app/persist.ts';
+import { App, memoryRouter } from '../src/app/ui/app.tsx';
+import { QrDecoderContext, type QrDecoder } from '../src/app/ui/pairing.tsx';
+import { PermissionsContext, type NotificationPermissions } from '../src/app/ui/settings.tsx';
+import type { NotificationPermissionState } from '../src/app/browser.ts';
+
+export { fireEvent, screen, waitFor, within } from '@testing-library/preact/pure';
+
+export const SELF_URL = 'https://box.tail1234.ts.net';
+
+export class FakeNetwork implements NetworkSource {
+  private readonly listeners = new Set<(s: NetworkState) => void>();
+  state: NetworkState;
+  constructor(initial: NetworkState) {
+    this.state = initial;
+  }
+  current() {
+    return this.state;
+  }
+  subscribe(cb: (s: NetworkState) => void) {
+    this.listeners.add(cb);
+  }
+  set(s: NetworkState) {
+    this.state = s;
+    for (const l of this.listeners) l(s);
+  }
+}
+
+export class FakeNotifier implements Notifier {
+  granted = true;
+  readonly shown: { title: string; body: string; open: () => void }[] = [];
+  allowed() {
+    return this.granted;
+  }
+  show(title: string, body: string, _tag: string, onClick: () => void) {
+    this.shown.push({ title, body, open: onClick });
+  }
+}
+
+export class FakePermissions implements NotificationPermissions {
+  value: NotificationPermissionState = 'default';
+  asked = 0;
+  answer: NotificationPermissionState = 'granted';
+  state() {
+    return this.value;
+  }
+  async ask() {
+    this.asked++;
+    this.value = this.answer;
+    return this.value;
+  }
+}
+
+export interface Launched {
+  hub: Hub;
+  server: FakeServer;
+  network: FakeNetwork;
+  router: ReturnType<typeof memoryRouter>;
+  persistence: MemoryPersistence;
+  notifier: FakeNotifier;
+  close(): void;
+}
+
+export interface LaunchOptions {
+  network?: NetworkState;
+  server?: FakeServer;
+  persistence?: MemoryPersistence;
+  /** The address the app was served from. Null starts with nothing to pair with. */
+  selfUrl?: string | null;
+  hash?: string;
+  qr?: QrDecoder;
+  permissions?: NotificationPermissions;
+  visible?: boolean;
+}
+
+export async function launch(o: LaunchOptions = {}): Promise<Launched> {
+  const server = o.server ?? new FakeServer(realClock);
+  const network = new FakeNetwork(o.network ?? Network.online);
+  const persistence = o.persistence ?? new MemoryPersistence();
+  const notifier = new FakeNotifier();
+  const router = memoryRouter(o.hash ?? '#/');
+  const hub = new Hub({
+    persistence,
+    transport: () => server,
+    clock: realClock,
+    network,
+    selfUrl: o.selfUrl === undefined ? SELF_URL : o.selfUrl,
+    notifier,
+    visible: () => o.visible ?? true,
+    openSession: (serverKey, sessionId) => router.open(`#/session/${serverKey}/${sessionId}`),
+  });
+  await hub.start();
+  const view = render(
+    <QrDecoderContext.Provider value={o.qr ?? { decode: async () => null }}>
+      <PermissionsContext.Provider value={o.permissions ?? new FakePermissions()}>
+        <App hub={hub} router={router} />
+      </PermissionsContext.Provider>
+    </QrDecoderContext.Provider>,
+  );
+  return {
+    hub,
+    server,
+    network,
+    router,
+    persistence,
+    notifier,
+    close() {
+      view.unmount();
+      hub.stop();
+      cleanup();
+    },
+  };
+}
+
+/** Waits for `check` to pass, retrying every 20 ms, up to `ms`. */
+export function eventually<T>(check: () => T, ms = 5_000): Promise<T> {
+  return waitFor(check, { timeout: ms, interval: 20 });
+}
+
+export const byTestId = (id: string) => screen.getByTestId(id);
+export const queryTestId = (id: string) => screen.queryByTestId(id);
+export const allTestIds = (id: string) => screen.queryAllByTestId(id);
+
+/**
+ * Fails if the element is there. Never pass DOM nodes to assert.equal: its failure message walks
+ * the whole happy-dom window and runs out of memory.
+ */
+export function absent(el: Element | null, what: string) {
+  if (el !== null) throw new Error(`Expected no ${what}, found: ${el.outerHTML.slice(0, 200)}`);
+}
+
+export const gone = (testId: string) => absent(queryTestId(testId), testId);
+
+/** Waits for the condition, then a little longer for effects to settle. */
+export const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms));

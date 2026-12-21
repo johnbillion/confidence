@@ -530,7 +530,7 @@ The web app has the same features and behaviour as the Android app. This section
 | --- | --- |
 | Hosting | The Confidence server serves the built app at `/` on its own port, so it is reached at the server's `tailscale serve` HTTPS address. Only tailnet devices owned by the same user get the page: the same Tailscale check as the WebSocket runs on every HTTP request. |
 | Browsers | The latest Chrome, Firefox and Safari. |
-| Stack | Preact with hooks and JSX, compiled by the repo's own TypeScript (no bundler). An import map points `preact` at its ES module files, served by the server. Protocol types come straight from `server/src/generated/protocol.ts`. |
+| Stack | Preact with hooks and JSX, compiled by the repo's own TypeScript (no bundler). The build rewrites `preact` imports to point at its ES module files, copied into `web/dist` and served by the server. (An import map would be an inline script, which the server's CSP forbids.) Protocol types come straight from `server/src/generated/protocol.ts`. |
 | Code layout | `web/` as an npm workspace. `web/src/core` is the sync core (generated protocol types, sync engine, store interfaces, fake clock and fake server), with no DOM use, like `android/core`. `web/src/app` is the Preact app. |
 | Storage | IndexedDB behind the core's store interfaces, for the outbox, the cache, drafts and attachments. |
 | Device | A browser is a device of its own: it connects to `/ws?client=web`, and the server gives it the device id `<Tailscale node id>:web`, so its settings never mix with the macOS or Android app on the same machine. Every browser on one machine shares that device. |
@@ -549,7 +549,7 @@ The web app has the same features and behaviour as the Android app. This section
 
 **Status**
 
-- [ ] `web/` workspace builds with `tsc`, `npm run build -w web`; CI builds it and runs its tests
+- [x] `web/` workspace builds with `tsc`, `npm run build -w web`; CI builds it and runs its tests
 - [x] Server serves the built app at `/`, with the Tailscale check on every HTTP request
 - [x] Server accepts WebSocket and HTTP requests only from its own origin or another `*.ts.net` origin on the same tailnet; requests with no `Origin` are unaffected
 - [x] `/ws?client=web` gives the browser the device id `<node id>:web`
@@ -557,25 +557,26 @@ The web app has the same features and behaviour as the Android app. This section
 - [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
 - [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
 - [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline
-- [ ] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
+- [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
 - [ ] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
-- [ ] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
-- [ ] Home: Active sessions, Settled sessions, projects
-- [ ] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
-- [ ] Session options dropdown in the session toolbar
-- [ ] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions (carousel, multiple choice), chat scrolling, jump to bottom
-- [ ] Send menu beside Send: Queue and Fork, with "Making the fork…"
-- [ ] Session rows: status column, project icon and name, menu, swipe actions, collapse on settle
-- [ ] Attachments from the file picker, paste and drag and drop
-- [ ] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
-- [ ] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
-- [ ] Settings: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one
+- [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
+- [x] Home: Active sessions, Settled sessions, projects
+- [x] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
+- [x] Session options dropdown in the session toolbar
+- [x] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions (carousel, multiple choice), chat scrolling, jump to bottom
+- [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
+- [x] Session rows: status column, project icon and name, menu, swipe actions, collapse on settle
+- [x] Attachments from the file picker, paste and drag and drop
+- [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+- [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
+- [x] Settings: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one
 - [ ] Browser notifications while a tab is open
-- [ ] Terminal, opened from the session menu, same as Android
-- [ ] `/#/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
-- [ ] Warning when the server's API version is newer
-- [ ] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows
-- [ ] README and CONTRIBUTING: use, build and test the web app
+- [x] Terminal, opened from the session menu, same as Android
+- [x] `/#/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
+- [x] Warning when the server's API version is newer
+- [x] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows (chat scrolling needs real layout, so it is checked by hand)
+- [x] README and CONTRIBUTING: use, build and test the web app
+- [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
 
 ## Delivery
 

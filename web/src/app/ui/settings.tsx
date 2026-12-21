@@ -1,0 +1,309 @@
+import { createContext } from 'preact';
+import { useContext, useEffect, useState } from 'preact/hooks';
+import { operations, type OperationName, type SettingEntry, type UndoEntry, type UndoListOutput } from '../../core/protocol.ts';
+import { askNotificationPermission, notificationPermission, type NotificationPermissionState } from '../browser.ts';
+import { cachedSettings, currentServer } from '../hub.ts';
+import { ago, ConnectionBanner, Dialog, display, Menu, opLabel, SectionTitle, statusLabel, TopBar } from './common.tsx';
+import { useActions, useAppState, useHub, useNav } from './context.ts';
+
+/** The browser's notification permission. Tests swap it for a fake. */
+export interface NotificationPermissions {
+  state(): NotificationPermissionState;
+  ask(): Promise<NotificationPermissionState>;
+}
+
+export const PermissionsContext = createContext<NotificationPermissions>({ state: notificationPermission, ask: askNotificationPermission });
+
+export function SettingsScreen() {
+  const state = useAppState();
+  const hub = useHub();
+  const actions = useActions();
+  const nav = useNav();
+  const server = currentServer(state);
+  useEffect(() => {
+    if (!server?.connected) return;
+    hub.reportDevice(server.key);
+    hub.refreshSettings(server.key);
+  }, [server?.key, server?.connected]);
+  if (!server) return null;
+  const settings = cachedSettings(state, server.key);
+  // Settings changes still in the outbox show at once.
+  const pending = server.outbox.filter((o) => o.op === 'settings.set' && o.status !== 'sent' && o.status !== 'failed');
+  const shown = (e: SettingEntry): SettingEntry => {
+    const p = pending.findLast((o) => o.input.key === e.key && o.input.scope === e.scope);
+    return p ? { ...e, value: p.input.value } : e;
+  };
+  const deviceScope = server.deviceId ? `device:${server.deviceId}` : null;
+  // The other device settings (importance, battery) are Android's and mean nothing in a browser.
+  const device = settings.filter((e) => e.scope === deviceScope && e.key === 'notifications.enabled').map(shown);
+  const serverSettings = settings.filter((e) => e.scope === 'server').map(shown);
+  const set = (e: SettingEntry) => (v: unknown) => actions.run('settings.set', { key: e.key, scope: e.scope, value: v }, 'Setting changed');
+  const waiting = server.outbox.filter((o) => o.status !== 'sent');
+
+  return (
+    <div class="screen">
+      <TopBar title="Settings" back />
+      <ConnectionBanner server={server} />
+      <main class="content">
+        {settings.length === 0 && <p class="pad">Settings show once the app has connected.</p>}
+        {device.length > 0 && (
+          <>
+            <SectionTitle>This device</SectionTitle>
+            {device.map((e) => (
+              <SettingRow key={e.scope + e.key} e={e} deviceSetting onSet={set(e)} />
+            ))}
+          </>
+        )}
+        {serverSettings.length > 0 && (
+          <>
+            <SectionTitle>Agents and sessions</SectionTitle>
+            {serverSettings.map((e) => (
+              <SettingRow key={e.scope + e.key} e={e} deviceSetting={false} onSet={set(e)} />
+            ))}
+          </>
+        )}
+        <SectionTitle>History</SectionTitle>
+        <button type="button" class="list-item" data-testid="open-undo-history" onClick={() => nav.go({ name: 'undoHistory' })}>
+          <span class="list-item-text">
+            <span>Undo history</span>
+            <small>Undo earlier changes</small>
+          </span>
+        </button>
+        <SectionTitle>Waiting to send</SectionTitle>
+        {waiting.length === 0 && <p class="pad">Nothing waiting.</p>}
+        <div class="list">
+          {waiting.map((o) => (
+            <div key={o.commandId} class="list-item" data-testid="outbox-item">
+              <span class="list-item-text">
+                <span>{opLabel(o.op)}</span>
+                <small>
+                  {statusLabel(o.status)}
+                  {o.error && `: ${o.error.message}`}
+                </small>
+              </span>
+              {o.status === 'failed' && (
+                <span class="list-item-trailing">
+                  <button type="button" class="text-button" data-testid="outbox-retry" onClick={() => hub.retry(o.commandId, server.key)}>
+                    Retry
+                  </button>
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+        <SectionTitle>{state.servers.length > 1 ? 'Servers' : 'More'}</SectionTitle>
+        {state.servers.length > 1 && (
+          <div class="list">
+            {state.servers.map((s) => (
+              <div key={`srv:${s.key}`} class="list-item" data-testid="server-row">
+                <span class="list-item-text">
+                  <span>{s.name}</span>
+                  <small>{s.url}</small>
+                </span>
+                <span class="list-item-trailing">
+                  {s.key === server.key ? (
+                    'Current'
+                  ) : (
+                    <button type="button" class="text-button" onClick={() => hub.setCurrentServer(s.key)}>
+                      Use
+                    </button>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        <button type="button" class="list-item" data-testid="add-server" onClick={() => nav.go({ name: 'addServer' })}>
+          <span class="list-item-text">Add another server</span>
+        </button>
+      </main>
+    </div>
+  );
+}
+
+function SettingRow({ e, deviceSetting, onSet }: { e: SettingEntry; deviceSetting: boolean; onSet: (v: unknown) => void }) {
+  const [editing, setEditing] = useState(false);
+  // Only the user can change a setting with a system screen, there, and not from here.
+  const canEditHere = e.systemScreen === undefined;
+  return (
+    <div class="setting" data-testid={`setting-${e.key}`}>
+      <div>{e.description}</div>
+      {deviceSetting && (
+        <small class="muted">
+          Wanted: {display(e.value)} · In this browser: {display(e.actual)}
+        </small>
+      )}
+      {deviceSetting && e.key === 'notifications.enabled' && e.value === true && <NotificationPermissionRow />}
+      {(canEditHere || !deviceSetting) && (
+        <div class="setting-control">
+          {e.type === 'boolean' ? (
+            <label class="switch">
+              <input type="checkbox" role="switch" data-testid={`switch-${e.key}`} checked={e.value === true} onChange={(ev) => onSet(ev.currentTarget.checked)} />
+              <span class="switch-track" />
+            </label>
+          ) : e.type === 'enum' ? (
+            <Menu
+              align="left"
+              items={(e.allowed ?? []).map((a) => ({ label: a, selected: a === e.value, onClick: () => onSet(a) }))}
+              trigger={(open) => (
+                <button type="button" class="text-button" onClick={open}>
+                  {display(e.value)}
+                </button>
+              )}
+            />
+          ) : (
+            <button type="button" class="text-button" data-testid={`edit-${e.key}`} onClick={() => setEditing(true)}>
+              {display(e.value)}
+            </button>
+          )}
+        </div>
+      )}
+      {editing && <EditSettingDialog e={e} onDismiss={() => setEditing(false)} onSave={onSet} />}
+    </div>
+  );
+}
+
+/** Notifications are wanted: say whether the browser allows them, and ask when it hasn't been asked. */
+function NotificationPermissionRow() {
+  const permissions = useContext(PermissionsContext);
+  const hub = useHub();
+  const server = currentServer(useAppState());
+  const [perm, setPerm] = useState(() => permissions.state());
+  if (perm === 'granted') return null;
+  return (
+    <div class="small" data-testid="notification-permission">
+      {perm === 'default' ? (
+        <button
+          type="button"
+          class="text-button"
+          data-testid="allow-notifications"
+          onClick={() =>
+            void permissions.ask().then((p) => {
+              setPerm(p);
+              hub.reportDevice(server?.key);
+            })
+          }
+        >
+          Allow notifications in this browser
+        </button>
+      ) : perm === 'denied' ? (
+        <span class="muted">This browser blocks notifications for this site. Allow them in the site's settings, from the address bar.</span>
+      ) : (
+        <span class="muted">This browser can't show notifications.</span>
+      )}
+    </div>
+  );
+}
+
+function EditSettingDialog({ e, onDismiss, onSave }: { e: SettingEntry; onDismiss: () => void; onSave: (v: unknown) => void }) {
+  const [value, setValue] = useState(e.value === undefined || e.value === null ? '' : String(e.value));
+  const save = () => {
+    onDismiss();
+    if (e.type === 'integer') {
+      const n = Number.parseInt(value, 10);
+      onSave(Number.isFinite(n) ? n : 0);
+    } else {
+      onSave(value);
+    }
+  };
+  return (
+    <Dialog
+      title={e.key}
+      onDismiss={onDismiss}
+      actions={
+        <>
+          <button type="button" class="text-button" onClick={onDismiss}>
+            Cancel
+          </button>
+          <button type="button" class="text-button" data-testid="setting-save" onClick={save}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <form
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          save();
+        }}
+      >
+        <input
+          class="text-field"
+          data-testid="setting-input"
+          inputMode={e.type === 'integer' ? 'numeric' : undefined}
+          value={value}
+          onInput={(ev) => setValue(ev.currentTarget.value)}
+          ref={(el) => el?.focus()}
+        />
+      </form>
+    </Dialog>
+  );
+}
+
+export function UndoHistoryScreen() {
+  const state = useAppState();
+  const hub = useHub();
+  const actions = useActions();
+  const server = currentServer(state);
+  const [entries, setEntries] = useState<UndoEntry[] | null>(null);
+  const [reload, setReload] = useState(0);
+  useEffect(() => hub.onTopic((t) => t === 'undo' && setReload((n) => n + 1)), []);
+  useEffect(() => {
+    if (!server?.connected) return;
+    let live = true;
+    hub.read<UndoListOutput>('undo.list', { limit: 100 }, server.key).then(
+      (r) => live && setEntries(r.entries),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [server?.key, server?.connected, reload]);
+  if (!server) return null;
+  // Reversible actions still in the outbox: undoing them cancels them before they are sent.
+  const queued = server.outbox.filter((o) => operations[o.op as OperationName]?.kind === 'reversible' && o.status === 'queued');
+  return (
+    <div class="screen">
+      <TopBar title="Undo history" back />
+      <ConnectionBanner server={server} />
+      <main class="content">
+        <div class="list">
+          {queued.map((o) => (
+            <div key={o.commandId} class="list-item" data-testid="undo-queued">
+              <span class="list-item-text">
+                <span>{opLabel(o.op)}</span>
+                <small>Not sent yet</small>
+              </span>
+              <span class="list-item-trailing">
+                <button type="button" class="text-button" onClick={() => hub.undo(o.commandId, server.key)}>
+                  Undo
+                </button>
+              </span>
+            </div>
+          ))}
+          {entries === null && queued.length === 0 && <p class="pad">{server.connected ? 'Loading…' : 'Connect to see earlier changes.'}</p>}
+          {entries?.map((e) => (
+            <div key={e.undoId} class="list-item" data-testid="undo-entry">
+              <span class="list-item-text">
+                <span>{e.description}</span>
+                <small>
+                  {ago(e.createdAt)}
+                  {e.actor === 'agent' && ' · by an agent'}
+                </small>
+              </span>
+              <span class="list-item-trailing">
+                {e.undone ? (
+                  'Undone'
+                ) : (
+                  <button type="button" class="text-button" data-testid="undo-run" onClick={() => actions.run('undo.run', { undoId: e.undoId })}>
+                    Undo
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      </main>
+    </div>
+  );
+}
