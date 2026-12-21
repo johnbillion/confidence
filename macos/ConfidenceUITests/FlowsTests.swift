@@ -154,6 +154,52 @@ final class FlowsTests: XCTestCase {
         app.buttons["Add"].click()
         XCTAssertTrue(waitGone(app.buttons["Add"]))
     }
+
+    func testScheduleANewSessionThenEditAndCancelIt() {
+        let app = launchApp()
+        app.id("new-session").click()
+        let input = app.id("message-input")
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.click()
+        input.typeText("nightly build")
+        app.id("send-options").click()
+        app.menuItems["Schedule…"].click()
+        XCTAssertTrue(app.id("schedule-save").waitForExistence(timeout: 5))
+        app.id("schedule-save").click()
+        XCTAssertTrue(app.id("schedule-clear").waitForExistence(timeout: 5))
+        app.id("send").click()
+        XCTAssertTrue(app.text("Starts ").waitForExistence(timeout: 10))
+        // A session that hasn't started takes no messages.
+        XCTAssertFalse(app.id("message-input").exists)
+        XCTAssertFalse(app.text("You said: nightly build").exists)
+
+        app.id("schedule-edit").click()
+        XCTAssertEqual(app.id("schedule-prompt").value as? String, "nightly build")
+        app.id("schedule-save").click()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+
+        app.id("schedule-stop").click()
+        XCTAssertTrue(waitGone(app.id("schedule-card")))
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+    }
+
+    func testScheduleAMessageInASessionThenStopIt() {
+        let app = launchApp()
+        app.startSession("first")
+        XCTAssertTrue(app.text("You said: first").waitForExistence(timeout: 10))
+        let input = app.id("message-input")
+        input.click()
+        input.typeText("check again later")
+        app.id("send-options").click()
+        app.menuItems["Schedule…"].click()
+        XCTAssertTrue(app.id("schedule-save").waitForExistence(timeout: 5))
+        app.id("schedule-save").click()
+        XCTAssertTrue(app.text("Sends ").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.id("message-input").value as? String, "")
+
+        app.id("schedule-stop").click()
+        XCTAssertTrue(waitGone(app.id("schedule-card")))
+    }
 }
 
 /// Pairing on first run and from links. The counterpart of Android's `PairingTest`.

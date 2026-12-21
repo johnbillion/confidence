@@ -229,8 +229,8 @@ One pill (`extraLarge`, `surfaceContainerHigh`), 12 in from the screen edges. In
    and `onSurface` at 8% with a 38% icon when it can't.
 
 The field has no border of its own, so the pill gets a 2 `primary` outline while the field has
-focus. Long press (Android), right click or the arrow menu (macOS, web) on Send gives Queue and
-Fork.
+focus. Long press (Android), right click or the arrow menu (macOS, web) on Send gives Queue, Fork
+and Schedule. In New session it gives Schedule only.
 
 ### Banners
 

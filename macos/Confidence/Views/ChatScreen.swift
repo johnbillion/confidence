@@ -13,6 +13,15 @@ struct ChatScreen: View {
     @State private var newTitle = ""
     @State private var stopAt: Date?
     @State private var forceStop = false
+    /// The sheet's starting choice and prompt, and whether it edits the current schedule rather than scheduling the typed message.
+    @State private var scheduling: Scheduling?
+
+    struct Scheduling: Identifiable {
+        let id = UUID()
+        let initial: ScheduleChoice
+        let prompt: String
+        let editing: Bool
+    }
 
     var body: some View {
         let session = server.sessions.first { $0.id == sessionId }
@@ -62,6 +71,7 @@ struct ChatScreen: View {
         let forkNote = session.forkedFrom.map { f in
             f.method == .replay ? "Forked by replay: the agent was given the history up to the fork." : "Forked from another session."
         }
+        let pending = session.status == .scheduled
         return VStack(spacing: 0) {
             if server.loading.contains(sessionId) {
                 ProgressView("Loading the conversation…")
@@ -71,8 +81,31 @@ struct ChatScreen: View {
                 ChatList(items: view.items, turnRunning: view.turnRunning && !view.waitingForYou, forkNote: forkNote, statusNote: statusNote, sessionId: sessionId, server: server)
             }
             Divider()
-            Composer(text: $text, files: $files, turnRunning: view.turnRunning, send: { send(queue: $0) }, fork: { fork(view) }) {
-                if view.turnRunning { stopButton }
+            if let schedule = session.schedule {
+                ScheduleCard(schedule: schedule, started: !pending) {
+                    scheduling = Scheduling(initial: ScheduleChoice(schedule), prompt: schedule.prompt, editing: true)
+                } onStop: {
+                    if pending {
+                        model.run(Operations.sessionsDelete, ["sessionId": .string(sessionId)], done: "Cancelled")
+                        model.route = nil
+                    } else {
+                        model.run(Operations.sessionsSchedule, ["sessionId": .string(sessionId)], done: "Schedule stopped")
+                    }
+                }
+            }
+            // A session that hasn't started takes no messages; its schedule card says what it will send.
+            if !pending {
+                Composer(text: $text, files: $files, turnRunning: view.turnRunning, send: { send(queue: $0) }, fork: { fork(view) }, schedule: scheduleMessage) {
+                    if view.turnRunning { stopButton }
+                }
+            }
+        }
+        .sheet(item: $scheduling) { s in
+            ScheduleSheet(initial: s.initial, allowNewSession: pending, prompt: s.prompt) { c, prompt in
+                var input: [String: JSONValue] = ["sessionId": .string(sessionId), "schedule": AppModel.json(c.input)]
+                if let prompt, !prompt.isEmpty { input["prompt"] = .string(prompt) }
+                model.run(Operations.sessionsSchedule, .object(input), done: s.editing ? "Schedule changed" : "Scheduled")
+                if !s.editing { clearMessage() }
             }
         }
         .navigationTitle(view.title ?? session.title)
@@ -152,6 +185,16 @@ struct ChatScreen: View {
         if queue { input["queue"] = true }
         model.run(Operations.sessionsSend, .object(input))
         clearMessage()
+    }
+
+    private func scheduleMessage() {
+        if !files.isEmpty {
+            model.tell("Files can only be scheduled when starting a new session.")
+        } else if message.isEmpty {
+            model.tell("Type the message to schedule first.")
+        } else {
+            scheduling = Scheduling(initial: .defaultChoice(repeat: .sameSession), prompt: message, editing: false)
+        }
     }
 
     /// Forks from the end of the session, sending the message box's contents as the fork's first message.

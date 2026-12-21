@@ -198,7 +198,7 @@ struct SessionRow: View {
         .accessibilityIdentifier("session-row")
         .contextMenu { SessionMenu(session: session, server: server) }
         .swipeActions(edge: .leading) {
-            if !unsent && !draft {
+            if !unsent && !draft && session.status != .scheduled {
                 if session.status == .settled {
                     Button("Unsettle") { model.run(Operations.sessionsReopen, ["sessionId": .string(session.id)], done: "Unsettled") }.tint(.green)
                 } else {
@@ -230,7 +230,7 @@ struct SessionMenu: View {
         Divider()
         if session.status == .settled {
             Button("Unsettle") { model.run(Operations.sessionsReopen, ["sessionId": id], done: "Unsettled") }
-        } else {
+        } else if session.status != .scheduled { // Nothing to settle before it starts.
             Button("Settle") {
                 model.run(Operations.sessionsSettle, ["sessionId": id], done: "Settled")
                 if model.route == .session(session.id) { model.route = nil }

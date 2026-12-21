@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The message box. ↩ (or ⌘↩) sends and ⇧↩ adds a line; the menu beside Send has Queue (⇧⌘↩) and Fork.
+/// The message box. ↩ (or ⌘↩) sends and ⇧↩ adds a line; the menu beside Send has Queue (⇧⌘↩), Fork and Schedule.
 /// Files come from the attach button, pasting or dropping. Nothing about the agent's configuration is in or attached to it.
 struct Composer<Trailing: View>: View {
     @Environment(AppModel.self) private var model
@@ -11,6 +11,7 @@ struct Composer<Trailing: View>: View {
     var turnRunning = false
     let send: (_ queue: Bool) -> Void
     var fork: (() -> Void)?
+    var schedule: (() -> Void)?
     @ViewBuilder var trailing: () -> Trailing
 
     @FocusState private var focused: Bool
@@ -56,13 +57,16 @@ struct Composer<Trailing: View>: View {
                     .help("Send (↩)")
                     .hoverHighlight()
                     .accessibilityIdentifier("send")
-                if let fork {
+                if fork != nil || schedule != nil {
                     Menu {
-                        Button("Queue After This Turn") { send(true) }
-                            .keyboardShortcut(.return, modifiers: [.command, .shift])
-                            .disabled(!(turnRunning && hasMessage))
-                        // Fork is never disabled, so it can say why it can't run.
-                        Button(hasMessage ? "Send in a Fork" : "Fork") { fork() }
+                        if let fork {
+                            Button("Queue After This Turn") { send(true) }
+                                .keyboardShortcut(.return, modifiers: [.command, .shift])
+                                .disabled(!(turnRunning && hasMessage))
+                            // Fork and Schedule are never disabled, so they can say why they can't run.
+                            Button(hasMessage ? "Send in a Fork" : "Fork") { fork() }
+                        }
+                        if let schedule { Button("Schedule…") { schedule() } }
                     } label: {
                         Image(systemName: "chevron.down")
                     }
@@ -70,6 +74,7 @@ struct Composer<Trailing: View>: View {
                     .fixedSize()
                     .help("More ways to send")
                     .hoverHighlight()
+                    .accessibilityIdentifier("send-options")
                 }
             }
         }
@@ -143,8 +148,8 @@ struct Composer<Trailing: View>: View {
 }
 
 extension Composer where Trailing == EmptyView {
-    init(text: Binding<String>, files: Binding<[DraftAttachment]>, send: @escaping (_ queue: Bool) -> Void) {
-        self.init(text: text, files: files, send: send, trailing: { EmptyView() })
+    init(text: Binding<String>, files: Binding<[DraftAttachment]>, schedule: (() -> Void)? = nil, send: @escaping (_ queue: Bool) -> Void) {
+        self.init(text: text, files: files, send: send, schedule: schedule, trailing: { EmptyView() })
     }
 }
 
