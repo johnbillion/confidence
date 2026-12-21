@@ -438,6 +438,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [ ] Unsettled sessions show whether they are read or unread: a session whose latest turn ended since it was last opened is unread, and its row looks different from one already read. Opening the session marks it read
 1. [ ] Mark an unsettled session as unread from its menu
 1. [ ] Snooze an unsettled session until a chosen date and time: it leaves the Active list and comes back as unread at that time
+1. [ ] Session lists are ordered by when the user last interacted with each session (started it, sent a message, answered an approval or question), newest first, instead of by its latest activity, so sessions don't reorder while agents work
 
 **Fork a session**
 
