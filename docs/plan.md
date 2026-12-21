@@ -164,7 +164,8 @@ Every destructive action can be undone, and anything that destroys data for good
 - [x] Every reversible action returns an undo entry; history list can undo later (server)
 - [x] App: short-lived Undo button
 - [x] App: undo history list
-- [x] App: the Undo toast lasts 5 s, with a ring around the Undo button that counts down (no numbers)
+- [x] App: the Undo toast lasts 4 s, with a ring around the Undo button that counts down (no numbers)
+- [x] App: the Undo ring fits inside the toast
 - [x] Undoing an action still in the outbox cancels it (reversible actions only; creates have no undo)
 - [x] Delete moves to trash (undo); trash empties after 30 days
 - [x] App shows days left in the trash

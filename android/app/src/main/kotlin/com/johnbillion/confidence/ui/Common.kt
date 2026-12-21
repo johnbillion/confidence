@@ -132,7 +132,7 @@ class Actions(private val hub: Hub, private val snackbar: SnackbarHostState, pri
 /** Set by the session menu: Settle collapses the row out of the Active list, Unsettle grows it in. */
 enum class RowMotion { Collapse, Expand }
 
-const val UNDO_SNACKBAR_MS = 5_000
+const val UNDO_SNACKBAR_MS = 4_000
 
 /** Indefinite because [AppSnackbarHost] times it out itself, in step with the countdown ring. */
 class UndoSnackbarVisuals(override val message: String) : SnackbarVisuals {
@@ -162,7 +162,7 @@ private fun UndoSnackbar(data: SnackbarData) {
         modifier = Modifier.padding(12.dp),
         action = {
             Box(
-                Modifier.padding(end = 4.dp).size(56.dp).clip(CircleShape).clickable(role = Role.Button) { data.performAction() },
+                Modifier.padding(end = 4.dp).size(44.dp).clip(CircleShape).clickable(role = Role.Button) { data.performAction() },
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(
