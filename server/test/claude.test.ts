@@ -58,7 +58,7 @@ test('every self-started turn ends, and an earlier interrupt does not leak into 
   assert.deepEqual(ended, [{ outcome: 'interrupted' }, { outcome: 'completed' }, { outcome: 'failed', error: 'error_max_turns' }]);
 });
 
-const tasksChanged = (tasks: { task_id: string; ambient?: boolean }[]) => ({
+const tasksChanged = (tasks: { task_id: string; ambient?: boolean; task_type?: string }[]) => ({
   type: 'system',
   subtype: 'background_tasks_changed',
   tasks: tasks.map((t) => ({ task_type: 'local_bash', description: t.task_id, ...t })),
@@ -86,6 +86,17 @@ test('background work lasts until every awaited task ends', () => {
   feed(agent, tasksChanged([{ task_id: 'tests' }]));
   assert.deepEqual(background, [true]);
   feed(agent, tasksChanged([]));
+  assert.deepEqual(background, [true, false]);
+});
+
+test('a background subagent counts as background work without the agent waiting on it', () => {
+  const { host, background } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'dev-server' }, { task_id: 'a1', task_type: 'local_agent' }, { task_id: 'a2', task_type: 'local_agent' }]));
+  assert.deepEqual(background, [true]);
+  feed(agent, tasksChanged([{ task_id: 'dev-server' }, { task_id: 'a2', task_type: 'local_agent' }]));
+  assert.deepEqual(background, [true]);
+  feed(agent, tasksChanged([{ task_id: 'dev-server' }]));
   assert.deepEqual(background, [true, false]);
 });
 

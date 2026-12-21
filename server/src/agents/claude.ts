@@ -52,8 +52,10 @@ export class ClaudeAgent implements AgentAdapter {
   private background = false;
   /** Live non-ambient background tasks, id to description. */
   private liveTasks = new Map<string, string>();
-  /** Tasks the agent said it is waiting on. Only these make the session `background`. */
+  /** Tasks the agent said it is waiting on. These and live subagents make the session `background`. */
   private awaited = new Set<string>();
+  /** A background subagent always reports back and starts a new turn, so the agent is waiting on it without saying so. */
+  private liveSubagents = 0;
   // Streamed blocks are matched to finished blocks by their order within an API message.
   private streamCounters = new Map<string, number>();
   private finalCounters = new Map<string, number>();
@@ -78,6 +80,7 @@ export class ClaudeAgent implements AgentAdapter {
     // The SDK sends the background task set only on change, never at process start.
     this.liveTasks.clear();
     this.awaited.clear();
+    this.liveSubagents = 0;
     this.setBackground(false);
     this.inbox = new Inbox();
     const canUseTool: CanUseTool = (name, input, opts) => this.canUseTool(name, input, opts.suggestions);
@@ -110,7 +113,7 @@ export class ClaudeAgent implements AgentAdapter {
       tools: [
         tool(
           'wait_for_tasks',
-          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as waiting instead of idle. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Waiting ends by itself when a task finishes or is stopped.',
+          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as in the background instead of idle. Background subagents count by themselves and need no call. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Waiting ends by itself when a task finishes or is stopped.',
           { taskIds: z.array(z.string()).min(1).describe('Ids of running background tasks, as given when each was started.') },
           async ({ taskIds }) => this.waitFor(taskIds),
         ),
@@ -309,9 +312,11 @@ export class ClaudeAgent implements AgentAdapter {
       }
       case 'system': {
         if (m.subtype === 'background_tasks_changed') {
-          this.liveTasks = new Map(m.tasks.filter((t) => !t.ambient).map((t) => [t.task_id, t.description]));
+          const live = m.tasks.filter((t) => !t.ambient);
+          this.liveTasks = new Map(live.map((t) => [t.task_id, t.description]));
+          this.liveSubagents = live.filter((t) => t.task_type === 'local_agent').length;
           for (const id of this.awaited) if (!this.liveTasks.has(id)) this.awaited.delete(id);
-          this.setBackground(this.awaited.size > 0);
+          this.setBackground(this.awaited.size > 0 || this.liveSubagents > 0);
         }
         return;
       }
