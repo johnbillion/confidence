@@ -668,6 +668,21 @@ export type SessionsEventsOutput = {
   snapshot: boolean;
 };
 
+export type SessionsAttachmentInput = {
+  sessionId: string;
+  attachmentId: string;
+};
+
+export type SessionsAttachmentOutput = {
+  attachmentId: string;
+  name: string;
+  mimeType: string;
+  /** Size in bytes. */
+  size: number;
+  /** The file's bytes */
+  data: string;
+};
+
 export type SessionsCreateInput = {
   /** Client-made id, so a session started offline keeps its id. */
   sessionId: string;
@@ -913,6 +928,7 @@ export interface OperationMap {
   "sessions.list": { input: SessionsListInput; output: SessionsListOutput };
   "sessions.get": { input: SessionsGetInput; output: SessionsGetOutput };
   "sessions.events": { input: SessionsEventsInput; output: SessionsEventsOutput };
+  "sessions.attachment": { input: SessionsAttachmentInput; output: SessionsAttachmentOutput };
   "sessions.create": { input: SessionsCreateInput; output: SessionsCreateOutput };
   "sessions.send": { input: SessionsSendInput; output: SessionsSendOutput };
   "sessions.stop": { input: SessionsStopInput; output: SessionsStopOutput };
@@ -969,6 +985,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest activity first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
   "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session, with a link that opens it in the app.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
+  "sessions.attachment": {"name":"sessions.attachment","kind":"read","agent":"deny","setting":false,"description":"Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.","inputType":"SessionsAttachmentInput","outputType":"SessionsAttachmentOutput"},
   "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
   "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
   "sessions.stop": {"name":"sessions.stop","kind":"change","agent":"deny","setting":false,"description":"Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.","inputType":"SessionsStopInput","outputType":"SessionsStopOutput"},
@@ -3114,6 +3131,51 @@ export const schemaTypes: Record<string, unknown> = {
     "required": [
       "events",
       "snapshot"
+    ]
+  },
+  "SessionsAttachmentInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "attachmentId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "sessionId",
+      "attachmentId"
+    ]
+  },
+  "SessionsAttachmentOutput": {
+    "type": "object",
+    "properties": {
+      "attachmentId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      },
+      "size": {
+        "type": "integer",
+        "description": "Size in bytes."
+      },
+      "data": {
+        "type": "string",
+        "description": "The file's bytes",
+        "base64 encoded.": null
+      }
+    },
+    "required": [
+      "attachmentId",
+      "name",
+      "mimeType",
+      "size",
+      "data"
     ]
   },
   "SessionsCreateInput": {

@@ -877,6 +877,23 @@ data class SessionsEventsOutput(
 )
 
 @Serializable
+data class SessionsAttachmentInput(
+    val sessionId: String,
+    val attachmentId: String,
+)
+
+@Serializable
+data class SessionsAttachmentOutput(
+    val attachmentId: String,
+    val name: String,
+    val mimeType: String,
+    /** Size in bytes. */
+    val size: Long,
+    /** The file's bytes */
+    val data: String,
+)
+
+@Serializable
 data class SessionsCreateInput(
     /** Client-made id, so a session started offline keeps its id. */
     val sessionId: String,
@@ -1183,6 +1200,7 @@ object Operations {
     const val SESSIONS_LIST: String = "sessions.list"
     const val SESSIONS_GET: String = "sessions.get"
     const val SESSIONS_EVENTS: String = "sessions.events"
+    const val SESSIONS_ATTACHMENT: String = "sessions.attachment"
     const val SESSIONS_CREATE: String = "sessions.create"
     const val SESSIONS_SEND: String = "sessions.send"
     const val SESSIONS_STOP: String = "sessions.stop"
@@ -1224,6 +1242,7 @@ object Operations {
         OperationSpec("sessions.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.", SessionsListInput.serializer(), SessionsListOutput.serializer()),
         OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get one session, with a link that opens it in the app.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
         OperationSpec("sessions.events", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", SessionsEventsInput.serializer(), SessionsEventsOutput.serializer()),
+        OperationSpec("sessions.attachment", OperationKind.Read, AgentPolicy.Deny, false, null, null, null, "Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.", SessionsAttachmentInput.serializer(), SessionsAttachmentOutput.serializer()),
         OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
         OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),
         OperationSpec("sessions.stop", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", SessionsStopInput.serializer(), SessionsStopOutput.serializer()),
@@ -1365,6 +1384,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "SessionsGetOutput" to SessionsGetOutput.serializer(),
     "SessionsEventsInput" to SessionsEventsInput.serializer(),
     "SessionsEventsOutput" to SessionsEventsOutput.serializer(),
+    "SessionsAttachmentInput" to SessionsAttachmentInput.serializer(),
+    "SessionsAttachmentOutput" to SessionsAttachmentOutput.serializer(),
     "SessionsCreateInput" to SessionsCreateInput.serializer(),
     "SessionsCreateOutput" to SessionsCreateOutput.serializer(),
     "SessionsSendInput" to SessionsSendInput.serializer(),

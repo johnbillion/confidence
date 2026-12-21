@@ -2206,6 +2206,56 @@
         ]
       }
     },
+    "sessions.attachment": {
+      "kind": "read",
+      "agent": "deny",
+      "description": "Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "attachmentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "attachmentId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "attachmentId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "description": "Size in bytes."
+          },
+          "data": {
+            "type": "string",
+            "description": "The file's bytes",
+            "base64 encoded.": null
+          }
+        },
+        "required": [
+          "attachmentId",
+          "name",
+          "mimeType",
+          "size",
+          "data"
+        ]
+      }
+    },
     "sessions.create": {
       "kind": "create",
       "removedBy": "sessions.delete",

@@ -2648,6 +2648,64 @@ public struct SessionsEventsOutput: Codable, Hashable, Sendable {
     }
 }
 
+public struct SessionsAttachmentInput: Codable, Hashable, Sendable {
+    public var sessionId: String
+    public var attachmentId: String
+
+    public init(sessionId: String, attachmentId: String) {
+        self.sessionId = sessionId
+        self.attachmentId = attachmentId
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        sessionId = try c.decode(String.self, forKey: "sessionId")
+        attachmentId = try c.decode(String.self, forKey: "attachmentId")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encode(sessionId, forKey: "sessionId")
+        try c.encode(attachmentId, forKey: "attachmentId")
+    }
+}
+
+public struct SessionsAttachmentOutput: Codable, Hashable, Sendable {
+    public var attachmentId: String
+    public var name: String
+    public var mimeType: String
+    /// Size in bytes.
+    public var size: Int
+    /// The file's bytes
+    public var data: String
+
+    public init(attachmentId: String, name: String, mimeType: String, size: Int, data: String) {
+        self.attachmentId = attachmentId
+        self.name = name
+        self.mimeType = mimeType
+        self.size = size
+        self.data = data
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        attachmentId = try c.decode(String.self, forKey: "attachmentId")
+        name = try c.decode(String.self, forKey: "name")
+        mimeType = try c.decode(String.self, forKey: "mimeType")
+        size = try c.decode(Int.self, forKey: "size")
+        data = try c.decode(String.self, forKey: "data")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encode(attachmentId, forKey: "attachmentId")
+        try c.encode(name, forKey: "name")
+        try c.encode(mimeType, forKey: "mimeType")
+        try c.encode(size, forKey: "size")
+        try c.encode(data, forKey: "data")
+    }
+}
+
 public struct SessionsCreateInput: Codable, Hashable, Sendable {
     /// Client-made id, so a session started offline keeps its id.
     public var sessionId: String
@@ -3669,6 +3727,7 @@ public enum Operations {
     public static let sessionsList = "sessions.list"
     public static let sessionsGet = "sessions.get"
     public static let sessionsEvents = "sessions.events"
+    public static let sessionsAttachment = "sessions.attachment"
     public static let sessionsCreate = "sessions.create"
     public static let sessionsSend = "sessions.send"
     public static let sessionsStop = "sessions.stop"
@@ -3710,6 +3769,7 @@ public enum Operations {
         OperationSpec(name: "sessions.list", kind: .read, agent: .allow, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "List sessions. `active` is running, waiting and unsettled sessions, newest activity first.", inputType: "SessionsListInput", outputType: "SessionsListOutput"),
         OperationSpec(name: "sessions.get", kind: .read, agent: .allow, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Get one session, with a link that opens it in the app.", inputType: "SessionsGetInput", outputType: "SessionsGetOutput"),
         OperationSpec(name: "sessions.events", kind: .read, agent: .allow, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", inputType: "SessionsEventsInput", outputType: "SessionsEventsOutput"),
+        OperationSpec(name: "sessions.attachment", kind: .read, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.", inputType: "SessionsAttachmentInput", outputType: "SessionsAttachmentOutput"),
         OperationSpec(name: "sessions.create", kind: .create, agent: .allow, setting: false, undo: nil, removedBy: "sessions.delete", confirm: nil, description: "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.", inputType: "SessionsCreateInput", outputType: "SessionsCreateOutput"),
         OperationSpec(name: "sessions.send", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", inputType: "SessionsSendInput", outputType: "SessionsSendOutput"),
         OperationSpec(name: "sessions.stop", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", inputType: "SessionsStopInput", outputType: "SessionsStopOutput"),
@@ -3853,6 +3913,8 @@ public func reencodeNamedType(_ name: String, _ data: Data, decoder: JSONDecoder
     case "SessionsGetOutput": return try encoder.encode(decoder.decode(SessionsGetOutput.self, from: data))
     case "SessionsEventsInput": return try encoder.encode(decoder.decode(SessionsEventsInput.self, from: data))
     case "SessionsEventsOutput": return try encoder.encode(decoder.decode(SessionsEventsOutput.self, from: data))
+    case "SessionsAttachmentInput": return try encoder.encode(decoder.decode(SessionsAttachmentInput.self, from: data))
+    case "SessionsAttachmentOutput": return try encoder.encode(decoder.decode(SessionsAttachmentOutput.self, from: data))
     case "SessionsCreateInput": return try encoder.encode(decoder.decode(SessionsCreateInput.self, from: data))
     case "SessionsCreateOutput": return try encoder.encode(decoder.decode(SessionsCreateOutput.self, from: data))
     case "SessionsSendInput": return try encoder.encode(decoder.decode(SessionsSendInput.self, from: data))

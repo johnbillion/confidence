@@ -128,7 +128,8 @@ in `server/src/agents/fake.ts`.
   connections mid-stream. It also runs standalone in front of a real server:
   `node server/src/testing/fault-proxy.ts --listen 7421 --target ws://127.0.0.1:7420/ws --delay 200`.
 - `test/attachments.test.ts`: files sent with a message: where they are saved, what the agent is
-  told, the limits, and removing them when a session is deleted for good.
+  told, the limits, reading them back with `sessions.attachment`, and removing them when a session
+  is deleted for good.
 - `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
 - `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
   the QR code as terminal text and as a PNG, and the pairing message printed at start.

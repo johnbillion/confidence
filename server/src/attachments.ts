@@ -1,9 +1,9 @@
 // Files sent with a message. They are saved under the data folder, one folder per session, and
 // the agent is told their paths. They never go into the project, so they are not committed.
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, sep } from 'node:path';
 import type { Attachment, AttachmentInput } from './generated/protocol.ts';
-import { invalid } from './util.ts';
+import { invalid, OpError } from './util.ts';
 
 export const MAX_ATTACHMENTS = 10;
 /** Keep in step with the WebSocket payload limit in ws.ts and the app's limit. */
@@ -70,6 +70,27 @@ export function copyAttachments(root: string, sessionId: string, attachments: At
     copyFileSync(a.path, path);
     return [{ ...a, path }];
   });
+}
+
+/**
+ * Reads a saved file. The path comes from an event, so it is checked to be a file inside the
+ * attachments folder (a fork's events point at its parent's folder) before it is read.
+ */
+export function readAttachment(root: string, attachment: Attachment): Buffer {
+  const gone = () => new OpError('not_found', `"${attachment.name}" is no longer on the server`);
+  let real: string;
+  let realRoot: string;
+  try {
+    real = realpathSync(attachment.path);
+    realRoot = realpathSync(root);
+  } catch {
+    throw gone();
+  }
+  if (!real.startsWith(realRoot + sep)) throw gone();
+  const stat = statSync(real);
+  if (!stat.isFile()) throw gone();
+  if (stat.size > MAX_ATTACHMENT_BYTES) throw invalid(`"${attachment.name}" is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`);
+  return readFileSync(real);
 }
 
 export function removeSessionAttachments(root: string, sessionId: string): void {
