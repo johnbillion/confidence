@@ -443,6 +443,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 - [ ] Chat scrolling while a response streams: follow it only until the top of the latest response reaches the top of the screen, so a reply taller than the screen can be read from its start, instead of always scrolling to the bottom
 - [ ] Chat scrolling: scrolling up during an active session pauses the automatic scrolling until the user scrolls back to the bottom of the chat
 - [ ] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
+- [ ] Chat text can be selected, and messages have a copy button
 
 **Notifications**
 
@@ -480,6 +481,8 @@ To be added from the owner’s list.
 - [ ] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule
 - [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
 - [ ] Markdown rendering of chat messages
+- [ ] Suggested next prompt, offered in the composer after each turn. Claude: Agent SDK `promptSuggestions: true` sends a `prompt_suggestion` message after `result` (none on the first turn, in plan mode, or near the usage limit). ACP: unstable `clientCapabilities.session.promptSuggestions` with a `prompt_suggestions_update` notification. Codex: no native support yet (`thread/prediction/*` is declared but not implemented), so wait for it
+- [ ] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`
 
 ## Delivery
 
