@@ -3,8 +3,8 @@
 [docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
 commit: tick what is built, add new items, and note decisions next to the area they belong to.
 
-CI runs the server tests, the Android unit tests and shared scenarios, and the Android build. The
-Compose UI tests need an emulator, so they run locally only.
+CI runs the server tests, the web app's build and tests, the Android unit tests and shared
+scenarios, and the Android build. The Compose UI tests need an emulator, so they run locally only.
 
 ## Repository layout
 
@@ -12,12 +12,14 @@ Compose UI tests need an emulator, so they run locally only.
 - `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
   examples for every type. TypeScript and Kotlin types are generated from it.
 - `android/`: the Android app (Kotlin, Jetpack Compose).
-- `scenarios/`: client behaviour scenarios shared by the Android tests and future clients.
+- `web/`: the web app (TypeScript, Preact), served by the server.
+- `scenarios/`: client behaviour scenarios shared by the Android and web tests and future clients.
 
 ## How it fits together
 
 ```
 Android app ──HTTPS/WebSocket over Tailscale──▶ tailscale serve ──▶ 127.0.0.1:7420 Confidence server
+Web app ──────┘                                                        (also serves the web app)
                                                                          │
                          Claude (Agent SDK) ◀───────────────────────────┤
                          Codex (codex app-server, JSON-RPC over stdio) ◀─┤
@@ -152,7 +154,7 @@ has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
-an approval, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
+an approval, several questions shown one at a time with one taking more than one choice, settling a session from its menu and by swiping it in the list, unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
 (a new session and a message in an existing one), keeping an attached file in a draft and sending
 it with the message, the status column and project name in
 session lists, project icons, New session and Copy link in a session's menu, opening a
@@ -199,6 +201,40 @@ the service stops, the emulator holds up the restart for up to 20 seconds while 
 `Screenshots` is not a check. It saves screenshots of the main screens on the device. Run it with
 `-e class com.johnbillion.confidence.Screenshots`, then copy them off with
 `adb pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots`.
+
+## Web app
+
+The web app has the same features as the Android app. The plan's Web app section lists where it
+differs. It uses Preact, compiled by the repo's TypeScript with no bundler.
+
+- `web/src/core`: the sync core, a TypeScript port of `android/core` with no DOM use. Protocol
+  types come straight from `server/src/generated/protocol.ts`.
+- `web/src/app`: the app. `hub.ts` is the port of Android's `Hub`, `persist.ts` keeps everything in
+  IndexedDB, and `ui/` has the screens.
+- `web/scripts/build.ts`: compiles `src` into `web/dist`, copies the page, styles and the Preact and
+  jsQR files, and points `preact` imports at the copies. The server's CSP allows no inline scripts,
+  so there is no import map.
+
+```sh
+npm run build -w web       # builds web/dist, which the server serves at /
+npm run typecheck -w web
+npm test -w web            # sync core, shared scenarios and the screens
+```
+
+The server serves `web/dist`. Rebuild after a change and reload the page. Every request has the
+Tailscale check, so open it through `tailscale serve`, not at `127.0.0.1`. The fake-agent server
+above serves it too.
+
+`npm test -w web` plays every file in `scenarios/` against the sync core, with the same coverage
+test as Android, and tests the screens in happy-dom with `@testing-library/preact`, against the
+fake server. `test/ui-flows.test.tsx` covers the `FlowsTest` flows except chat scrolling, which
+needs real layout. `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification
+permission. Run just some flows with `ONLY='<part of a name>'`, for example
+`cd web && npx tsc -p tsconfig.test.json && ONLY=swipe node --test build/test/web/test/ui-flows.test.js`.
+
+In UI tests, never pass DOM nodes to `assert.equal` or `deepEqual`. Their failure message walks the
+whole happy-dom window and can use gigabytes of memory. Use `gone()` and `absent()` from
+`test/ui.tsx`.
 
 ## Changing the protocol
 
