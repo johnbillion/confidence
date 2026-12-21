@@ -552,6 +552,7 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [x] CI: `macos-26` job runs the Swift unit tests and scenarios
 - [ ] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either
 - [x] First app build: Xcode project, sandboxed SwiftUI app on the Swift core, JSON file stores in the app container standing in for GRDB, live WebSocket transport
+- [x] Chat follows the bottom when a message arrives from another client: it follows the laid-out content height, and a new user message from any device turns following back on (as in Android's `ChatScroll`)
 - [ ] GRDB storage behind the core's store protocols; local cache readable offline
 - [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
 - [ ] Outbox keeps flushing with the window closed and after sleep

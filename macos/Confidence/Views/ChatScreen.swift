@@ -172,6 +172,7 @@ private struct ChatList: View {
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var following = true
     @State private var atBottom = true
+    @State private var userScrolled = false
     @State private var viewport: CGFloat = 0
     @State private var heights: [String: CGFloat] = [:]
 
@@ -197,15 +198,30 @@ private struct ChatList: View {
             atBottom = bottom
         }
         .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, h in viewport = h }
-        .onScrollPhaseChange { _, phase in
-            // Only the user's own scrolling changes whether the chat follows.
-            if phase == .idle { following = atBottom }
-        }
-        .onChange(of: items.last.map { "\($0.key)/\(textLength($0))" }) {
+        // Reacting to the laid-out content height, not to the items, so the scroll lands on the real bottom.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
             if following { position.scrollTo(edge: .bottom) }
+        }
+        .onScrollPhaseChange { _, phase in
+            switch phase {
+            case .tracking, .interacting, .decelerating:
+                following = false
+                userScrolled = true
+            case .idle where userScrolled:
+                userScrolled = false
+                if atBottom { following = true }
+            default:
+                break
+            }
+        }
+        // A new message from you, on any device, starts following again.
+        .onChange(of: lastUserKey) {
+            following = true
+            position.scrollTo(edge: .bottom)
         }
         .onChange(of: turnRunning) { _, running in
             guard !running, following, case .assistant(let a)? = items.last, (heights[a.key] ?? 0) > viewport else { return }
+            following = false
             withAnimation { position.scrollTo(id: a.key, anchor: .top) }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -224,13 +240,8 @@ private struct ChatList: View {
         }
     }
 
-    private func textLength(_ item: ChatItem) -> Int {
-        switch item {
-        case .assistant(let a): a.text.count
-        case .reasoning(let r): r.text.count
-        case .tool(let t): t.done ? 1 : 0
-        default: 0
-        }
+    private var lastUserKey: String? {
+        items.last { if case .user = $0 { true } else { false } }?.key
     }
 }
 
