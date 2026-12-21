@@ -517,6 +517,63 @@ To be added from the owner’s list.
 - [ ] Android: actions in the long press menu on the app icon (app shortcuts)
 - [ ] macOS: actions in the right click menu of the Dock icon
 
+## macOS app
+
+The macOS app has the same features and behaviour as the Android app. This section covers only what differs on the Mac and how it is built. Where it says nothing, the Android behaviour described elsewhere in this plan applies.
+
+**Decisions**
+
+| Area | Decision |
+| --- | --- |
+| Build and test | Xcode on the owner's Mac, reached over SSH on the tailnet, for builds, XCTest and XCUITest. A `macos-26` GitHub runner runs the unit tests, shared scenarios and the parity check in CI. |
+| Code layout | `macos/` with a SwiftPM package `ConfidenceCore` (generated protocol types, sync engine, store protocols, fake clock and fake server; no AppKit or SwiftUI, like `android/core`) and an Xcode app target using SwiftUI. |
+| Dependencies | A few well-known Swift packages, pinned by version and checked in `Package.resolved`: Yams (scenario YAML, tests only), swift-cmark or swift-markdown (Markdown) and GRDB (SQLite storage, in place of Room). |
+| Window | One main window: a sidebar (Active sessions, Settled sessions, projects) and the chat in the detail pane (`NavigationSplitView`). Settings, undo history, trash and the outbox are in a Settings window. No extra windows or tabs. |
+| Running | Closing the window leaves the app running with its Dock icon, so the outbox flushes and local notifications show. Launch at login is a device setting. Quitting stops both. |
+| Session actions | Context menu on session rows (Settle or Unsettle, Delete, New session, Copy link). Trackpad swipe actions on rows match the Android swipes. A small menu arrow beside Send offers Queue and Fork in place of the long press. Keyboard shortcuts: Cmd-Return sends, Shift-Cmd-Return queues, Cmd-N starts a new session, Cmd-. stops the turn. |
+| Pairing | Opening a `confidence://pair` link (URL scheme registered by the app) asks "Pair with <name>?". The first-run screen pairs by pasting the pairing link, pasting a QR image, or selecting a QR image file (QR images decoded with Vision). No camera scan, drag and drop, or address entry. |
+| Device settings | `notifications.enabled` (shared with Android), `notifications.alertStyle` (None, Banners or Alerts; only the user can change it, so the app opens its notification settings) and `app.launchAtLogin` (`SMAppService`; the app can set it, so an agent can change it with approval). Android's `notifications.importance` and `battery.unrestricted` do not apply. |
+| Tailscale down | Detected with `NWPathMonitor` (no `utun` interface carrying the tailnet route) or the server's MagicDNS name not resolving. The banner button opens the Tailscale app. |
+| Notifications | Local notifications (`UNUserNotificationCenter`) for turn finished, approval needed, question asked and error, while the app runs. No APNs. |
+| Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
+| Chat scrolling | Built to the open chat scrolling item (follow the bottom during a turn, scroll back once to the top of a tall final message), not the current Android behaviour. |
+| Attachments | Same limits as Android (10 files, 10 MB). `URLSessionWebSocketTask.maximumMessageSize` is raised from its 1 MB default to fit them. |
+| Distribution | Signed with the owner's Developer ID and notarized. App Sandbox on, with network client and user-selected file access. Bundle id `com.johnbillion.confidence`, macOS 26 minimum. |
+
+**Status**
+
+- [x] Swift types generated from the schema by `npm run codegen`, checked by `codegen:check`
+- [x] macOS decodes and re-encodes every schema example unchanged (test)
+- [x] `ConfidenceCore` builds and tests on Linux in the `swift:6.2` Docker image until the Mac is reachable over SSH
+- [ ] `ConfidenceCore` sync engine: outbox, receipts, reconnect, backoff, heartbeats, cursor resume
+- [ ] Swift scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
+- [ ] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
+- [ ] CI: `macos-26` job runs the Swift unit tests and scenarios
+- [ ] CI: parity job compares the Android and macOS scenario reports and fails on any scenario missing, skipped or failing on either
+- [ ] GRDB storage behind the core's store protocols; local cache readable offline
+- [ ] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
+- [ ] Outbox keeps flushing with the window closed and after sleep
+- [ ] Pairing: open a `confidence://pair` link, paste the link, paste a QR image, select a QR image file; re-pair updates; another server from Settings
+- [ ] Main window: sidebar with Active and Settled sessions and projects, chat in the detail pane
+- [ ] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
+- [ ] Session options dropdown in the session toolbar
+- [ ] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions, chat scrolling as decided above, jump to bottom
+- [ ] Send menu beside Send: Queue and Fork, with "Making the fork…"
+- [ ] Session rows: status column, project icon and name, context menu, swipe actions, collapse on settle
+- [ ] Attachments from the file picker, paste and drag and drop
+- [ ] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
+- [ ] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
+- [ ] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
+- [ ] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server
+- [ ] Local notifications
+- [ ] Terminal, opened from the session menu, same as Android
+- [ ] `confidence://session` links open the session
+- [ ] Warning when the server's API version is newer
+- [ ] Dock menu actions (see Further features)
+- [ ] XCUITest flows matching `FlowsTest` and `PairingTest`, run locally on the Mac
+- [ ] README and CONTRIBUTING: build, run and test the macOS app
+- [ ] Developer ID signing and notarization
+
 ## Delivery
 
 **Status**

@@ -10,8 +10,10 @@ Compose UI tests need an emulator, so they run locally only.
 
 - `server/`: Node and TypeScript server, CLI and MCP server.
 - `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
-  examples for every type. TypeScript and Kotlin types are generated from it.
+  examples for every type. TypeScript, Kotlin and Swift types are generated from it.
 - `android/`: the Android app (Kotlin, Jetpack Compose).
+- `macos/`: the macOS app, in progress. So far only `macos/ConfidenceCore`, a Swift package with
+  the generated protocol types.
 - `scenarios/`: client behaviour scenarios shared by the Android tests and future clients.
 
 ## How it fits together
@@ -49,7 +51,7 @@ there is no build step.
 
 ```sh
 npm ci                  # installs dependencies (node-pty builds a native module)
-npm run codegen         # regenerates TypeScript and Kotlin types from the schema
+npm run codegen         # regenerates TypeScript, Kotlin and Swift types from the schema
 npm run codegen:check   # fails if generated files are out of date (CI runs this)
 npm run typecheck
 npm test                # all server tests
@@ -199,6 +201,23 @@ the service stops, the emulator holds up the restart for up to 20 seconds while 
 `Screenshots` is not a check. It saves screenshots of the main screens on the device. Run it with
 `-e class com.johnbillion.confidence.Screenshots`, then copy them off with
 `adb pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots`.
+
+## macOS
+
+`macos/ConfidenceCore` is a Swift package with no Apple-only dependencies, so it builds and tests
+on macOS 26 with Xcode 26, or on Linux in the official Swift image:
+
+```sh
+cd macos/ConfidenceCore
+swift test
+```
+
+```sh
+docker run --rm -v "$PWD":/repo -w /repo/macos/ConfidenceCore swift:6.2 swift test --scratch-path /tmp/build
+```
+
+Run the Docker command from the repository root. `ProtocolRoundTripTests` checks that every example
+in `schema/examples` decodes into the generated Swift types and re-encodes unchanged.
 
 ## Changing the protocol
 
