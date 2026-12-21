@@ -62,6 +62,7 @@ struct MainView: View {
 private struct Sidebar: View {
     @Environment(AppModel.self) private var model
     let server: ServerState
+    @State private var addingProject = false
 
     var body: some View {
         @Bindable var model = model
@@ -94,17 +95,68 @@ private struct Sidebar: View {
                     .sidebarHover()
                     .tag(Route.undoHistory)
             }
-            Section("Projects") {
+            Section {
                 ForEach(sortedProjects(server), id: \.id) { p in
                     let count = server.sessions.filter { $0.trashedAt == nil && ($0.projectId == p.id || (p.kind == .home && $0.projectId == nil)) }.count
-                    Label(p.name, systemImage: p.kind == .home ? "house" : "folder")
+                    Label { Text(p.name) } icon: { ProjectIconView(project: p, size: 16) }
                         .sidebarHover()
                         .badge(count)
                         .help(p.kind == .home ? "Sessions without a project" : p.path)
+                        .contextMenu { ProjectMenu(project: p, server: server) }
                         .tag(Route.project(p.id))
+                }
+                ForEach(pendingProjects(server), id: \.commandId) { o in
+                    Label { Text(pendingProjectLabel(o)).foregroundStyle(.secondary) } icon: { ProgressView().controlSize(.small) }
+                }
+            } header: {
+                HStack {
+                    Text("Projects")
+                    Spacer()
+                    Button { addingProject = true } label: { Image(systemName: "plus") }
+                        .buttonStyle(QuietButtonStyle(padding: 2))
+                        .help("Add project")
                 }
             }
         }
+        .sheet(isPresented: $addingProject) { NewProjectView(server: server) }
+        .alert("Rename Project", isPresented: Binding(get: { model.renamingProject != nil }, set: { if !$0 { model.renamingProject = nil } })) {
+            ProjectRenameFields()
+        }
+    }
+}
+
+/// New session here, Rename and Remove. "No project" can't be renamed or removed.
+struct ProjectMenu: View {
+    @Environment(AppModel.self) private var model
+    let project: Project
+    let server: ServerState
+
+    var body: some View {
+        Button("New Session Here") { model.route = .newSession(projectId: project.id, draftId: nil) }
+        if project.kind != .home {
+            Button("Rename…") { model.renamingProject = (project.id, project.name) }
+            Button("Remove", role: .destructive) {
+                if model.route == .project(project.id) { model.route = nil }
+                model.run(Operations.projectsRemove, ["projectId": .string(project.id)], done: "Removed \(project.name)", server: server.key)
+            }
+        }
+    }
+}
+
+private struct ProjectRenameFields: View {
+    @Environment(AppModel.self) private var model
+    @State private var name = ""
+
+    var body: some View {
+        TextField("Name", text: $name).onAppear { name = model.renamingProject?.name ?? "" }
+        Button("Save") {
+            let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let id = model.renamingProject?.id, !n.isEmpty {
+                model.run(Operations.projectsRename, ["projectId": .string(id), "name": .string(n)], done: "Renamed")
+            }
+            model.renamingProject = nil
+        }
+        Button("Cancel", role: .cancel) { model.renamingProject = nil }
     }
 }
 
@@ -123,10 +175,13 @@ struct SessionRow: View {
             StatusColumn(session: session, draft: draft, unsent: unsent)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.title).lineLimit(1)
-                Text(showProject ? "\(project) · \(ago(session.lastActivityAt))" : ago(session.lastActivityAt))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if showProject { ProjectIconView(project: server.projects.first { $0.id == session.projectId }, size: 12, fallback: false) }
+                    Text(showProject ? "\(project) · \(ago(session.lastActivityAt))" : ago(session.lastActivityAt))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
         }
         .padding(.vertical, 2)

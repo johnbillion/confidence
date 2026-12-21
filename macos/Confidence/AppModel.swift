@@ -95,6 +95,8 @@ final class AppModel {
     var toast: Toast?
     /// A `confidence://pair` link waiting for "Pair with <name>?".
     var pendingPair: PairingLink?
+    /// The project whose Rename… was chosen, from the sidebar or the project's toolbar.
+    var renamingProject: (id: String, name: String)?
     /// Bumped on every `changed` topic from a server, so open lists (undo history) refetch.
     private(set) var topicTick = 0
 
@@ -105,6 +107,7 @@ final class AppModel {
     @ObservationIgnored private let cache = FileCache()
     @ObservationIgnored private let prefs = Prefs()
     @ObservationIgnored let attachments = AttachmentFiles()
+    let projectIcons = ProjectIcons()
     @ObservationIgnored private var referencedFiles: Set<String> = []
     @ObservationIgnored private var engines: [String: SyncEngine] = [:]
     @ObservationIgnored private var order: [String] = []

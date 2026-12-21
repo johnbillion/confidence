@@ -112,6 +112,12 @@ struct SessionListScreen: View {
     var body: some View {
         let (title, sessions, project) = contents
         List {
+            if let project {
+                Text(project.kind == .home ? "Sessions without a project share one folder: \(project.path)" : project.path)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
             if sessions.isEmpty {
                 Text(empty).foregroundStyle(.secondary)
             }
@@ -125,9 +131,16 @@ struct SessionListScreen: View {
         .navigationTitle(title)
         .toolbar {
             if let project {
-                ToolbarItem {
+                ToolbarItemGroup {
                     Button { model.route = .newSession(projectId: project.id, draftId: nil) } label: {
                         Label("New Session in \(project.name)", systemImage: "plus")
+                    }
+                    if project.kind != .home {
+                        Menu {
+                            ProjectMenu(project: project, server: server)
+                        } label: {
+                            Label("More", systemImage: "ellipsis.circle")
+                        }
                     }
                 }
             }
@@ -167,8 +180,10 @@ struct TrashScreen: View {
 
     var body: some View {
         let trashed = server.sessions.filter { $0.trashedAt != nil }.sorted { ($0.trashedAt ?? 0) > ($1.trashedAt ?? 0) }
+        let projects = server.projects.filter { $0.trashedAt != nil }
         List {
-            if trashed.isEmpty { Text("The trash is empty.").foregroundStyle(.secondary) }
+            Text("Items here are deleted for good after 30 days.").foregroundStyle(.secondary)
+            if trashed.isEmpty && projects.isEmpty { Text("The trash is empty.").foregroundStyle(.secondary) }
             ForEach(trashed, id: \.id) { s in
                 HStack {
                     VStack(alignment: .leading) {
@@ -177,17 +192,35 @@ struct TrashScreen: View {
                     }
                     Spacer()
                     Button("Restore") { model.run(Operations.sessionsRestore, ["sessionId": .string(s.id)], done: "Restored") }.hoverHighlight()
-                    Button("Delete Permanently", role: .destructive) { model.run(Operations.sessionsPurge, ["sessionId": .string(s.id)]) }.hoverHighlight()
+                    // Permanent: the engine asks "Are you sure?" before anything is queued.
+                    Button("Delete", role: .destructive) { model.run(Operations.sessionsPurge, ["sessionId": .string(s.id)]) }.hoverHighlight()
+                }
+            }
+            ForEach(projects, id: \.id) { p in
+                HStack {
+                    ProjectIconView(project: p, size: 20)
+                    VStack(alignment: .leading) {
+                        Text(p.name)
+                        Text("Project · \(daysLeft(p.purgeAt))").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Restore") { model.run(Operations.projectsRestore, ["projectId": .string(p.id)], done: "Restored \(p.name)") }.hoverHighlight()
                 }
             }
         }
         .navigationTitle("Trash")
     }
+}
 
-    private func daysLeft(_ purgeAt: Int?) -> String {
-        guard let purgeAt else { return "" }
-        let days = max(0, Int(ceil(Double(purgeAt - Int(Date().timeIntervalSince1970 * 1000)) / 86_400_000)))
-        return days == 1 ? "Deleted for good in 1 day" : "Deleted for good in \(days) days"
+/// As on Android: "Deleted today", "1 day left", "5 days left".
+func daysLeft(_ purgeAt: Int?, now: Date = Date()) -> String {
+    guard let purgeAt else { return "" }
+    let dayMs = 86_400_000
+    let days = (max(0, purgeAt - Int(now.timeIntervalSince1970 * 1000)) + dayMs - 1) / dayMs
+    switch days {
+    case 0: return "Deleted today"
+    case 1: return "1 day left"
+    default: return "\(days) days left"
     }
 }
 

@@ -567,7 +567,7 @@ The macOS app has the same features and behaviour as the Android app. This secti
 - [ ] Session rows: status column, project icon and name, context menu, swipe actions, collapse on settle
 - [x] Attachments from the file picker, paste and drag and drop
 - [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
-- [ ] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
+- [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker, project icons, projects in the trash
 - [ ] Settings window: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one, opening System Settings for what only the user can change
 - [ ] Device settings `notifications.alertStyle` and `app.launchAtLogin` added to the server
 - [ ] Local notifications
