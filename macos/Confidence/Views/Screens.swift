@@ -399,6 +399,9 @@ private struct SettingRow: View {
                 // Settings only the user can change in System Settings aren't changed here, except what this Mac can apply itself.
                 if !deviceSetting || entry.systemScreen == nil || entry.key == "app.launchAtLogin" { control }
             }
+            if let note = entry.note {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
             if deviceSetting {
                 Text("Wanted: \(display(entry.value)) · On this Mac: \(entry.actual.map(display) ?? "Not reported")")
                     .font(.caption)

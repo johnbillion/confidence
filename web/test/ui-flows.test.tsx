@@ -289,6 +289,13 @@ await run('an old hash address opens its screen', async () => {
   await eventually(() => byTestId('open-undo-history'));
 }, { browserHistory: true, path: '/#/settings' });
 
+await run('a setting shows the note the server gives it, such as whether push is set up', async () => {
+  await eventually(() => byTestId('open-settings'));
+  fireEvent.click(byTestId('open-settings'));
+  const note = await eventually(() => byTestId('note-push.enabled'));
+  assert.match(note.textContent ?? '', /confidence push-key/);
+});
+
 await run('screens are in the browser history, and Back and Forward follow it', async () => {
   await eventually(() => byTestId('new-session'));
   fireEvent.click(byTestId('open-settings'));

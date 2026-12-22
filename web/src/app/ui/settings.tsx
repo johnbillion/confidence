@@ -128,6 +128,11 @@ function SettingRow({ e, deviceSetting, onSet }: { e: SettingEntry; deviceSettin
   return (
     <div class="setting" data-testid={`setting-${e.key}`}>
       <div>{e.description}</div>
+      {e.note && (
+        <small class="muted" data-testid={`note-${e.key}`}>
+          {e.note}
+        </small>
+      )}
       {deviceSetting && (
         <small class="muted">
           Wanted: {display(e.value)} · In this browser: {display(e.actual)}

@@ -367,6 +367,8 @@ export type SettingEntry = {
   actual?: unknown;
   /** For device settings only the user can change, the system screen that changes it. */
   systemScreen?: string;
+  /** A line about what the setting depends on, shown under it. For example, whether push is set up on the server. */
+  note?: string;
 };
 
 export type AuditEntry = {
@@ -895,6 +897,19 @@ export type PushRegisterOutput = {
   registered: boolean;
 };
 
+export type PushTestInput = Record<string, never>;
+
+export type PushTestOutput = {
+  /** Whether the server has a Firebase service account key. */
+  configured: boolean;
+  /** The Firebase project of the key. */
+  projectId?: string;
+  /** How many devices are registered for push. */
+  devices: number;
+  sent: number;
+  errors: string[];
+};
+
 export type UndoListInput = {
   limit?: number;
 };
@@ -969,6 +984,7 @@ export interface OperationMap {
   "settings.set": { input: SettingsSetInput; output: SettingsSetOutput };
   "devices.report": { input: DevicesReportInput; output: DevicesReportOutput };
   "push.register": { input: PushRegisterInput; output: PushRegisterOutput };
+  "push.test": { input: PushTestInput; output: PushTestOutput };
   "undo.list": { input: UndoListInput; output: UndoListOutput };
   "undo.run": { input: UndoRunInput; output: UndoRunOutput };
   "commands.receipts": { input: CommandsReceiptsInput; output: CommandsReceiptsOutput };
@@ -1026,6 +1042,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "settings.set": {"name":"settings.set","kind":"reversible","agent":"ask","setting":true,"undo":"settings.set","description":"Change a setting. Agents always ask first and can never change guard rails.","inputType":"SettingsSetInput","outputType":"SettingsSetOutput"},
   "devices.report": {"name":"devices.report","kind":"change","agent":"deny","setting":false,"description":"A device reports the actual state of its device settings (for example notification permission).","inputType":"DevicesReportInput","outputType":"DevicesReportOutput"},
   "push.register": {"name":"push.register","kind":"change","agent":"deny","setting":false,"description":"Register this device's push token.","inputType":"PushRegisterInput","outputType":"PushRegisterOutput"},
+  "push.test": {"name":"push.test","kind":"change","agent":"deny","setting":false,"description":"Send a test notification to every device registered for push, to check the Firebase setup.","inputType":"PushTestInput","outputType":"PushTestOutput"},
   "undo.list": {"name":"undo.list","kind":"read","agent":"allow","setting":false,"description":"Undo history, newest first.","inputType":"UndoListInput","outputType":"UndoListOutput"},
   "undo.run": {"name":"undo.run","kind":"change","agent":"ask","setting":false,"description":"Undo an earlier action from the undo history.","inputType":"UndoRunInput","outputType":"UndoRunOutput"},
   "commands.receipts": {"name":"commands.receipts","kind":"read","agent":"deny","setting":false,"description":"Which of these command ids the server has received. Clients call this after reconnecting and resend the rest.","inputType":"CommandsReceiptsInput","outputType":"CommandsReceiptsOutput"},
@@ -2209,6 +2226,10 @@ export const schemaTypes: Record<string, unknown> = {
       "systemScreen": {
         "type": "string",
         "description": "For device settings only the user can change, the system screen that changes it."
+      },
+      "note": {
+        "type": "string",
+        "description": "A line about what the setting depends on, shown under it. For example, whether push is set up on the server."
       }
     },
     "required": [
@@ -3817,6 +3838,42 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "registered"
+    ]
+  },
+  "PushTestInput": {
+    "type": "object",
+    "properties": {}
+  },
+  "PushTestOutput": {
+    "type": "object",
+    "properties": {
+      "configured": {
+        "type": "boolean",
+        "description": "Whether the server has a Firebase service account key."
+      },
+      "projectId": {
+        "type": "string",
+        "description": "The Firebase project of the key."
+      },
+      "devices": {
+        "type": "integer",
+        "description": "How many devices are registered for push."
+      },
+      "sent": {
+        "type": "integer"
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "configured",
+      "devices",
+      "sent",
+      "errors"
     ]
   },
   "UndoListInput": {

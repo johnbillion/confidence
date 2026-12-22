@@ -115,6 +115,7 @@ private fun SettingRow(e: SettingEntry, deviceSetting: Boolean, onSet: (JsonElem
     var editing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(e.description, style = MaterialTheme.typography.bodyLarge)
+        e.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         val canEditHere = e.systemScreen == null
         if (deviceSetting) {
             Text("Wanted: ${e.value.display()} · On this phone: ${e.actual.display()}", style = MaterialTheme.typography.bodySmall)

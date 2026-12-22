@@ -3,7 +3,7 @@
 // The cases double as the unit tests for each operation's behaviour.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { operations, type OperationMap, type OperationName } from '../src/generated/protocol.ts';
@@ -499,6 +499,37 @@ const contracts: Contracts = {
     },
   ],
   'push.register': [{ name: 'registers a token', input: () => ({ token: 'tok-1', platform: 'android' }), expect: (o, c) => { assert.equal(o.registered, true); assert.equal(c.server.app.store.pushTokens()[0].token, 'tok-1'); } }],
+  'push.test': [
+    {
+      name: 'says push is not set up when the server has no key',
+      input: () => ({}),
+      expect: async (o, c) => {
+        assert.deepEqual({ ...o, devices: 0 }, { configured: false, devices: 0, sent: 0, errors: [] });
+        const entry = (await c.run('settings.list', { scope: 'server' })).settings.find((e) => e.key === 'push.enabled')!;
+        assert.match(entry.note!, /isn’t set up.*confidence push-key/);
+      },
+    },
+    {
+      name: 'sends a test notification to every registered device, and drops a dead token',
+      input: (c) => {
+        writeFileSync(join(c.server.app.config.dataDir, 'firebase-service-account.json'), JSON.stringify({ type: 'service_account', project_id: 'proj-1', client_email: 'a@proj-1.iam.gserviceaccount.com', private_key: 'unused by the fake sender' }));
+        c.server.app.store.putPushToken('dev-live', 'live-token', 'android', 1);
+        c.server.app.store.putPushToken('dev-dead', 'dead-token', 'android', 1);
+        c.server.push.invalid.add('dead-token');
+        return {};
+      },
+      expect: async (o, c) => {
+        assert.equal(o.configured, true);
+        assert.equal(o.projectId, 'proj-1');
+        assert.ok(c.server.push.sent.some((p) => p.token === 'live-token' && p.notification.body === 'Push notifications work.'));
+        assert.equal(o.errors.filter((e) => e.startsWith('Device dev-dead')).length, 1);
+        assert.ok(!c.server.app.store.pushTokens().some((t) => t.deviceId === 'dev-dead'));
+        const entry = (await c.run('settings.list', { scope: 'server' })).settings.find((e) => e.key === 'push.enabled')!;
+        assert.equal(entry.note, 'Push to phones goes through Firebase project proj-1.');
+        rmSync(join(c.server.app.config.dataDir, 'firebase-service-account.json'));
+      },
+    },
+  ],
   'undo.list': [{ name: 'lists undo history', input: async (c) => { await c.run('settings.set', { key: 'server.name', scope: 'server', value: 'box' }); return {}; }, expect: (o) => assert.ok(o.entries.length > 0) }],
   'undo.run': [
     {

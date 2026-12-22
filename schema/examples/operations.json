@@ -119,6 +119,8 @@
 
   "PushRegisterInput": [{"token": "fake-token-1", "platform": "android"}],
   "PushRegisterOutput": [{"registered": true}],
+  "PushTestInput": [{}],
+  "PushTestOutput": [{"configured": true, "projectId": "confidence-c5c28", "devices": 2, "sent": 1, "errors": ["Push to device nAbc failed (404 UNREGISTERED)"]}, {"configured": false, "devices": 0, "sent": 0, "errors": []}],
 
   "UndoListInput": [{}, {"limit": 20}],
   "UndoListOutput": [{"entries": [{"undoId": "u-1", "op": "projects.remove", "description": "Removed project \"old\"", "createdAt": 1, "undone": true, "actor": "agent"}]}],

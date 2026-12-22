@@ -1351,8 +1351,10 @@ public struct SettingEntry: Codable, Hashable, Sendable {
     public var actual: JSONValue?
     /// For device settings only the user can change, the system screen that changes it.
     public var systemScreen: String?
+    /// A line about what the setting depends on, shown under it. For example, whether push is set up on the server.
+    public var note: String?
 
-    public init(key: String, scope: String, type: SettingType, allowed: [String]? = nil, description: String, changeableBy: SettingChanger, value: JSONValue, actual: JSONValue? = nil, systemScreen: String? = nil) {
+    public init(key: String, scope: String, type: SettingType, allowed: [String]? = nil, description: String, changeableBy: SettingChanger, value: JSONValue, actual: JSONValue? = nil, systemScreen: String? = nil, note: String? = nil) {
         self.key = key
         self.scope = scope
         self.type = type
@@ -1362,6 +1364,7 @@ public struct SettingEntry: Codable, Hashable, Sendable {
         self.value = value
         self.actual = actual
         self.systemScreen = systemScreen
+        self.note = note
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1375,6 +1378,7 @@ public struct SettingEntry: Codable, Hashable, Sendable {
         value = try c.decode(JSONValue.self, forKey: "value")
         actual = try c.contains("actual") ? c.decode(JSONValue.self, forKey: "actual") : nil
         systemScreen = try c.decodeIfPresent(String.self, forKey: "systemScreen")
+        note = try c.decodeIfPresent(String.self, forKey: "note")
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1388,6 +1392,7 @@ public struct SettingEntry: Codable, Hashable, Sendable {
         try c.encode(value, forKey: "value")
         try c.encodeIfPresent(actual, forKey: "actual")
         try c.encodeIfPresent(systemScreen, forKey: "systemScreen")
+        try c.encodeIfPresent(note, forKey: "note")
     }
 }
 
@@ -3610,6 +3615,56 @@ public struct PushRegisterOutput: Codable, Hashable, Sendable {
     }
 }
 
+public struct PushTestInput: Codable, Hashable, Sendable {
+    public init() {
+    }
+
+    public init(from decoder: any Decoder) throws {
+        _ = try decoder.container(keyedBy: ProtocolKey.self)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        _ = encoder.container(keyedBy: ProtocolKey.self)
+    }
+}
+
+public struct PushTestOutput: Codable, Hashable, Sendable {
+    /// Whether the server has a Firebase service account key.
+    public var configured: Bool
+    /// The Firebase project of the key.
+    public var projectId: String?
+    /// How many devices are registered for push.
+    public var devices: Int
+    public var sent: Int
+    public var errors: [String]
+
+    public init(configured: Bool, projectId: String? = nil, devices: Int, sent: Int, errors: [String]) {
+        self.configured = configured
+        self.projectId = projectId
+        self.devices = devices
+        self.sent = sent
+        self.errors = errors
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        configured = try c.decode(Bool.self, forKey: "configured")
+        projectId = try c.decodeIfPresent(String.self, forKey: "projectId")
+        devices = try c.decode(Int.self, forKey: "devices")
+        sent = try c.decode(Int.self, forKey: "sent")
+        errors = try c.decode([String].self, forKey: "errors")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encode(configured, forKey: "configured")
+        try c.encodeIfPresent(projectId, forKey: "projectId")
+        try c.encode(devices, forKey: "devices")
+        try c.encode(sent, forKey: "sent")
+        try c.encode(errors, forKey: "errors")
+    }
+}
+
 public struct UndoListInput: Codable, Hashable, Sendable {
     public var limit: Int?
 
@@ -3816,6 +3871,7 @@ public enum Operations {
     public static let settingsSet = "settings.set"
     public static let devicesReport = "devices.report"
     public static let pushRegister = "push.register"
+    public static let pushTest = "push.test"
     public static let undoList = "undo.list"
     public static let undoRun = "undo.run"
     public static let commandsReceipts = "commands.receipts"
@@ -3858,6 +3914,7 @@ public enum Operations {
         OperationSpec(name: "settings.set", kind: .reversible, agent: .ask, setting: true, undo: "settings.set", removedBy: nil, confirm: nil, description: "Change a setting. Agents always ask first and can never change guard rails.", inputType: "SettingsSetInput", outputType: "SettingsSetOutput"),
         OperationSpec(name: "devices.report", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "A device reports the actual state of its device settings (for example notification permission).", inputType: "DevicesReportInput", outputType: "DevicesReportOutput"),
         OperationSpec(name: "push.register", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Register this device's push token.", inputType: "PushRegisterInput", outputType: "PushRegisterOutput"),
+        OperationSpec(name: "push.test", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Send a test notification to every device registered for push, to check the Firebase setup.", inputType: "PushTestInput", outputType: "PushTestOutput"),
         OperationSpec(name: "undo.list", kind: .read, agent: .allow, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Undo history, newest first.", inputType: "UndoListInput", outputType: "UndoListOutput"),
         OperationSpec(name: "undo.run", kind: .change, agent: .ask, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Undo an earlier action from the undo history.", inputType: "UndoRunInput", outputType: "UndoRunOutput"),
         OperationSpec(name: "commands.receipts", kind: .read, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Which of these command ids the server has received. Clients call this after reconnecting and resend the rest.", inputType: "CommandsReceiptsInput", outputType: "CommandsReceiptsOutput"),
@@ -4026,6 +4083,8 @@ public func reencodeNamedType(_ name: String, _ data: Data, decoder: JSONDecoder
     case "DevicesReportOutput": return try encoder.encode(decoder.decode(DevicesReportOutput.self, from: data))
     case "PushRegisterInput": return try encoder.encode(decoder.decode(PushRegisterInput.self, from: data))
     case "PushRegisterOutput": return try encoder.encode(decoder.decode(PushRegisterOutput.self, from: data))
+    case "PushTestInput": return try encoder.encode(decoder.decode(PushTestInput.self, from: data))
+    case "PushTestOutput": return try encoder.encode(decoder.decode(PushTestOutput.self, from: data))
     case "UndoListInput": return try encoder.encode(decoder.decode(UndoListInput.self, from: data))
     case "UndoListOutput": return try encoder.encode(decoder.decode(UndoListOutput.self, from: data))
     case "UndoRunInput": return try encoder.encode(decoder.decode(UndoRunInput.self, from: data))

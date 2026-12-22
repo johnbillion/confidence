@@ -20,7 +20,7 @@ import { claudeFactory } from './agents/claude.ts';
 import { codexFactory } from './agents/codex.ts';
 import { acpFactory } from './agents/acp.ts';
 import { fakeFactory } from './agents/fake.ts';
-import { FcmSender, type PushSender } from './push.ts';
+import { FcmSender, InvalidTokenError, keyProject, type PushSender } from './push.ts';
 import { Notifications, type NotificationTiming } from './notifications.ts';
 import type { NotificationKind, NotifyMessage } from './generated/protocol.ts';import type { Tailscale } from './auth/tailscale.ts';
 import { ensureHome, commitAll } from './home.ts';
@@ -95,7 +95,7 @@ export class App {
     this.store = new Store(this.db, o.config.trashDays);
     this.events = new EventLog(this.db, this.clock, o.eventLog);
     this.agents = o.agents ?? this.defaultAgents();
-    this.settings = new Settings(this.store, settingDefinitions(() => [...this.agents.keys()]));
+    this.settings = new Settings(this.store, settingDefinitions(() => [...this.agents.keys()], () => this.pushNote()));
     this.terminals = new Terminals();
     this.localToken = this.loadLocalToken();
     this.hosts = o.config.agentHosts
@@ -262,6 +262,37 @@ export class App {
       CONFIDENCE_URL: `ws://127.0.0.1:${this.port}/ws`,
       CONFIDENCE_TOKEN: this.localToken,
     };
+  }
+
+  /** The Firebase project push goes through, when the server has a service account key. */
+  firebaseProject(): string | undefined {
+    return keyProject(paths(this.config).firebaseKey);
+  }
+
+  private pushNote(): string {
+    const project = this.firebaseProject();
+    return project ? `Push to phones goes through Firebase project ${project}.` : 'Push to phones isn’t set up. On the server, run: confidence push-key <key file>';
+  }
+
+  /** Sends a test notification straight to every device registered for push, skipping presence. */
+  async testPush(): Promise<{ configured: boolean; projectId?: string; devices: number; sent: number; errors: string[] }> {
+    const projectId = this.firebaseProject();
+    const tokens = this.store.pushTokens();
+    // Clients refetch settings, so the note under the notifications setting is current.
+    this.changed('settings', 'server:push.enabled');
+    if (!projectId) return { configured: false, devices: tokens.length, sent: 0, errors: [] };
+    let sent = 0;
+    const errors: string[] = [];
+    for (const t of tokens) {
+      try {
+        await this.push.send(t.token, { title: 'Confidence', body: 'Push notifications work.', serverId: this.serverId, kind: 'turnEnded' });
+        sent++;
+      } catch (e) {
+        if (e instanceof InvalidTokenError) this.store.deletePushToken(t.deviceId, t.token);
+        errors.push(`Device ${t.deviceId}: ${e instanceof InvalidTokenError ? 'its registration is no longer valid, so it was removed' : (e as Error).message}`);
+      }
+    }
+    return { configured: true, projectId, devices: tokens.length, sent, errors };
   }
 
   private async afterTurn(s: SessionRecord, outcome: string, question?: string) {

@@ -3,6 +3,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
@@ -58,6 +60,28 @@ test('the CLI writes all of a large output to a pipe', async () => {
   assert.ok(stdout.length > 200_000, `only ${stdout.length} bytes`);
   const events = (JSON.parse(stdout) as { events: { body: { type: string } }[] }).events;
   assert.equal(events.at(-1)?.body.type, 'turnEnded');
+});
+
+test('push-key installs the key readable only by you, then sends a test notification', async () => {
+  const env = { ...process.env, CONFIDENCE_URL: server.url, CONFIDENCE_TOKEN: server.app.localToken, CONFIDENCE_DATA_DIR: server.app.config.dataDir };
+  const dir = mkdtempSync(join(tmpdir(), 'push-key-'));
+  const wrong = join(dir, 'google-services.json');
+  writeFileSync(wrong, JSON.stringify({ project_info: { project_id: 'proj-1' }, client: [] }));
+  const refused = await run(bin, ['push-key', wrong], { env }).catch((e) => e as { code: number; stderr: string });
+  assert.equal((refused as { code: number }).code, 1);
+  assert.match((refused as { stderr: string }).stderr, /google-services\.json/);
+
+  const key = join(dir, 'key.json');
+  writeFileSync(key, JSON.stringify({ type: 'service_account', project_id: 'proj-1', client_email: 'a@proj-1.iam.gserviceaccount.com', private_key: 'unused by the fake sender' }));
+  server.app.store.putPushToken('cli-phone', 'cli-token', 'android', 1);
+  const { stdout } = await run(bin, ['push-key', key], { env });
+  const installed = join(server.app.config.dataDir, 'firebase-service-account.json');
+  assert.equal(statSync(installed).mode & 0o777, 0o600);
+  assert.match(stdout, /Firebase project proj-1/);
+  assert.match(stdout, /Sent a test notification to 1 of 1 device\./);
+  assert.ok(server.push.sent.some((p) => p.token === 'cli-token'));
+  rmSync(installed);
+  rmSync(dir, { recursive: true });
 });
 
 test('the CLI asks before a permanent operation and cancels without a terminal', async () => {

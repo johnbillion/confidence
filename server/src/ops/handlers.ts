@@ -442,6 +442,8 @@ export const handlers: Handlers = {
     return { output: { registered: true } };
   },
 
+  'push.test': async (_input, { app }) => ({ output: await app.testPush() }),
+
   'undo.list': ({ limit }, { app }) => ({ output: { entries: app.store.listUndo(limit ?? 50) } }),
 
   'undo.run': async ({ undoId }, { app, caller, actor }) => {

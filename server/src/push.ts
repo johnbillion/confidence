@@ -37,6 +37,30 @@ interface ServiceAccount {
   token_uri?: string;
 }
 
+/** Reads a Firebase service account key, or says what is wrong with the file. */
+export function parseServiceAccount(text: string): { account: ServiceAccount } | { error: string } {
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return { error: 'The file is not JSON.' };
+  }
+  if (json.type !== 'service_account') {
+    return { error: json.project_info ? 'This is the app’s google-services.json. Use the service account key from Project settings → Service accounts → Generate new private key.' : 'This is not a service account key: its "type" is not "service_account".' };
+  }
+  for (const field of ['project_id', 'client_email', 'private_key'] as const) {
+    if (typeof json[field] !== 'string' || !json[field]) return { error: `The key has no ${field}.` };
+  }
+  return { account: json as unknown as ServiceAccount };
+}
+
+/** The Firebase project of the key at this path, or undefined when there is no usable key. */
+export function keyProject(keyFile: string): string | undefined {
+  if (!existsSync(keyFile)) return undefined;
+  const parsed = parseServiceAccount(readFileSync(keyFile, 'utf8'));
+  return 'account' in parsed ? parsed.account.project_id : undefined;
+}
+
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const DEFAULT_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 
