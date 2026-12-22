@@ -313,6 +313,11 @@ test('with push.onlyNeedsYou on, a finished turn sends no push, but a failed tur
     await waitForEvent(s.app, failed, turnEnded);
     const asks = newId('s-');
     await local.run('sessions.create', { sessionId: asks, prompt: script([{ approval: 'deploy' }]) });
+    const toolQuestion = newId('s-');
+    await local.run('sessions.create', { sessionId: toolQuestion, prompt: script([{ question: 'Which database?', choices: ['SQLite', 'Postgres'] }]) });
+    await waitUntil(() => s.push.sent.some((p) => p.notification.sessionId === toolQuestion));
+    assert.equal(s.push.sent.find((p) => p.notification.sessionId === toolQuestion)!.notification.body, 'Which database?');
+    s.push.sent.splice(s.push.sent.findIndex((p) => p.notification.sessionId === toolQuestion), 1);
     const askedInText = newId('s-');
     await local.run('sessions.create', { sessionId: askedInText, prompt: script([{ text: 'The build is ready.\n\nShall I deploy it?' }]) });
     await waitUntil(() => s.push.sent.length >= 3);

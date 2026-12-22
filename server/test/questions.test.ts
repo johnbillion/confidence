@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { endingQuestion, lastReply } from '../src/questions.ts';
+import { approvalText, endingQuestion, lastReply } from '../src/questions.ts';
 import type { EventBody, StoredEvent } from '../src/generated/protocol.ts';
 
 test('a reply that ends with a question', () => {
@@ -26,9 +26,19 @@ test('replies that ask nothing', () => {
 });
 
 test('a long question is cut short', () => {
-  const q = endingQuestion(`${'word '.repeat(60)}ok?`)!;
-  assert.equal(q.length, 200);
+  const q = endingQuestion(`${'word '.repeat(80)}ok?`)!;
+  assert.equal(q.length, 300);
   assert.ok(q.endsWith('…'));
+});
+
+test("an approval's notification text is the question the agent asked with its tool", () => {
+  assert.equal(approvalText({ title: 'Claude has a question', questions: [{ prompt: 'Which  database\nshould I use?' }] }), 'Which database should I use?');
+  assert.equal(approvalText({ title: 'Claude has a question', questions: [{ prompt: 'Which database?' }, { prompt: 'Which port?' }, { prompt: 'Which host?' }] }), 'Which database? (and 2 more)');
+  assert.equal(approvalText({ title: 'rm -rf build' }), 'rm -rf build', 'a permission request keeps its title');
+  assert.equal(approvalText({ title: 'Claude has a question', questions: [{ prompt: '  ' }] }), 'Claude has a question');
+  const long = approvalText({ title: 'Claude has a question', questions: [{ prompt: `${'word '.repeat(80)}?` }, { prompt: 'Next?' }] });
+  assert.equal(long.length, 300);
+  assert.ok(long.endsWith('… (and 1 more)'));
 });
 
 const event = (sequence: number, body: EventBody): StoredEvent => ({ sessionId: 's-1', sequence, at: sequence, body });
