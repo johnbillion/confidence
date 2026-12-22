@@ -225,6 +225,8 @@ class FlowsTest {
             compose.onNodeWithTag("choice-db-SQLite").performClick()
             // Picking the only choice moves on to the next question.
             compose.waitUntil(5_000) { shown("2 of 2") && shown("Which features?") }
+            // Send stays off until every question has an answer.
+            compose.onNodeWithTag("option-answer").assertIsNotEnabled()
             compose.onNodeWithTag("choice-features-Sync").performClick()
             compose.onNodeWithTag("choice-features-Search").performClick()
             compose.onNodeWithTag("option-answer").performClick()

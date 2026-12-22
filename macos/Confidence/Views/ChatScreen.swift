@@ -514,6 +514,7 @@ private struct ApprovalCard: View {
                     ForEach(item.options, id: \.id) { o in
                         Button(o.label) { answer(o.id) }
                             .accessibilityIdentifier("option-\(o.id)")
+                            .disabled(o.kind == .allow && !allAnswered)
                             .buttonStyle(.borderedProminent)
                             .tint(o.kind == .deny ? .secondary : .accentColor)
                             .hoverHighlight()
@@ -524,6 +525,10 @@ private struct ApprovalCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.12), in: .rect(cornerRadius: 10))
+    }
+
+    private var allAnswered: Bool {
+        item.questions.allSatisfy { !(answers[$0.id] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
     private func answer(_ optionId: String) {

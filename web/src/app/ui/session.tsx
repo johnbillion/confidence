@@ -743,6 +743,7 @@ function ApprovalCard({ item, sessionId, server }: { item: Extract<ChatItem, { k
   const answered = item.resolvedWith ?? (sentAnswer?.input.optionId as string | undefined);
   const given: Record<string, string> = item.answers ?? (sentAnswer?.input.answers as Record<string, string> | undefined) ?? {};
   const enabled = answered === undefined;
+  const allAnswered = item.questions.every((q) => !!answers[q.id]?.trim());
 
   const input = (q: Question, onPicked: () => void) => (
     <QuestionInput
@@ -793,6 +794,7 @@ function ApprovalCard({ item, sessionId, server }: { item: Extract<ChatItem, { k
                 type="button"
                 class={o.kind === 'deny' ? 'outlined-button' : 'filled-button'}
                 data-testid={`option-${o.id}`}
+                disabled={o.kind === 'allow' && !allAnswered}
                 onClick={() =>
                   hub.perform(
                     'approvals.answer',
