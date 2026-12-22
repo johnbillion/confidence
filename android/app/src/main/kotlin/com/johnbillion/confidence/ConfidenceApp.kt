@@ -57,7 +57,10 @@ class AppGraph(
     }
 
     companion object {
-        fun real(context: Context) = AppGraph(context, AppDatabase.open(context), SyncThread(), AndroidNetworkSource(context), scanner = CameraQrScanner)
+        fun real(context: Context) = AppGraph(
+            context, AppDatabase.open(context), SyncThread(), AndroidNetworkSource(context),
+            push = FirebasePushRegistrar(context), scanner = CameraQrScanner,
+        )
     }
 }
 
@@ -68,6 +71,11 @@ class ConfidenceApp : Application() {
     val graph: AppGraph
         get() = current ?: synchronized(this) { current ?: AppGraph.real(this).also { current = it } }
 
+    /** Whether an activity is visible. Read by [PushService] on its own thread. */
+    @Volatile
+    var inForeground = false
+        private set
+
     /** Instrumented tests swap in a graph with a fake server and network before starting an activity. */
     fun replaceGraph(graph: AppGraph) {
         current = graph
@@ -77,12 +85,16 @@ class ConfidenceApp : Application() {
         super.onCreate()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
+                inForeground = true
                 graph.hub.setForeground(true)
                 // Device settings may have changed while the app was away.
                 graph.hub.state.value.servers.forEach { DeviceState.report(this@ConfidenceApp, graph.hub, it.key) }
             }
 
-            override fun onStop(owner: LifecycleOwner) = graph.hub.setForeground(false)
+            override fun onStop(owner: LifecycleOwner) {
+                inForeground = false
+                graph.hub.setForeground(false)
+            }
         })
     }
 }

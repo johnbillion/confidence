@@ -82,6 +82,32 @@ link. You can add more servers later in Settings.
 
 The app works offline. What you do is sent to the server once it can be reached.
 
+### Push notifications
+
+Android notifications go through Firebase Cloud Messaging, using a Firebase project you own. Without
+one, the app and server work as normal but send no notifications.
+
+1. In the [Firebase console](https://console.firebase.google.com/), create a project. Google
+   Analytics isn't needed.
+2. Add an Android app to it with the package name `com.johnbillion.confidence`. Download its
+   `google-services.json` and put it at `android/app/google-services.json` (git ignores it). Skip
+   the SDK steps; the build already has them.
+3. In Project settings → Service accounts, click "Generate new private key". Copy the file to the
+   server and keep it readable only by you:
+
+   ```sh
+   install -m 600 ~/Downloads/your-project-firebase-adminsdk-*.json ~/.confidence/firebase-service-account.json
+   ```
+
+   In Project settings → Cloud Messaging, check that "Firebase Cloud Messaging API (V1)" says
+   Enabled. The server reads the key on each send, so no restart is needed. Treat it like a password: it can
+   send messages to every device registered in the project.
+4. Rebuild and install the app (`./gradlew :app:installDebug`). It registers for push each time it
+   connects to a server.
+
+The server sends a push when a session needs an approval or finishes a turn. The app shows it
+only when it isn't on screen. Turn pushes off with the `push.enabled` setting.
+
 ## Use the web app
 
 Open the server's `tailscale serve` address, for example `https://box.tail1234.ts.net/` (add the

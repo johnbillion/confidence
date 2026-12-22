@@ -6,6 +6,7 @@ node_modules/
 android/.gradle/
 android/**/build/
 android/local.properties
+android/app/google-services.json
 android/.idea/
 android/.kotlin/
 *.iml

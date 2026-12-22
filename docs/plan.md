@@ -149,7 +149,7 @@ The client tells these apart and shows each plainly:
 1. [x] WorkManager job with a network constraint flushes the outbox in the background
 1. [x] Android: `SyncEngine.onForeground` skips the ping and second socket while one from an earlier foreground is still running, so a quick background and foreground doesn't open a third socket and lose track of the second (fixed on the web in #40)
 1. [ ] macOS: the same guard in `SyncEngine.onForeground` in `ConfidenceCore` (fixed on the web in #40 and Android in #42)
-1. [ ] Close the WebSocket shortly after the app goes to the background, and rely on FCM pushes to wake it. Now the socket stays open, with the app's ping every 20 s and the server's every 15 s keeping the radio awake. Needs real FCM push (registration is still a stub)
+1. [ ] Close the WebSocket shortly after the app goes to the background, and rely on FCM pushes to wake it. Now the socket stays open, with the app's ping every 20 s and the server's every 15 s keeping the radio awake. Real FCM push is now built
 
 ## Undo and confirmation
 
@@ -520,6 +520,9 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 1. [x] Push sender behind an interface, with a fake FCM sender
 1. [x] Android push token registration as a stub behind the same interface
+1. [x] Real FCM push. The server sends high priority data messages with the FCM HTTP v1 API, signed in with the service account key at `~/.confidence/firebase-service-account.json` (no Firebase SDK on the server). It sends to every registered device even while devices are connected, since Android keeps its socket in the background, and drops a token Firebase reports as `UNREGISTERED` or `SENDER_ID_MISMATCH`. Android registers its token on each connect and when Firebase changes it; a push starts the app's sync and shows a notification per session that opens it, unless the app is on screen. The owner's `google-services.json` stays out of git, and a build without it has push off. Setup steps are in the README
+1. [ ] Set the Firebase service account key from a client settings screen (person-only), instead of copying the file to the server by hand
+1. [ ] Android: clear a session's notification when the session is opened in the app
 1. [ ] Android: a question notification has one-click answer buttons, one per choice, that answer from the notification centre without opening the app. Android shows at most three actions and cuts off long labels, so fall back to a plain notification that opens the question when there are more than three choices, a choice is too long, the question takes more than one choice, or the request has several questions
 
 ### Possibly v1

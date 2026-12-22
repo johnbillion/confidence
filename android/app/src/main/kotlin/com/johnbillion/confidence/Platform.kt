@@ -7,7 +7,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
-import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -68,25 +67,6 @@ object DeviceState {
         val launch = context.packageManager.getLaunchIntentForPackage(TAILSCALE_PACKAGE)
             ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$TAILSCALE_PACKAGE"))
         runCatching { context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-}
-
-/** Push token registration. The server's sender is behind the same kind of interface. */
-interface PushRegistrar {
-    /** Calls back with a token to register, or never if push is not available. */
-    fun token(callback: (String) -> Unit)
-}
-
-/** A stub until Firebase is set up: it has no token, so nothing is registered. */
-class StubPushRegistrar : PushRegistrar {
-    override fun token(callback: (String) -> Unit) {
-        Log.i("Confidence", "Push is not set up in this build; no token registered")
-    }
-}
-
-fun registerPush(hub: Hub, registrar: PushRegistrar, serverKey: String) {
-    registrar.token { token ->
-        hub.request("push.register", buildJsonObject { put("token", token); put("platform", "android") }, serverKey) {}
     }
 }
 
