@@ -17,9 +17,11 @@ export interface SettingDefinition {
    * has reported it, so a Mac never shows battery settings and a phone never shows login items.
    */
   platform?: 'android' | 'macos';
+  /** A line about what the setting depends on, worked out each time settings are listed. */
+  note?: () => string | undefined;
 }
 
-export function settingDefinitions(agentIds: () => string[]): SettingDefinition[] {
+export function settingDefinitions(agentIds: () => string[], pushNote: () => string | undefined = () => undefined): SettingDefinition[] {
   return [
     { key: 'server.name', scope: 'server', type: 'string', description: 'Name shown for this server.', changeableBy: 'userOrAgent', default: '' },
     { key: 'defaults.agent', scope: 'server', type: 'enum', allowed: agentIds, description: 'Agent used for new sessions.', changeableBy: 'userOrAgent', default: 'claude' },
@@ -34,7 +36,7 @@ export function settingDefinitions(agentIds: () => string[]): SettingDefinition[
       changeableBy: 'user',
       default: 'ask',
     },
-    { key: 'push.enabled', scope: 'server', type: 'boolean', description: 'Notify you when a session needs you, finishes or fails.', changeableBy: 'userOrAgent', default: true },
+    { key: 'push.enabled', scope: 'server', type: 'boolean', description: 'Notify you when a session needs you, finishes or fails.', changeableBy: 'userOrAgent', default: true, note: pushNote },
     {
       key: 'push.onlyNeedsYou',
       scope: 'server',
@@ -130,6 +132,8 @@ export class Settings {
       value: this.get(def.key, scope),
     };
     if (def.allowed) e.allowed = def.allowed();
+    const note = def.note?.();
+    if (note) e.note = note;
     if (def.scope === 'device') {
       const actual = this.store.getActual(scope.slice('device:'.length), def.key);
       if (actual !== undefined) e.actual = actual;

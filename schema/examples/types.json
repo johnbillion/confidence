@@ -131,7 +131,8 @@
   "SettingChanger": ["user", "userOrAgent"],
   "SettingEntry": [
     {"key": "defaults.agent", "scope": "server", "type": "enum", "allowed": ["claude", "codex"], "description": "Agent for new sessions", "changeableBy": "userOrAgent", "value": "claude"},
-    {"key": "notifications.enabled", "scope": "device:n1", "type": "boolean", "description": "Show notifications on this device", "changeableBy": "user", "value": true, "actual": false, "systemScreen": "appNotificationSettings"}
+    {"key": "notifications.enabled", "scope": "device:n1", "type": "boolean", "description": "Show notifications on this device", "changeableBy": "user", "value": true, "actual": false, "systemScreen": "appNotificationSettings"},
+    {"key": "push.enabled", "scope": "server", "type": "boolean", "description": "Notify you when a session needs you, finishes or fails.", "changeableBy": "userOrAgent", "value": true, "note": "Push to phones isn't set up. On the server, run: confidence push-key <key file>"}
   ],
   "AuditEntry": [
     {"id": 1, "at": 1766188800000, "sessionId": "s-1", "op": "settings.set", "input": {"key": "defaults.agent", "scope": "server", "value": "codex"}, "outcome": "approved"}

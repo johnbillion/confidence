@@ -20,6 +20,7 @@ export function usage(): string {
     '  install'.padEnd(width + 4) + '  Install and start the systemd user service',
     '  mcp'.padEnd(width + 4) + '  Run the MCP server on stdio (agents use this)',
     '  pair'.padEnd(width + 4) + '  Show the link and QR code to pair a phone',
+    '  push-key <file>'.padEnd(width + 4) + '  Install the Firebase key for push notifications, and test it',
     '',
     'Operations:',
     ...specs.map((s) => `  ${s.name.padEnd(width + 2)}  [${s.kind}] ${s.description}`),
@@ -99,6 +100,10 @@ export async function main(argv: string[]): Promise<number> {
   if (command === 'pair') {
     const { pair } = await import('./pair.ts');
     return pair(rest);
+  }
+  if (command === 'push-key') {
+    const { pushKey } = await import('./push-key.ts');
+    return pushKey(rest);
   }
   if (command === 'mcp') {
     const { runMcp } = await import('./mcp.ts');

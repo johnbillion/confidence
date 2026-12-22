@@ -514,6 +514,8 @@ data class SettingEntry(
     val actual: JsonElement? = null,
     /** For device settings only the user can change, the system screen that changes it. */
     val systemScreen: String? = null,
+    /** A line about what the setting depends on, shown under it. For example, whether push is set up on the server. */
+    val note: String? = null,
 )
 
 @Serializable
@@ -1153,6 +1155,25 @@ data class PushRegisterOutput(
 )
 
 @Serializable
+class PushTestInput {
+    override fun equals(other: Any?): Boolean = other is PushTestInput
+    override fun hashCode(): Int = "PushTestInput".hashCode()
+    override fun toString(): String = "PushTestInput"
+}
+
+@Serializable
+data class PushTestOutput(
+    /** Whether the server has a Firebase service account key. */
+    val configured: Boolean,
+    /** The Firebase project of the key. */
+    val projectId: String? = null,
+    /** How many devices are registered for push. */
+    val devices: Long,
+    val sent: Long,
+    val errors: List<String>,
+)
+
+@Serializable
 data class UndoListInput(
     val limit: Long? = null,
 )
@@ -1248,6 +1269,7 @@ object Operations {
     const val SETTINGS_SET: String = "settings.set"
     const val DEVICES_REPORT: String = "devices.report"
     const val PUSH_REGISTER: String = "push.register"
+    const val PUSH_TEST: String = "push.test"
     const val UNDO_LIST: String = "undo.list"
     const val UNDO_RUN: String = "undo.run"
     const val COMMANDS_RECEIPTS: String = "commands.receipts"
@@ -1290,6 +1312,7 @@ object Operations {
         OperationSpec("settings.set", OperationKind.Reversible, AgentPolicy.Ask, true, "settings.set", null, null, "Change a setting. Agents always ask first and can never change guard rails.", SettingsSetInput.serializer(), SettingsSetOutput.serializer()),
         OperationSpec("devices.report", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "A device reports the actual state of its device settings (for example notification permission).", DevicesReportInput.serializer(), DevicesReportOutput.serializer()),
         OperationSpec("push.register", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Register this device's push token.", PushRegisterInput.serializer(), PushRegisterOutput.serializer()),
+        OperationSpec("push.test", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a test notification to every device registered for push, to check the Firebase setup.", PushTestInput.serializer(), PushTestOutput.serializer()),
         OperationSpec("undo.list", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Undo history, newest first.", UndoListInput.serializer(), UndoListOutput.serializer()),
         OperationSpec("undo.run", OperationKind.Change, AgentPolicy.Ask, false, null, null, null, "Undo an earlier action from the undo history.", UndoRunInput.serializer(), UndoRunOutput.serializer()),
         OperationSpec("commands.receipts", OperationKind.Read, AgentPolicy.Deny, false, null, null, null, "Which of these command ids the server has received. Clients call this after reconnecting and resend the rest.", CommandsReceiptsInput.serializer(), CommandsReceiptsOutput.serializer()),
@@ -1456,6 +1479,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "DevicesReportOutput" to DevicesReportOutput.serializer(),
     "PushRegisterInput" to PushRegisterInput.serializer(),
     "PushRegisterOutput" to PushRegisterOutput.serializer(),
+    "PushTestInput" to PushTestInput.serializer(),
+    "PushTestOutput" to PushTestOutput.serializer(),
     "UndoListInput" to UndoListInput.serializer(),
     "UndoListOutput" to UndoListOutput.serializer(),
     "UndoRunInput" to UndoRunInput.serializer(),

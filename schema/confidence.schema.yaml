@@ -649,6 +649,9 @@ $defs:
       systemScreen:
         type: string
         description: For device settings only the user can change, the system screen that changes it.
+      note:
+        type: string
+        description: A line about what the setting depends on, shown under it. For example, whether push is set up on the server.
     required: [key, scope, type, description, changeableBy, value]
 
   AuditEntry:
@@ -1575,6 +1578,31 @@ x-operations:
       properties:
         registered: {type: boolean}
       required: [registered]
+
+  push.test:
+    kind: change
+    agent: deny
+    description: Send a test notification to every device registered for push, to check the Firebase setup.
+    input:
+      type: object
+      properties: {}
+    output:
+      type: object
+      properties:
+        configured:
+          type: boolean
+          description: Whether the server has a Firebase service account key.
+        projectId:
+          type: string
+          description: The Firebase project of the key.
+        devices:
+          type: integer
+          description: How many devices are registered for push.
+        sent: {type: integer}
+        errors:
+          type: array
+          items: {type: string}
+      required: [configured, devices, sent, errors]
 
   undo.list:
     kind: read
