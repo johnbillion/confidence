@@ -220,7 +220,11 @@ export class Runtime {
     const run = this.runs.get(sessionId);
     const pending = run?.approvals.get(requestId);
     if (!run || !pending) throw new OpError('not_found', 'That request was already answered or has expired');
-    if (!pending.request.options.some((o) => o.id === optionId)) throw new OpError('invalid_input', `No option ${optionId}`);
+    const option = pending.request.options.find((o) => o.id === optionId);
+    if (!option) throw new OpError('invalid_input', `No option ${optionId}`);
+    if (option.kind === 'allow' && pending.request.questions?.some((q) => !answers?.[q.id]?.trim())) {
+      throw new OpError('invalid_input', 'Answer every question before sending');
+    }
     run.approvals.delete(requestId);
     this.emit(sessionId, { type: 'approvalResolved', requestId, optionId, ...(answers ? { answers } : {}), by: 'user' });
     if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.restingStatus(run));

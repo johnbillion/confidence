@@ -131,8 +131,18 @@ test('questions are answered from the client', async () => {
   const body = req.body as Extract<EventBody, { type: 'approvalRequested' }>;
   assert.deepEqual(body.questions?.[0].choices, ['SQLite', 'Postgres']);
   assert.notEqual(body.title, body.questions?.[0].prompt);
+  await assert.rejects(phone.run('approvals.answer', { sessionId: id, requestId: body.requestId, optionId: 'answer' }), /Answer every question/);
+  await assert.rejects(phone.run('approvals.answer', { sessionId: id, requestId: body.requestId, optionId: 'answer', answers: { q1: ' ' } }), /Answer every question/);
   await phone.run('approvals.answer', { sessionId: id, requestId: body.requestId, optionId: 'answer', answers: { q1: 'SQLite' } });
   await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'Answer: SQLite');
+});
+
+test('a question can be skipped without an answer', async () => {
+  const id = await create(script([{ question: 'Which database?', choices: ['SQLite', 'Postgres'] }]));
+  const req = await waitForEvent(server.app, id, (b) => b.type === 'approvalRequested');
+  const body = req.body as Extract<EventBody, { type: 'approvalRequested' }>;
+  await phone.run('approvals.answer', { sessionId: id, requestId: body.requestId, optionId: 'skip' });
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'Answer: (skipped)');
 });
 
 test('several questions, with one that takes more than one choice, are answered together', async () => {

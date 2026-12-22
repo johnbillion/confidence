@@ -906,6 +906,7 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
                 val label = chosen.joinToString(", ").ifEmpty { item.options.firstOrNull { it.id == answered }?.label ?: answered }
                 Text("Answered: $label" + if (item.resolvedWith == null) " (${statusLabel(sentAnswer!!.status).lowercase()})" else "", style = MaterialTheme.typography.labelLarge)
             } else {
+                val allAnswered = item.questions.all { q -> !answers[q.id].isNullOrBlank() }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item.options.forEach { o ->
                         val onClick = {
@@ -927,6 +928,7 @@ private fun ApprovalCard(item: ChatItem.Approval, sessionId: String, server: Ser
                             Button(
                                 onClick = onClick,
                                 modifier = Modifier.testTag("option-${o.id}"),
+                                enabled = o.kind != ApprovalOptionKind.Allow || allAnswered,
                                 shape = MaterialTheme.shapes.medium,
                                 colors = ButtonDefaults.buttonColors(containerColor = tone.accent, contentColor = tone.onAccent),
                             ) { Text(o.label) }

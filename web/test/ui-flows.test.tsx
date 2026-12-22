@@ -184,8 +184,16 @@ await run('several questions are shown one at a time, and one takes more than on
   // Picking the only choice moves on to the next question.
   await eventually(() => screen.getByText('2 of 2'));
   screen.getByText('Which features?');
+  // Send stays off until every question has an answer.
+  assert.ok((byTestId('option-answer') as HTMLButtonElement).disabled);
   fireEvent.click(byTestId('choice-features-Sync'));
   fireEvent.click(byTestId('choice-features-Search'));
+  fireEvent.click(byTestId('choice-features-Sync'));
+  fireEvent.click(byTestId('choice-features-Search'));
+  await eventually(() => assert.ok((byTestId('option-answer') as HTMLButtonElement).disabled));
+  fireEvent.click(byTestId('choice-features-Sync'));
+  fireEvent.click(byTestId('choice-features-Search'));
+  await eventually(() => assert.ok(!(byTestId('option-answer') as HTMLButtonElement).disabled));
   fireEvent.click(byTestId('option-answer'));
   const answer = await eventually(() => t.server.ran.find((c) => c.op === 'approvals.answer') ?? assert.fail('not answered'));
   const answers = (answer.input as { answers: Record<string, string> }).answers;
