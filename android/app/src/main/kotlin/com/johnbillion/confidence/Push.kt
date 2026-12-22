@@ -99,6 +99,8 @@ object PushNotifications {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(data["body"])
+            // Expanded, the whole question shows rather than one line of it.
+            .setStyle(Notification.BigTextStyle().bigText(data["body"]))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(if (data["kind"] == "turnEnded") Notification.CATEGORY_STATUS else Notification.CATEGORY_REMINDER)

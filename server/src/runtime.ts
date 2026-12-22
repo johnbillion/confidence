@@ -8,7 +8,7 @@ import { transcript, replayPrompt } from './protocol/compact.ts';
 import type { AgentAdapter, AgentFactory, AgentHost, AgentStartOptions, ApprovalAnswer, ApprovalRequest } from './agents/types.ts';
 import { type AgentHosts, RemoteAgent } from './agents/hosted.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
-import { endingQuestion, lastReply } from './questions.ts';
+import { approvalText, endingQuestion, lastReply } from './questions.ts';
 
 export const FORCE_STOP_MS = 2000;
 
@@ -23,7 +23,8 @@ export interface RuntimeDeps {
   launch(session: SessionRecord, config: AgentConfig): AgentStartOptions;
   sessionChanged(sessionId: string): void;
   closeTerminals(sessionId: string): void;
-  onApproval(session: Session, title: string): void;
+  /** `text` is what the notification says: the question when the agent asked one, or else the request's title. */
+  onApproval(session: Session, text: string): void;
   /** `question` is the question the agent's reply ended with, when it asked one in plain text. */
   onTurnEnded(session: SessionRecord, outcome: TurnOutcome, question?: string): Promise<void> | void;
 }
@@ -226,7 +227,7 @@ export class Runtime {
       ...(request.questions ? { questions: request.questions } : {}),
     });
     this.setStatus(sessionId, 'waiting');
-    this.deps.onApproval(this.session(sessionId), request.title);
+    this.deps.onApproval(this.session(sessionId), approvalText(request));
     return promise;
   }
 

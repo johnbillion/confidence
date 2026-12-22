@@ -3,7 +3,21 @@ import type { StoredEvent } from './generated/protocol.ts';
 import { compactEvents } from './protocol/compact.ts';
 
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)]|[a-z][.)])\s+/i;
-const MAX_LENGTH = 200;
+/** Notification text is cut here: a notification shows a few lines, and an FCM message holds 4 KB. */
+const MAX_LENGTH = 300;
+
+export function shorten(text: string, max = MAX_LENGTH): string {
+  const t = text.trim().replace(/\s+/g, ' ');
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
+
+/** What a notification says for an approval: the question itself when the agent asked one with its tool. */
+export function approvalText(request: { title: string; questions?: { prompt: string }[] }): string {
+  const [first, ...rest] = request.questions ?? [];
+  if (!first?.prompt.trim()) return shorten(request.title);
+  const more = rest.length ? ` (and ${rest.length} more)` : '';
+  return shorten(first.prompt, MAX_LENGTH - more.length) + more;
+}
 
 /** The agent's last message in the latest turn, or undefined if it sent none. */
 export function lastReply(events: StoredEvent[]): string | undefined {
@@ -34,8 +48,7 @@ export function endingQuestion(reply: string): string | undefined {
   const lines = block.split('\n').map(plain).filter(Boolean);
   const last = lines.at(-1);
   if (!last?.replace(/["'”’)\]]+$/, '').endsWith('?')) return undefined;
-  const sentence = last.split(/(?<=[.!?:])\s+(?=\S)/).at(-1)!;
-  return sentence.length > MAX_LENGTH ? `${sentence.slice(0, MAX_LENGTH - 1)}…` : sentence;
+  return shorten(last.split(/(?<=[.!?:])\s+(?=\S)/).at(-1)!);
 }
 
 function isList(block: string) {
