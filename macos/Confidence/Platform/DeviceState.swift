@@ -65,17 +65,19 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Compares each server's sessions with the last ones seen and notifies about the changes that matter.
     /// `looking` is the session on screen while the app is active, which needs no notification.
-    func update(_ servers: [ServerState], enabled: (String) -> Bool, looking: (server: String, session: String)?) {
+    /// `onlyNeedsYou` leaves out finished turns.
+    func update(_ servers: [ServerState], enabled: (String) -> Bool, onlyNeedsYou: (String) -> Bool, looking: (server: String, session: String)?) {
         for s in servers {
             let now = Dictionary(s.sessions.map { ($0.id, $0.status) }, uniquingKeysWith: { _, last in last })
             // The first look at a server only records, so starting the app doesn't notify about old news.
             if let before = statuses[s.key], enabled(s.key) {
+                let finished = !onlyNeedsYou(s.key)
                 for session in s.sessions {
                     guard let was = before[session.id], was != session.status else { continue }
                     if let looking, looking.server == s.key, looking.session == session.id { continue }
                     let body: String? = switch session.status {
                     case .waiting: "Needs you"
-                    case .idle where was == .running: "Finished"
+                    case .idle where was == .running && finished: "Finished"
                     case .error where was == .running: "Turn failed"
                     default: nil
                     }

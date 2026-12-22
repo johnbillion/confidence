@@ -248,13 +248,14 @@ export class App {
 
   private async afterTurn(s: SessionRecord, outcome: string) {
     if (!s.projectId) await commitAll(this.homeProjectPath, `After a turn in "${s.title}"`).catch(() => false);
-    await this.notify(s, outcome === 'completed' ? 'Finished' : `Turn ${outcome}`, 'turnEnded');
+    await this.notify(s, outcome === 'completed' ? 'Finished' : `Turn ${outcome}`, 'turnEnded', outcome === 'failed');
   }
 
-  private async notify(s: Session, body: string, kind: 'approval' | 'turnEnded') {
+  private async notify(s: Session, body: string, kind: 'approval' | 'turnEnded', needsYou = kind === 'approval') {
     // Sent even while devices are connected: Android keeps its socket in the background, and skips
     // the notification itself when the app is in front.
     if (!this.settings.get<boolean>('push.enabled')) return;
+    if (!needsYou && this.settings.get<boolean>('push.onlyNeedsYou')) return;
     for (const t of this.store.pushTokens()) {
       await this.push.send(t.token, { title: s.title, body, sessionId: s.id, serverId: this.serverId, kind }).catch((e: unknown) => {
         if (e instanceof InvalidTokenError) this.store.deletePushToken(t.deviceId, t.token);

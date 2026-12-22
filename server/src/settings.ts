@@ -34,7 +34,15 @@ export function settingDefinitions(agentIds: () => string[]): SettingDefinition[
       changeableBy: 'user',
       default: 'ask',
     },
-    { key: 'push.enabled', scope: 'server', type: 'boolean', description: 'Send push notifications when a session needs you or finishes.', changeableBy: 'userOrAgent', default: true },
+    { key: 'push.enabled', scope: 'server', type: 'boolean', description: 'Notify you when a session needs you, finishes or fails.', changeableBy: 'userOrAgent', default: true },
+    {
+      key: 'push.onlyNeedsYou',
+      scope: 'server',
+      type: 'boolean',
+      description: 'Only notify when a session needs you: an approval, a question or a failed turn.',
+      changeableBy: 'userOrAgent',
+      default: false,
+    },
     {
       key: 'notifications.enabled',
       scope: 'device',
