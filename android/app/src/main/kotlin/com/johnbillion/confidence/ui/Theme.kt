@@ -26,24 +26,45 @@ import com.johnbillion.confidence.protocol.SessionStatus
 @Immutable
 data class StatusTone(val accent: Color, val onAccent: Color, val container: Color, val onContainer: Color)
 
-/** Waiting and unsettled have fixed hues so they read the same on every wallpaper; the rest follow the dynamic scheme. */
+/**
+ * Every status has its own hue. The coloured ones are fixed rather than taken from the dynamic
+ * scheme, so a wallpaper can't make two of them match.
+ */
 @Immutable
-data class StatusColors(val waiting: StatusTone, val running: StatusTone, val unsettled: StatusTone, val error: StatusTone, val neutral: StatusTone)
+data class StatusColors(
+    val waiting: StatusTone,
+    val running: StatusTone,
+    val background: StatusTone,
+    val unsettled: StatusTone,
+    val scheduled: StatusTone,
+    val error: StatusTone,
+    val neutral: StatusTone,
+)
 
 private val waitingLight = StatusTone(Color(0xFFA04100), Color.White, Color(0xFFFFE0D2), Color(0xFF3A1200))
 private val waitingDark = StatusTone(Color(0xFFFFB59A), Color(0xFF5A1B00), Color(0xFF5C2A10), Color(0xFFFFDBCB))
+private val runningLight = StatusTone(Color(0xFF0B57D0), Color.White, Color(0xFFD3E3FD), Color(0xFF041E49))
+private val runningDark = StatusTone(Color(0xFFA8C7FA), Color(0xFF062E6F), Color(0xFF0842A0), Color(0xFFD3E3FD))
+private val backgroundLight = StatusTone(Color(0xFF6750A4), Color.White, Color(0xFFEADDFF), Color(0xFF21005D))
+private val backgroundDark = StatusTone(Color(0xFFD0BCFF), Color(0xFF381E72), Color(0xFF4F378B), Color(0xFFEADDFF))
 private val unsettledLight = StatusTone(Color(0xFF2E7D32), Color.White, Color(0xFFD9F2DC), Color(0xFF0B2E10))
 private val unsettledDark = StatusTone(Color(0xFF8FD894), Color(0xFF003910), Color(0xFF1F4D27), Color(0xFFC8F0CB))
+private val scheduledLight = StatusTone(Color(0xFF006A6A), Color.White, Color(0xFF9CF1F0), Color(0xFF002020))
+private val scheduledDark = StatusTone(Color(0xFF80D5D4), Color(0xFF003737), Color(0xFF004F4F), Color(0xFF9CF1F0))
 
 private fun statusColors(scheme: ColorScheme, dark: Boolean) = StatusColors(
     waiting = if (dark) waitingDark else waitingLight,
-    running = StatusTone(scheme.primary, scheme.onPrimary, scheme.primaryContainer, scheme.onPrimaryContainer),
+    running = if (dark) runningDark else runningLight,
+    background = if (dark) backgroundDark else backgroundLight,
     unsettled = if (dark) unsettledDark else unsettledLight,
+    scheduled = if (dark) scheduledDark else scheduledLight,
     error = StatusTone(scheme.error, scheme.onError, scheme.errorContainer, scheme.onErrorContainer),
     neutral = StatusTone(scheme.onSurfaceVariant, scheme.surface, scheme.surfaceContainerHigh, scheme.onSurface),
 )
 
-val LocalStatusColors = staticCompositionLocalOf { StatusColors(waitingLight, waitingLight, unsettledLight, waitingLight, unsettledLight) }
+val LocalStatusColors = staticCompositionLocalOf {
+    StatusColors(waitingLight, runningLight, backgroundLight, unsettledLight, scheduledLight, waitingLight, unsettledLight)
+}
 
 private val confidenceShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -70,11 +91,13 @@ fun statusTone(s: Session, draft: Boolean, unsent: Boolean): StatusTone {
     return when {
         unsent || draft -> c.neutral
         else -> when (s.status) {
-            SessionStatus.Running, SessionStatus.Background -> c.running
+            SessionStatus.Running -> c.running
+            SessionStatus.Background -> c.background
             SessionStatus.Waiting -> c.waiting
             SessionStatus.Error -> c.error
             SessionStatus.Idle -> c.unsettled
-            SessionStatus.Settled, SessionStatus.Scheduled -> c.neutral
+            SessionStatus.Scheduled -> c.scheduled
+            SessionStatus.Settled -> c.neutral
         }
     }
 }
