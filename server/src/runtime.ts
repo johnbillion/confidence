@@ -8,6 +8,7 @@ import { transcript, replayPrompt } from './protocol/compact.ts';
 import type { AgentAdapter, AgentFactory, AgentHost, AgentStartOptions, ApprovalAnswer, ApprovalRequest } from './agents/types.ts';
 import { type AgentHosts, RemoteAgent } from './agents/hosted.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
+import { endingQuestion, lastReply } from './questions.ts';
 
 export const FORCE_STOP_MS = 2000;
 
@@ -23,7 +24,8 @@ export interface RuntimeDeps {
   sessionChanged(sessionId: string): void;
   closeTerminals(sessionId: string): void;
   onApproval(session: Session, title: string): void;
-  onTurnEnded(session: SessionRecord, outcome: TurnOutcome): Promise<void> | void;
+  /** `question` is the question the agent's reply ended with, when it asked one in plain text. */
+  onTurnEnded(session: SessionRecord, outcome: TurnOutcome, question?: string): Promise<void> | void;
 }
 
 interface PendingApproval {
@@ -117,6 +119,18 @@ export class Runtime {
   /** The status when no turn is running and nothing waits for the user. */
   private restingStatus(run: Run): Session['status'] {
     return run.adapter && run.background ? 'background' : 'idle';
+  }
+
+  /** The question the agent's last reply ended with, asked in plain text rather than with its question tool. */
+  private questionAsked(sessionId: string): string | undefined {
+    const recent = this.deps.events.read(sessionId, Math.max(0, this.deps.events.currentSequence(sessionId) - 500));
+    const reply = lastReply(recent);
+    return reply ? endingQuestion(reply) : undefined;
+  }
+
+  /** A session left waiting on a plain-text question stays waiting across a restart. */
+  private stillAsking(sessionId: string): boolean {
+    return this.session(sessionId).status === 'waiting' && !openTurn(this.deps.events.read(sessionId, 0)) && !!this.questionAsked(sessionId);
   }
 
   /** Moves between idle and background when the session is at rest. */
@@ -350,8 +364,10 @@ export class Runtime {
     this.emit(sessionId, { type: 'turnEnded', turnId: run.turnId, outcome, ...(error ? { error } : {}) });
     this.deps.events.sync(sessionId);
     const session = this.session(sessionId);
-    if (session.status !== 'settled') this.setStatus(sessionId, this.restingStatus(run));
-    await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome)).catch(() => {});
+    // A queued message is the answer already, so the question doesn't wait for one.
+    const question = outcome === 'completed' && !run.queue.length ? this.questionAsked(sessionId) : undefined;
+    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : this.restingStatus(run));
+    await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome, question)).catch(() => {});
     const next = run.queue.shift();
     if (next && outcome !== 'interrupted') {
       run.turnActive = true;
@@ -485,7 +501,7 @@ export class Runtime {
     for (const a of hello.approvals) {
       run.approvals.set(a.id, { request: a.request, resolve: (answer) => agent.answer(a.id, answer), reject: (e) => agent.answer(a.id, undefined, e.message) });
     }
-    this.setStatus(id, run.approvals.size ? 'waiting' : run.turnActive ? 'running' : this.restingStatus(run));
+    this.setStatus(id, run.approvals.size || (!run.turnActive && this.stillAsking(id)) ? 'waiting' : run.turnActive ? 'running' : this.restingStatus(run));
     const host = this.host(id, run) as AgentHost & { bind(a: AgentAdapter): void };
     host.bind(agent);
     agent.bind(host);
@@ -495,6 +511,7 @@ export class Runtime {
   /** Ends the turn of a session whose agent did not survive a server restart, and rests it. */
   recover(sessionId: string): void {
     const session = this.session(sessionId);
+    if (this.stillAsking(sessionId)) return;
     const open = openTurn(this.deps.events.read(sessionId, 0));
     if (open) {
       for (const [requestId, deny] of open.approvals) this.emit(sessionId, { type: 'approvalResolved', requestId, optionId: deny, by: 'system' });

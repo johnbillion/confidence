@@ -163,6 +163,20 @@ test('a session whose agent host died during the restart ends its turn and rests
   }
 });
 
+test('a session waiting on a question asked in plain text still waits after a restart', async () => {
+  let s = await startServer({ agentHosts: true });
+  try {
+    const kept = await create(s, script([{ text: 'Shall I deploy it?' }]));
+    const died = await create(s, script([{ text: 'Which branch?' }]));
+    await waitUntil(() => s.app.store.getSession(kept)?.status === 'waiting' && s.app.store.getSession(died)?.status === 'waiting');
+    s = await killHostAndRestart(s, died);
+    assert.equal(s.app.store.getSession(kept)?.status, 'waiting', 'its agent kept running');
+    assert.equal(s.app.store.getSession(died)?.status, 'waiting', 'its agent did not survive');
+  } finally {
+    await s.close();
+  }
+});
+
 async function killHostAndRestart(s: TestServer, id: string): Promise<TestServer> {
   const pid = remote(s, id).hello!.pid;
   await s.stopForRestart();

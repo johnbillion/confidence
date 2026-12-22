@@ -104,8 +104,7 @@ export class Notifications {
   private async flush(notice: Notice) {
     const status = this.deps.sessionStatus(notice.sessionId);
     // Answered, or carried on, from somewhere while the notice waited.
-    if (notice.kind === 'approval' && status !== 'waiting') return;
-    if (notice.kind !== 'approval' && status === 'running') return;
+    if (notice.kind === 'turnEnded' ? status === 'running' : status !== 'waiting') return;
     const device = this.current();
     const everyone = new Set([...this.deps.connected(), ...this.deps.pushTokens().map((t) => t.deviceId)]);
     await this.deliver(device ? [device] : [...everyone], notice);
