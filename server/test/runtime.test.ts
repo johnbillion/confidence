@@ -8,7 +8,7 @@ import { FORCE_STOP_MS } from '../src/runtime.ts';
 import { newId } from '../src/util.ts';
 import type { Client } from '../src/client.ts';
 import type { EventBody } from '../src/generated/protocol.ts';
-import { isEvent, script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
+import { isEvent, PHONE_ID, script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
 
 let server: TestServer;
 let phone: Client;
@@ -269,7 +269,7 @@ test('clients are told when lists change', async () => {
 });
 
 test('push notifications go out, and tokens Firebase rejects are dropped', async () => {
-  const s = await startServer();
+  const s = await startServer({ notificationTiming: { delayMs: 0 } });
   try {
     const local = await s.local();
     s.app.store.putPushToken('dev', 'push-token', 'android', 1);
@@ -290,7 +290,7 @@ test('push notifications go out, and tokens Firebase rejects are dropped', async
 });
 
 test('with push.onlyNeedsYou on, a finished turn sends no push, but a failed turn and an approval do', async () => {
-  const s = await startServer();
+  const s = await startServer({ notificationTiming: { delayMs: 0 } });
   try {
     const local = await s.local();
     s.app.store.putPushToken('dev', 'push-token', 'android', 1);
@@ -310,6 +310,26 @@ test('with push.onlyNeedsYou on, a finished turn sends no push, but a failed tur
       [failed, 'turnEnded', 'Turn failed'],
       [asks, 'approval', 'deploy'],
     ].sort());
+  } finally {
+    await s.close();
+  }
+});
+
+test('the client you are using gets a notify message on its socket, and nothing goes out by push', async () => {
+  const s = await startServer();
+  try {
+    const local = await s.local();
+    s.app.store.putPushToken('other-phone', 'push-token', 'android', 1);
+    const mac = await s.device();
+    mac.send({ type: 'presence', active: true });
+    await waitUntil(() => s.app.notifications.current() === PHONE_ID);
+    const id = newId('s-');
+    await local.run('sessions.create', { sessionId: id, prompt: script([{ approval: 'deploy' }]) });
+    const m = await mac.waitFor((m) => m.type === 'notify');
+    assert.deepEqual(m, { type: 'notify', sessionId: id, title: (await local.run('sessions.get', { sessionId: id })).session.title, body: 'deploy', kind: 'approval' });
+    assert.deepEqual(s.push.sent, []);
+    mac.close();
+    await waitUntil(() => s.app.notifications.current() === undefined);
   } finally {
     await s.close();
   }

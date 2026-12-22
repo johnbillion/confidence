@@ -73,9 +73,11 @@ class PushService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        app.graph
-        // The user is looking at the app, which already shows what changed.
-        if (app.inForeground) return
+        val hub = app.graph.hub
+        val server = message.data["serverId"]
+        val session = message.data["sessionId"]
+        // The server sends only to the device you are using, so only the session on screen is skipped.
+        if (server != null && session != null && hub.isOnScreen(server, session)) return
         PushNotifications.show(this, message.data)
     }
 }

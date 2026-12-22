@@ -579,6 +579,15 @@ data class PingMessage(
     val nonce: String,
 ) : ClientMessage
 
+/** Whether you are using this client: the app is in front (or the tab is visible) and you have used it lately. Sent when it changes and every minute while active. The server sends notifications only to the client you are using. */
+@Serializable
+@SerialName("presence")
+data class PresenceMessage(
+    val active: Boolean,
+    /** The session on screen, which needs no notification. */
+    val sessionId: String? = null,
+) : ClientMessage
+
 @Serializable
 @SerialName("terminalAttach")
 data class TerminalAttachMessage(
@@ -679,6 +688,22 @@ data class TerminalExitMessage(
     val terminalId: String,
     val exitCode: Long,
 ) : ServerMessage
+
+/** Show a notification. The server sends it only to the client you are using, or to every client once you have been away for a while. */
+@Serializable
+@SerialName("notify")
+data class NotifyMessage(
+    val sessionId: String,
+    val title: String,
+    val body: String,
+    val kind: NotificationKind,
+) : ServerMessage
+
+@Serializable
+enum class NotificationKind(val wire: String) {
+    @SerialName("approval") Approval("approval"),
+    @SerialName("turnEnded") TurnEnded("turnEnded");
+}
 
 @Serializable
 @SerialName("error")
@@ -1339,6 +1364,7 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "SubscribeMessage" to ClientMessage.serializer(),
     "UnsubscribeMessage" to ClientMessage.serializer(),
     "PingMessage" to ClientMessage.serializer(),
+    "PresenceMessage" to ClientMessage.serializer(),
     "TerminalAttachMessage" to ClientMessage.serializer(),
     "TerminalInputMessage" to ClientMessage.serializer(),
     "TerminalResizeMessage" to ClientMessage.serializer(),
@@ -1352,6 +1378,8 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "ChangedMessage" to ServerMessage.serializer(),
     "TerminalOutputMessage" to ServerMessage.serializer(),
     "TerminalExitMessage" to ServerMessage.serializer(),
+    "NotifyMessage" to ServerMessage.serializer(),
+    "NotificationKind" to NotificationKind.serializer(),
     "ErrorMessage" to ServerMessage.serializer(),
     "ServerMessage" to ServerMessage.serializer(),
     "ServerInfoInput" to ServerInfoInput.serializer(),

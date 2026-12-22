@@ -11,6 +11,7 @@ import com.johnbillion.confidence.net.AndroidNetworkSource
 import com.johnbillion.confidence.net.NetworkSource
 import com.johnbillion.confidence.net.OkHttpTransport
 import com.johnbillion.confidence.net.SyncThread
+import com.johnbillion.confidence.protocol.NotifyMessage
 import com.johnbillion.confidence.protocol.WelcomeMessage
 import com.johnbillion.confidence.qr.CameraQrScanner
 import com.johnbillion.confidence.sync.Transport
@@ -46,6 +47,10 @@ class AppGraph(
                 registerPush(hub, push, serverKey)
             }
 
+            override fun onNotify(serverKey: String, message: NotifyMessage) {
+                PushNotifications.show(context, mapOf("title" to message.title, "body" to message.body, "kind" to message.kind.wire, "serverId" to serverKey, "sessionId" to message.sessionId))
+            }
+
             private var pending = false
             override fun onOutboxPending(pending: Boolean) {
                 if (pending && !this.pending) FlushWorker.schedule(context)
@@ -71,11 +76,6 @@ class ConfidenceApp : Application() {
     val graph: AppGraph
         get() = current ?: synchronized(this) { current ?: AppGraph.real(this).also { current = it } }
 
-    /** Whether an activity is visible. Read by [PushService] on its own thread. */
-    @Volatile
-    var inForeground = false
-        private set
-
     /** Instrumented tests swap in a graph with a fake server and network before starting an activity. */
     fun replaceGraph(graph: AppGraph) {
         current = graph
@@ -85,16 +85,12 @@ class ConfidenceApp : Application() {
         super.onCreate()
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
-                inForeground = true
                 graph.hub.setForeground(true)
                 // Device settings may have changed while the app was away.
                 graph.hub.state.value.servers.forEach { DeviceState.report(this@ConfidenceApp, graph.hub, it.key) }
             }
 
-            override fun onStop(owner: LifecycleOwner) {
-                inForeground = false
-                graph.hub.setForeground(false)
-            }
+            override fun onStop(owner: LifecycleOwner) = graph.hub.setForeground(false)
         })
     }
 }

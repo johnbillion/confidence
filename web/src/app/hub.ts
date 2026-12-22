@@ -8,6 +8,7 @@ import type {
   AgentInfo,
   AgentsListOutput,
   ClientMessage,
+  NotifyMessage,
   Project,
   ResultMessage,
   ScheduleInput,
@@ -119,6 +120,10 @@ export interface HubOptions {
   openSession?: (serverKey: string, sessionId: string) => void;
 }
 
+/** With no key press, click or touch for this long, you are no longer using this client. */
+const IDLE_MS = 5 * 60_000;
+const PRESENCE_EVERY_MS = 60_000;
+
 const SESSION_DRAFT = 'sessionDraft:';
 const MESSAGE_DRAFT_FILES = 'messageDraftFiles:';
 
@@ -203,8 +208,11 @@ export class Hub {
   private pairingSelf: AppState['pairingSelf'] = null;
   private selfAttempt = false;
   private selfRetry: Cancellable | null = null;
-  private readonly lastStatus = new Map<string, string>();
   private readonly idFactory: () => string;
+  private lastInput: number;
+  /** The last presence each server was told, so only changes are sent. */
+  private readonly presenceSent = new Map<string, string>();
+  private presenceHeartbeat: Cancellable | null = null;
 
   state: AppState = { loaded: false, servers: [], currentKey: null, prefs: new Map(), pairingSelf: null };
   private readonly listeners = new Set<() => void>();
@@ -215,6 +223,7 @@ export class Hub {
   constructor(o: HubOptions) {
     this.o = o;
     this.idFactory = o.idFactory ?? (() => crypto.randomUUID());
+    this.lastInput = o.clock.now();
   }
 
   subscribe(l: () => void): () => void {
@@ -313,6 +322,7 @@ export class Hub {
         this.topicListeners.forEach((l) => l(topic));
       },
       onTerminal: (message) => this.terminalListeners.forEach((l) => l({ serverKey: row.key, message })),
+      onNotify: (m) => this.showNotification(row.key, m),
       onWelcome: (w) => this.welcomed(row.key, w),
     });
     this.engines.set(row.key, engine);
@@ -382,8 +392,6 @@ export class Hub {
       });
       const row = this.rows.get(e.serverKey)!;
       const opened = this.open.get(e.serverKey) ?? new Map();
-      // Drafts count too, so a session started here that at once needs you notifies.
-      this.notifyChanges(e.serverKey, [...drafts, ...sessions]);
       return {
         key: e.serverKey,
         name: row.name,
@@ -406,40 +414,10 @@ export class Hub {
     for (const l of [...this.listeners]) l();
   }
 
-  /**
-   * Notifications while the app is open: a session that needs you, finished its turn, or failed.
-   * Only status changes the device sees count; the first list after start sets the baseline.
-   */
-  private notifyChanges(serverKey: string, sessions: Session[]) {
-    const n = this.o.notifier;
-    for (const s of sessions) {
-      const key = `${serverKey}/${s.id}`;
-      const before = this.lastStatus.get(key);
-      this.lastStatus.set(key, s.status);
-      if (!n || before === undefined || before === s.status) continue;
-      const wanted = this.cachedDeviceSetting(serverKey, 'notifications.enabled') !== false && this.cachedServerSetting(serverKey, 'push.enabled') !== false;
-      const onScreen = (this.open.get(serverKey)?.has(s.id) ?? false) && (this.o.visible?.() ?? true);
-      if (!wanted || onScreen || !n.allowed()) continue;
-      const open = () => this.o.openSession?.(serverKey, s.id);
-      if (s.status === 'waiting') n.show('Needs you', s.title, key, open);
-      else if (s.status === 'error') n.show('Something went wrong', s.title, key, open);
-      else if (before === 'running' && (s.status === 'idle' || s.status === 'background') && this.cachedServerSetting(serverKey, 'push.onlyNeedsYou') !== true) {
-        n.show('Finished', s.title, key, open);
-      }
-    }
-  }
-
   private cachedDeviceSetting(serverKey: string, key: string): unknown {
-    return this.cachedSetting(serverKey, key, `device:${this.prefs.get(`deviceId:${serverKey}`)}`);
-  }
-
-  private cachedServerSetting(serverKey: string, key: string): unknown {
-    return this.cachedSetting(serverKey, key, 'server');
-  }
-
-  private cachedSetting(serverKey: string, key: string, scope: string): unknown {
+    const deviceId = this.prefs.get(`deviceId:${serverKey}`);
     const settings = parseJson<SettingsListOutput>(this.prefs.get(`settings:${serverKey}`))?.settings ?? [];
-    return settings.find((e) => e.key === key && e.scope === scope)?.value;
+    return settings.find((e) => e.key === key && e.scope === `device:${deviceId}`)?.value;
   }
 
   /** Deletes attachment bytes once no draft or unsent message refers to them. */
@@ -636,6 +614,52 @@ export class Hub {
     this.engines.get(key)?.request('settings.list', {}, (r) => {
       if (r.ok && r.output) this.setPref(`settings:${key}`, JSON.stringify(r.output));
     });
+    // A new connection starts with no presence on the server.
+    this.presenceSent.delete(key);
+    this.reportPresence();
+  }
+
+  /** You pressed a key, clicked or touched the page. */
+  userActive() {
+    this.lastInput = this.o.clock.now();
+    this.reportPresence();
+  }
+
+  /** Whether you are using this client: it is on screen and you used it in the last few minutes. */
+  private isActive(): boolean {
+    return this.foreground && (this.o.visible?.() ?? true) && this.o.clock.now() - this.lastInput < IDLE_MS;
+  }
+
+  /**
+   * Tells each server whether you are using this client and which session is on screen, so it
+   * sends notifications only here. Repeated every minute while active, which also notices going idle.
+   */
+  reportPresence(again = false) {
+    const active = this.isActive();
+    for (const e of this.engines.values()) {
+      const sessionId = active ? [...(this.open.get(e.serverKey)?.keys() ?? [])].at(-1) : undefined;
+      const message: ClientMessage = { type: 'presence', active, ...(sessionId ? { sessionId } : {}) };
+      const text = JSON.stringify(message);
+      if (!again && this.presenceSent.get(e.serverKey) === text) continue;
+      if (e.sendRaw(message)) this.presenceSent.set(e.serverKey, text);
+    }
+    if (!active) {
+      this.presenceHeartbeat?.cancel();
+      this.presenceHeartbeat = null;
+    } else if (!this.presenceHeartbeat && !this.stopped) {
+      this.presenceHeartbeat = this.o.clock.schedule(PRESENCE_EVERY_MS, () => {
+        this.presenceHeartbeat = null;
+        this.reportPresence(true);
+      });
+    }
+  }
+
+  private showNotification(serverKey: string, m: NotifyMessage) {
+    const n = this.o.notifier;
+    if (!n || !n.allowed() || this.cachedDeviceSetting(serverKey, 'notifications.enabled') === false) return;
+    const onScreen = (this.open.get(serverKey)?.has(m.sessionId) ?? false) && (this.o.visible?.() ?? true);
+    if (onScreen) return;
+    n.show(m.title, m.body, `${serverKey}/${m.sessionId}`, () => this.o.openSession?.(serverKey, m.sessionId));
   }
 
   sendRaw(message: ClientMessage, server?: string | null): boolean {
@@ -651,6 +675,7 @@ export class Hub {
     counts.set(sessionId, (counts.get(sessionId) ?? 0) + 1);
     e.subscribe(sessionId);
     this.publishNow();
+    this.reportPresence();
   }
 
   closeSession(sessionId: string, server?: string | null) {
@@ -661,6 +686,7 @@ export class Hub {
     if (n <= 0) {
       counts.delete(sessionId);
       e.unsubscribe(sessionId);
+      this.reportPresence();
     } else {
       counts.set(sessionId, n);
     }
@@ -669,8 +695,11 @@ export class Hub {
   /** The tab was shown or hidden. Showing it checks the connection at once, as after a wake. */
   setForeground(isForeground: boolean) {
     this.foreground = isForeground;
+    // Switching to the tab is using it.
+    if (isForeground) this.lastInput = this.o.clock.now();
     for (const e of this.engines.values()) e.onForeground(isForeground);
     if (isForeground && this.pairingSelf) this.pairWithSelf();
+    this.reportPresence();
   }
 
   /** The browser said the network is back: try every server now instead of waiting for the backoff. */
@@ -683,6 +712,7 @@ export class Hub {
   stop() {
     this.stopped = true;
     this.selfRetry?.cancel();
+    this.presenceHeartbeat?.cancel();
     for (const e of this.engines.values()) e.stop();
   }
 

@@ -20,7 +20,9 @@ import { claudeFactory } from './agents/claude.ts';
 import { codexFactory } from './agents/codex.ts';
 import { acpFactory } from './agents/acp.ts';
 import { fakeFactory } from './agents/fake.ts';
-import { FcmSender, InvalidTokenError, type PushSender } from './push.ts';
+import { FcmSender, type PushSender } from './push.ts';
+import { Notifications, type NotificationTiming } from './notifications.ts';
+import type { NotifyMessage } from './generated/protocol.ts';
 import type { Tailscale } from './auth/tailscale.ts';
 import { ensureHome, commitAll } from './home.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
@@ -29,6 +31,7 @@ export interface AppOptions {
   config: Config;
   tailscale: Tailscale;
   push?: PushSender;
+  notificationTiming?: Partial<NotificationTiming>;
   clock?: Clock;
   eventLog?: Partial<EventLogOptions>;
   /** Replace the agent list (tests). */
@@ -66,6 +69,9 @@ export class App {
   private readonly changeListeners = new Set<(topic: string, id?: string) => void>();
   /** Set by the WebSocket hub: how many client devices are connected. */
   connectedDevices: () => number = () => 0;
+  /** Set by the WebSocket hub: the connected devices, and a way to send to one. */
+  devices: { connected: () => string[]; send: (deviceId: string, message: NotifyMessage) => void } = { connected: () => [], send: () => {} };
+  readonly notifications: Notifications;
   private purgeTimer: NodeJS.Timeout | null = null;
 
   constructor(o: AppOptions) {
@@ -73,6 +79,19 @@ export class App {
     this.clock = o.clock ?? systemClock;
     this.tailscale = o.tailscale;
     this.push = o.push ?? new FcmSender(paths(o.config).firebaseKey);
+    this.notifications = new Notifications(
+      {
+        clock: this.clock,
+        push: this.push,
+        serverId: () => this.serverId,
+        pushTokens: () => this.store.pushTokens(),
+        deletePushToken: (deviceId, token) => this.store.deletePushToken(deviceId, token),
+        connected: () => this.devices.connected(),
+        sendTo: (deviceId, message) => this.devices.send(deviceId, message),
+        sessionStatus: (id) => this.store.getSession(id)?.status,
+      },
+      o.notificationTiming,
+    );
     this.db = openDb(o.dbPath ?? paths(o.config).db);
     this.store = new Store(this.db, o.config.trashDays);
     this.events = new EventLog(this.db, this.clock, o.eventLog);
@@ -252,16 +271,9 @@ export class App {
   }
 
   private async notify(s: Session, body: string, kind: 'approval' | 'turnEnded', needsYou = kind === 'approval') {
-    // Sent even while devices are connected: Android keeps its socket in the background, and skips
-    // the notification itself when the app is in front.
     if (!this.settings.get<boolean>('push.enabled')) return;
     if (!needsYou && this.settings.get<boolean>('push.onlyNeedsYou')) return;
-    for (const t of this.store.pushTokens()) {
-      await this.push.send(t.token, { title: s.title, body, sessionId: s.id, serverId: this.serverId, kind }).catch((e: unknown) => {
-        if (e instanceof InvalidTokenError) this.store.deletePushToken(t.deviceId, t.token);
-        else console.error(`Push to device ${t.deviceId} failed: ${e instanceof Error ? e.message : String(e)}`);
-      });
-    }
+    await this.notifications.notify({ sessionId: s.id, title: s.title, body, kind });
   }
 
   async purgeSession(sessionId: string): Promise<void> {
@@ -286,6 +298,7 @@ export class App {
   /** With `detachAgents`, agents in their own processes keep running for the next server. */
   async close(options: { detachAgents?: boolean } = {}): Promise<void> {
     if (this.purgeTimer) clearInterval(this.purgeTimer);
+    this.notifications.close();
     this.scheduler.stop();
     await this.runtime.shutdown(options.detachAgents);
     this.terminals.closeAll();

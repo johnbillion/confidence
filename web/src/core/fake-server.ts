@@ -7,7 +7,9 @@ import {
   type ClientMessage,
   type CommandMessage,
   type EventBody,
+  type NotificationKind,
   type OperationName,
+  type PresenceMessage,
   type Project,
   type ResultMessage,
   type Schedule,
@@ -61,6 +63,8 @@ export class FakeServer implements Transport {
   /** Terminal output by terminal id, and terminal input received. */
   readonly terminalOutput = new Map<string, string>();
   readonly terminalInput: { terminalId: string; data: string }[] = [];
+  /** Every presence message received. */
+  readonly presence: PresenceMessage[] = [];
   private readonly receipts = new Map<string, ResultMessage>();
   private readonly undoEntries = new Map<string, { entry: UndoEntry; op: string; input: Input }>();
   private heldResults: [FakeConn, ServerMessage][] = [];
@@ -172,9 +176,24 @@ export class FakeServer implements Transport {
       case 'terminalDetach':
         c.terminals.delete(m.terminalId);
         return;
+      case 'presence':
+        this.presence.push(m);
+        c.presence = { active: m.active, sessionId: m.sessionId, since: c.presence?.active && m.active ? c.presence.since : this.clock.now() };
+        return;
       default:
         return;
     }
+  }
+
+  /**
+   * As the real server: only the connection you are using is notified, or every one when you
+   * are using none (the real server waits a while first).
+   */
+  notify(sessionId: string, body: string, kind: NotificationKind) {
+    const active = this.connections.filter((c) => c.presence?.active).sort((a, b) => b.presence!.since - a.presence!.since);
+    const targets = active.length ? active.slice(0, 1) : this.connections;
+    const title = this.sessions.get(sessionId)?.title ?? '';
+    for (const c of targets) if (c.presence?.sessionId !== sessionId || !c.presence.active) this.send(c, { type: 'notify', sessionId, title, body, kind });
   }
 
   /** Adds output to a terminal and sends it to attached connections. */
@@ -260,11 +279,13 @@ export class FakeServer implements Transport {
           { id: 'deny', label: 'Deny', kind: 'deny' },
         ],
       });
+      this.notify(sessionId, text.slice('approve:'.length).trim(), 'approval');
       return;
     }
     this.emit(sessionId, { type: 'message', itemId: `m-${messageId}`, text: `You said: ${text}` });
     this.emit(sessionId, { type: 'turnEnded', turnId: `turn-${messageId}`, outcome: 'completed' });
     this.sessions.set(sessionId, { ...this.session(sessionId), status: 'idle' });
+    this.notify(sessionId, 'Finished', 'turnEnded');
   }
 
   private toSchedule(i: ScheduleInput, prompt: string, repeat: ScheduleRepeat): Schedule {
@@ -561,6 +582,7 @@ export class FakeConn implements Socket {
   silent = false;
   readonly subscriptions = new Set<string>();
   readonly terminals = new Set<string>();
+  presence: { active: boolean; sessionId?: string; since: number } | null = null;
   private readonly server: FakeServer;
   readonly listener: TransportListener;
 

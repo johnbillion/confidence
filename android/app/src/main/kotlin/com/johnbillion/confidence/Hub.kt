@@ -10,6 +10,8 @@ import com.johnbillion.confidence.net.SyncThread
 import com.johnbillion.confidence.protocol.AgentConfig
 import com.johnbillion.confidence.protocol.AgentConfigPatch
 import com.johnbillion.confidence.protocol.ClientMessage
+import com.johnbillion.confidence.protocol.NotifyMessage
+import com.johnbillion.confidence.protocol.PresenceMessage
 import com.johnbillion.confidence.protocol.PairingLink
 import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.Project
@@ -25,6 +27,7 @@ import com.johnbillion.confidence.protocol.Session
 import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.protocol.StoredEvent
 import com.johnbillion.confidence.protocol.WelcomeMessage
+import com.johnbillion.confidence.sync.Cancellable
 import com.johnbillion.confidence.sync.ConnectionState
 import com.johnbillion.confidence.sync.ConnectionStatus
 import com.johnbillion.confidence.sync.NetworkState
@@ -126,6 +129,8 @@ data class TerminalEvent(val serverKey: String, val message: ServerMessage)
 interface HubCallbacks {
     fun onWelcome(serverKey: String, welcome: WelcomeMessage) {}
     fun onOutboxPending(pending: Boolean) {}
+    /** The server sent a notification over the socket, which it does for a device with no push token. */
+    fun onNotify(serverKey: String, message: NotifyMessage) {}
 }
 
 /**
@@ -150,6 +155,11 @@ class Hub(
     private var publishScheduled = false
     private var referencedFiles: Set<String>? = null
     private var foreground = true
+    /** Whether you are using the app. Unlike [foreground] it starts false, so a push waking the app doesn't count. */
+    private var inUse = false
+    /** The last presence each server was told, so only changes are sent. */
+    private val presenceSent = mutableMapOf<String, PresenceMessage>()
+    private var presenceHeartbeat: Cancellable? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     var callbacks: HubCallbacks = object : HubCallbacks {}
 
@@ -189,6 +199,9 @@ class Hub(
             override fun onTerminal(message: ServerMessage) {
                 _terminal.tryEmit(TerminalEvent(row.key, message))
             }
+            override fun onNotify(message: NotifyMessage) {
+                if (!onScreenNow(row.key, message.sessionId)) callbacks.onNotify(row.key, message)
+            }
             override fun onWelcome(welcome: WelcomeMessage) {
                 if (welcome.serverName != row.name) {
                     val renamed = row.copy(name = welcome.serverName)
@@ -201,6 +214,9 @@ class Hub(
                     if (r.ok && r.output != null) setPref("agents:${row.key}", r.output.toString())
                 }
                 refreshSettingsNow(row.key)
+                // A new connection starts with no presence on the server.
+                presenceSent.remove(row.key)
+                reportPresenceNow()
                 callbacks.onWelcome(row.key, welcome)
             }
         })
@@ -449,6 +465,7 @@ class Hub(
         counts[sessionId] = (counts[sessionId] ?: 0) + 1
         e.subscribe(sessionId)
         publishNow()
+        reportPresenceNow()
     }
 
     fun closeSession(sessionId: String, server: String? = null) = sync.post {
@@ -458,6 +475,7 @@ class Hub(
         if (n <= 0) {
             counts.remove(sessionId)
             e.unsubscribe(sessionId)
+            reportPresenceNow()
         } else {
             counts[sessionId] = n
         }
@@ -465,7 +483,35 @@ class Hub(
 
     fun setForeground(isForeground: Boolean) = sync.post {
         foreground = isForeground
+        inUse = isForeground
         engines.values.forEach { it.onForeground(isForeground) }
+        reportPresenceNow()
+    }
+
+    /** Whether the session is on screen in front of you. Safe from any thread. */
+    fun isOnScreen(serverKey: String, sessionId: String): Boolean = sync.call { onScreenNow(serverKey, sessionId) }
+
+    private fun onScreenNow(serverKey: String, sessionId: String) = inUse && open[serverKey]?.containsKey(sessionId) == true
+
+    /**
+     * Tells each server whether you are using the app and which session is on screen, so it sends
+     * notifications only to the device you are using. Repeated every minute while in use.
+     */
+    private fun reportPresenceNow(again: Boolean = false) {
+        for (e in engines.values) {
+            val message = PresenceMessage(inUse, if (inUse) open[e.serverKey]?.keys?.lastOrNull() else null)
+            if (!again && presenceSent[e.serverKey] == message) continue
+            if (e.sendRaw(message)) presenceSent[e.serverKey] = message
+        }
+        if (!inUse) {
+            presenceHeartbeat?.cancel()
+            presenceHeartbeat = null
+        } else if (presenceHeartbeat == null) {
+            presenceHeartbeat = sync.clock.schedule(PRESENCE_EVERY_MS) {
+                presenceHeartbeat = null
+                reportPresenceNow(again = true)
+            }
+        }
     }
 
     /** True when no server has commands waiting to be sent. Safe from any thread. */
@@ -476,6 +522,7 @@ class Hub(
     fun isConnected(serverKey: String?): Boolean = _state.value.servers.firstOrNull { it.key == serverKey }?.connected == true
 
     companion object {
+        private const val PRESENCE_EVERY_MS = 60_000L
         private const val SESSION_DRAFT = "sessionDraft:"
         private const val MESSAGE_DRAFT_FILES = "messageDraftFiles:"
         private val FILES = ListSerializer(DraftAttachment.serializer())

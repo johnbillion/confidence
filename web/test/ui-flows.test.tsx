@@ -2,8 +2,7 @@
 import { fireEvent, screen } from './ui.tsx';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Network, realClock } from '../src/core/platform.ts';
-import { FakeServer } from '../src/core/fake-server.ts';
+import { Network } from '../src/core/platform.ts';
 import { operations, PROTOCOL_VERSION, type OperationName, type ScheduleInput } from '../src/core/protocol.ts';
 import { sessionLinkText } from '../src/core/links.ts';
 import { browserRouter } from '../src/app/ui/app.tsx';
@@ -499,31 +498,38 @@ await run("the terminal opens from a session's menu and sends commands", async (
   assert.equal((byTestId('terminal-input') as HTMLInputElement).value, '');
 });
 
-await run('a notification shows when a session needs you while the tab is hidden', async (t) => {
-  await startSession('approve: deploy');
-  await eventually(() => t.notifier.shown.find((n) => n.title === 'Needs you') ?? assert.fail('no notification'));
-}, { visible: false });
-
-const serverWith = (settings: Record<string, unknown>) => {
-  const server = new FakeServer(realClock);
-  for (const [k, v] of Object.entries(settings)) server.settings.set(`server:${k}`, v);
-  return server;
-};
-
-await run('with notifications off for the server, no notification shows', async (t) => {
-  await startSession('approve: deploy');
-  await eventually(() => byTestId('option-allow'));
-  await settle(200);
-  assert.deepEqual(t.notifier.shown, []);
-}, { visible: false, server: serverWith({ 'push.enabled': false }) });
-
-await run('with only-needs-you on, a session that needs you still notifies', async (t) => {
-  await startSession('approve: deploy');
-  await eventually(() => t.notifier.shown.find((n) => n.title === 'Needs you') ?? assert.fail('no notification'));
-}, { visible: false, server: serverWith({ 'push.onlyNeedsYou': true }) });
-
 const ranInput = (t: Launched, op: string) => [...t.server.ran].reverse().find((c) => c.op === op)?.input as Record<string, unknown> | undefined;
 const onlySession = (t: Launched) => [...t.server.sessions.values()][0]!;
+
+await run('a notification the server sends shows while the tab is hidden, and clicking it opens the session', async (t) => {
+  await startSession('approve: deploy');
+  const n = await eventually(() => t.notifier.shown.find((n) => n.body === 'deploy') ?? assert.fail('no notification'));
+  assert.equal(n.title, onlySession(t).title);
+  back();
+  n.open();
+  await eventually(() => byTestId('option-allow'));
+}, { visible: false });
+
+await run('the app tells the server whether you are using it, and which session is on screen', async (t) => {
+  await eventually(() => assert.deepEqual(t.server.presence.at(-1), { type: 'presence', active: true }));
+  await startSession('hello');
+  const id = await eventually(() => onlySession(t).id);
+  await eventually(() => assert.deepEqual(t.server.presence.at(-1), { type: 'presence', active: true, sessionId: id }));
+  back();
+  await eventually(() => assert.deepEqual(t.server.presence.at(-1), { type: 'presence', active: true }));
+  t.hub.setForeground(false);
+  await eventually(() => assert.deepEqual(t.server.presence.at(-1), { type: 'presence', active: false }));
+});
+
+await run('a notification for another session shows while you use the app', async (t) => {
+  await startSession('hello');
+  const id = await eventually(() => onlySession(t).id);
+  await eventually(() => byTestId('back'));
+  t.server.sessions.set('s-other', { ...onlySession(t), id: 's-other', title: 'Other work' });
+  t.server.notify('s-other', 'deploy', 'approval');
+  t.server.notify(id, 'Finished', 'turnEnded');
+  await eventually(() => assert.deepEqual(t.notifier.shown.map((n) => [n.title, n.body]), [['Other work', 'deploy']]));
+});
 
 /** Tomorrow at 09:30 in local time, as the date and time inputs take it. */
 function tomorrowAt930() {

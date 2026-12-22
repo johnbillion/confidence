@@ -424,6 +424,14 @@ export type PingMessage = {
   nonce: string;
 };
 
+/** Whether you are using this client: the app is in front (or the tab is visible) and you have used it lately. Sent when it changes and every minute while active. The server sends notifications only to the client you are using. */
+export type PresenceMessage = {
+  type: "presence";
+  active: boolean;
+  /** The session on screen, which needs no notification. */
+  sessionId?: string;
+};
+
 export type TerminalAttachMessage = {
   type: "terminalAttach";
   terminalId: string;
@@ -448,7 +456,7 @@ export type TerminalDetachMessage = {
   terminalId: string;
 };
 
-export type ClientMessage = HelloMessage | CommandMessage | SubscribeMessage | UnsubscribeMessage | PingMessage | TerminalAttachMessage | TerminalInputMessage | TerminalResizeMessage | TerminalDetachMessage;
+export type ClientMessage = HelloMessage | CommandMessage | SubscribeMessage | UnsubscribeMessage | PingMessage | PresenceMessage | TerminalAttachMessage | TerminalInputMessage | TerminalResizeMessage | TerminalDetachMessage;
 
 export type WelcomeMessage = {
   type: "welcome";
@@ -512,12 +520,23 @@ export type TerminalExitMessage = {
   exitCode: number;
 };
 
+/** Show a notification. The server sends it only to the client you are using, or to every client once you have been away for a while. */
+export type NotifyMessage = {
+  type: "notify";
+  sessionId: string;
+  title: string;
+  body: string;
+  kind: NotificationKind;
+};
+
+export type NotificationKind = "approval" | "turnEnded";
+
 export type ErrorMessage = {
   type: "error";
   error: ErrorInfo;
 };
 
-export type ServerMessage = WelcomeMessage | ResultMessage | SessionEventMessage | SnapshotMessage | PongMessage | ChangedMessage | TerminalOutputMessage | TerminalExitMessage | ErrorMessage;
+export type ServerMessage = WelcomeMessage | ResultMessage | SessionEventMessage | SnapshotMessage | PongMessage | ChangedMessage | TerminalOutputMessage | TerminalExitMessage | NotifyMessage | ErrorMessage;
 
 export type ServerInfoInput = Record<string, never>;
 
@@ -2366,6 +2385,26 @@ export const schemaTypes: Record<string, unknown> = {
       "nonce"
     ]
   },
+  "PresenceMessage": {
+    "type": "object",
+    "description": "Whether you are using this client: the app is in front (or the tab is visible) and you have used it lately. Sent when it changes and every minute while active. The server sends notifications only to the client you are using.",
+    "properties": {
+      "type": {
+        "const": "presence"
+      },
+      "active": {
+        "type": "boolean"
+      },
+      "sessionId": {
+        "type": "string",
+        "description": "The session on screen, which needs no notification."
+      }
+    },
+    "required": [
+      "type",
+      "active"
+    ]
+  },
   "TerminalAttachMessage": {
     "type": "object",
     "properties": {
@@ -2458,6 +2497,9 @@ export const schemaTypes: Record<string, unknown> = {
       },
       {
         "$ref": "#/$defs/PingMessage"
+      },
+      {
+        "$ref": "#/$defs/PresenceMessage"
       },
       {
         "$ref": "#/$defs/TerminalAttachMessage"
@@ -2661,6 +2703,41 @@ export const schemaTypes: Record<string, unknown> = {
       "exitCode"
     ]
   },
+  "NotifyMessage": {
+    "type": "object",
+    "description": "Show a notification. The server sends it only to the client you are using, or to every client once you have been away for a while.",
+    "properties": {
+      "type": {
+        "const": "notify"
+      },
+      "sessionId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/$defs/NotificationKind"
+      }
+    },
+    "required": [
+      "type",
+      "sessionId",
+      "title",
+      "body",
+      "kind"
+    ]
+  },
+  "NotificationKind": {
+    "type": "string",
+    "enum": [
+      "approval",
+      "turnEnded"
+    ]
+  },
   "ErrorMessage": {
     "type": "object",
     "properties": {
@@ -2701,6 +2778,9 @@ export const schemaTypes: Record<string, unknown> = {
       },
       {
         "$ref": "#/$defs/TerminalExitMessage"
+      },
+      {
+        "$ref": "#/$defs/NotifyMessage"
       },
       {
         "$ref": "#/$defs/ErrorMessage"
@@ -3843,5 +3923,5 @@ export const schemaTypes: Record<string, unknown> = {
 };
 
 /** Union member -> discriminator value, and union -> members. */
-export const unionMembers: Record<string, string[]> = {"EventBody":["TurnStartedEvent","TurnEndedEvent","UserMessageEvent","TextDeltaEvent","MessageEvent","ReasoningDeltaEvent","ReasoningEvent","ToolCallEvent","ToolResultEvent","FileChangeEvent","PlanEvent","ApprovalRequestedEvent","ApprovalResolvedEvent","AgentStateEvent","ConfigChangedEvent","TitleChangedEvent","NoticeEvent","SettledEvent","ReopenedEvent"],"ClientMessage":["HelloMessage","CommandMessage","SubscribeMessage","UnsubscribeMessage","PingMessage","TerminalAttachMessage","TerminalInputMessage","TerminalResizeMessage","TerminalDetachMessage"],"ServerMessage":["WelcomeMessage","ResultMessage","SessionEventMessage","SnapshotMessage","PongMessage","ChangedMessage","TerminalOutputMessage","TerminalExitMessage","ErrorMessage"]};
-export const unionOf: Record<string, string> = {"TurnStartedEvent":"EventBody","TurnEndedEvent":"EventBody","UserMessageEvent":"EventBody","TextDeltaEvent":"EventBody","MessageEvent":"EventBody","ReasoningDeltaEvent":"EventBody","ReasoningEvent":"EventBody","ToolCallEvent":"EventBody","ToolResultEvent":"EventBody","FileChangeEvent":"EventBody","PlanEvent":"EventBody","ApprovalRequestedEvent":"EventBody","ApprovalResolvedEvent":"EventBody","AgentStateEvent":"EventBody","ConfigChangedEvent":"EventBody","TitleChangedEvent":"EventBody","NoticeEvent":"EventBody","SettledEvent":"EventBody","ReopenedEvent":"EventBody","HelloMessage":"ClientMessage","CommandMessage":"ClientMessage","SubscribeMessage":"ClientMessage","UnsubscribeMessage":"ClientMessage","PingMessage":"ClientMessage","TerminalAttachMessage":"ClientMessage","TerminalInputMessage":"ClientMessage","TerminalResizeMessage":"ClientMessage","TerminalDetachMessage":"ClientMessage","WelcomeMessage":"ServerMessage","ResultMessage":"ServerMessage","SessionEventMessage":"ServerMessage","SnapshotMessage":"ServerMessage","PongMessage":"ServerMessage","ChangedMessage":"ServerMessage","TerminalOutputMessage":"ServerMessage","TerminalExitMessage":"ServerMessage","ErrorMessage":"ServerMessage"};
+export const unionMembers: Record<string, string[]> = {"EventBody":["TurnStartedEvent","TurnEndedEvent","UserMessageEvent","TextDeltaEvent","MessageEvent","ReasoningDeltaEvent","ReasoningEvent","ToolCallEvent","ToolResultEvent","FileChangeEvent","PlanEvent","ApprovalRequestedEvent","ApprovalResolvedEvent","AgentStateEvent","ConfigChangedEvent","TitleChangedEvent","NoticeEvent","SettledEvent","ReopenedEvent"],"ClientMessage":["HelloMessage","CommandMessage","SubscribeMessage","UnsubscribeMessage","PingMessage","PresenceMessage","TerminalAttachMessage","TerminalInputMessage","TerminalResizeMessage","TerminalDetachMessage"],"ServerMessage":["WelcomeMessage","ResultMessage","SessionEventMessage","SnapshotMessage","PongMessage","ChangedMessage","TerminalOutputMessage","TerminalExitMessage","NotifyMessage","ErrorMessage"]};
+export const unionOf: Record<string, string> = {"TurnStartedEvent":"EventBody","TurnEndedEvent":"EventBody","UserMessageEvent":"EventBody","TextDeltaEvent":"EventBody","MessageEvent":"EventBody","ReasoningDeltaEvent":"EventBody","ReasoningEvent":"EventBody","ToolCallEvent":"EventBody","ToolResultEvent":"EventBody","FileChangeEvent":"EventBody","PlanEvent":"EventBody","ApprovalRequestedEvent":"EventBody","ApprovalResolvedEvent":"EventBody","AgentStateEvent":"EventBody","ConfigChangedEvent":"EventBody","TitleChangedEvent":"EventBody","NoticeEvent":"EventBody","SettledEvent":"EventBody","ReopenedEvent":"EventBody","HelloMessage":"ClientMessage","CommandMessage":"ClientMessage","SubscribeMessage":"ClientMessage","UnsubscribeMessage":"ClientMessage","PingMessage":"ClientMessage","PresenceMessage":"ClientMessage","TerminalAttachMessage":"ClientMessage","TerminalInputMessage":"ClientMessage","TerminalResizeMessage":"ClientMessage","TerminalDetachMessage":"ClientMessage","WelcomeMessage":"ServerMessage","ResultMessage":"ServerMessage","SessionEventMessage":"ServerMessage","SnapshotMessage":"ServerMessage","PongMessage":"ServerMessage","ChangedMessage":"ServerMessage","TerminalOutputMessage":"ServerMessage","TerminalExitMessage":"ServerMessage","NotifyMessage":"ServerMessage","ErrorMessage":"ServerMessage"};

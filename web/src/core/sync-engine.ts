@@ -4,6 +4,7 @@ import {
   type ClientMessage,
   type CommandsReceiptsOutput,
   type ErrorInfo,
+  type NotifyMessage,
   type OperationName,
   type ProjectsListOutput,
   type ResultMessage,
@@ -65,6 +66,8 @@ export interface SyncListener {
   onChanged?(): void;
   onUndoOffer?(offer: UndoOffer): void;
   onTerminal?(message: ServerMessage): void;
+  /** The server chose this client to show a notification. */
+  onNotify?(message: NotifyMessage): void;
   onWelcome?(welcome: WelcomeMessage): void;
   /** The server said a list changed (`settings`, `undo`, `terminals`, ...). */
   onTopicChanged?(topic: string): void;
@@ -402,6 +405,9 @@ export class SyncEngine {
       case 'terminalOutput':
       case 'terminalExit':
         this.emit('onTerminal', m);
+        return;
+      case 'notify':
+        this.emit('onNotify', m);
         return;
       case 'error':
         return;

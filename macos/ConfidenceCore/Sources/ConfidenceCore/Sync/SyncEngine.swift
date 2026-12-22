@@ -50,6 +50,8 @@ public protocol SyncListener: AnyObject {
     func onChanged()
     func onUndoOffer(_ offer: UndoOffer)
     func onTerminal(_ message: ServerMessage)
+    /// The server chose this client to show a notification.
+    func onNotify(_ message: NotifyMessage)
     func onWelcome(_ welcome: WelcomeMessage)
     /// The server said a list changed (`settings`, `undo`, `terminals`, ...).
     func onTopicChanged(_ topic: String)
@@ -59,6 +61,7 @@ public extension SyncListener {
     func onChanged() {}
     func onUndoOffer(_ offer: UndoOffer) {}
     func onTerminal(_ message: ServerMessage) {}
+    func onNotify(_ message: NotifyMessage) {}
     func onWelcome(_ welcome: WelcomeMessage) {}
     func onTopicChanged(_ topic: String) {}
 }
@@ -359,6 +362,8 @@ public final class SyncEngine {
             for l in listeners { l.onTopicChanged(c.topic) }
         case .terminalOutput, .terminalExit:
             for l in listeners { l.onTerminal(m) }
+        case .notify(let n):
+            for l in listeners { l.onNotify(n) }
         case .error:
             break
         }
