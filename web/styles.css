@@ -13,6 +13,8 @@
   --running: #2f6fd6;
   --waiting: #c77700;
   --idle: #2e7d32;
+  --background: #6750a4;
+  --scheduled: #006a6a;
   --radius: 12px;
   --shadow: 0 4px 16px rgb(0 0 0 / 0.14);
   color-scheme: light dark;
@@ -34,6 +36,8 @@
     --running: #8ab4ff;
     --waiting: #ffb74d;
     --idle: #81c784;
+    --background: #d0bcff;
+    --scheduled: #80d5d4;
     --shadow: 0 4px 16px rgb(0 0 0 / 0.5);
   }
 }
@@ -365,9 +369,16 @@ h2 {
   color: var(--waiting);
 }
 
-.status-idle,
-.status-background {
+.status-idle {
   color: var(--idle);
+}
+
+.status-background {
+  color: var(--background);
+}
+
+.status-scheduled {
+  color: var(--scheduled);
 }
 
 .status-error {

@@ -52,16 +52,20 @@ Each session status has a tone of four colours:
 - `container` tints the session card, the approval card and the swipe background.
 - `onContainer` is the text on top of `container`.
 
-Waiting and unsettled have fixed hues, so they look the same on every wallpaper. The others come
-from the base roles.
+Every status has its own colour, so no two statuses look the same. Waiting, running, background,
+unsettled and scheduled have fixed hues, so a wallpaper or system accent can't make two of them
+match. Error and neutral come from the base roles. On macOS the fixed hues are the system
+`.orange`, `.blue`, `.purple`, `.green` and `.teal`.
 
 | Tone | Used for | accent | onAccent | container | onContainer |
 | --- | --- | --- | --- | --- | --- |
 | waiting | Waiting, open approvals and questions | light `#A04100`, dark `#FFB59A` | light `#FFFFFF`, dark `#5A1B00` | light `#FFE0D2`, dark `#5C2A10` | light `#3A1200`, dark `#FFDBCB` |
+| running | Running, the unsettle swipe | light `#0B57D0`, dark `#A8C7FA` | light `#FFFFFF`, dark `#062E6F` | light `#D3E3FD`, dark `#0842A0` | light `#041E49`, dark `#D3E3FD` |
+| background | Background | light `#6750A4`, dark `#D0BCFF` | light `#FFFFFF`, dark `#381E72` | light `#EADDFF`, dark `#4F378B` | light `#21005D`, dark `#EADDFF` |
 | unsettled | Idle (done, not settled), the settle swipe | light `#2E7D32`, dark `#8FD894` | light `#FFFFFF`, dark `#003910` | light `#D9F2DC`, dark `#1F4D27` | light `#0B2E10`, dark `#C8F0CB` |
-| running | Running, Background, the unsettle swipe | `primary` | `onPrimary` | `primaryContainer` | `onPrimaryContainer` |
+| scheduled | Scheduled | light `#006A6A`, dark `#80D5D4` | light `#FFFFFF`, dark `#003737` | light `#9CF1F0`, dark `#004F4F` | light `#002020`, dark `#9CF1F0` |
 | error | Error, the delete swipe | `error` | `onError` | `errorContainer` | `onErrorContainer` |
-| neutral | Settled, Scheduled, drafts, not sent, answered approvals, the cancel swipe on a scheduled session | `onSurfaceVariant` | `surface` | `surfaceContainerHigh` | `onSurface` |
+| neutral | Settled, drafts, not sent, answered approvals, the cancel swipe on a scheduled session | `onSurfaceVariant` | `surface` | `surfaceContainerHigh` | `onSurface` |
 
 ## Shape
 

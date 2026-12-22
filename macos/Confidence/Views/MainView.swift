@@ -265,12 +265,13 @@ struct StatusColumn: View {
         if draft { return ("Not sent", "icloud.and.arrow.up", .secondary) }
         switch s.status {
         case .idle: return ("Unsettled", "checkmark.circle", .green)
-        case .running: return ("Running", "play.circle.fill", .accentColor)
+        // Fixed hues, not the system accent, so no two statuses can match.
+        case .running: return ("Running", "play.circle.fill", .blue)
         case .waiting: return ("Waiting", "bell.badge.fill", .orange)
-        case .background: return ("Background", "hourglass", .accentColor)
+        case .background: return ("Background", "hourglass", .purple)
         case .settled: return ("Settled", "checkmark.circle.fill", .secondary)
         case .error: return ("Error", "exclamationmark.circle.fill", .red)
-        case .scheduled: return ("Scheduled", "clock", .secondary)
+        case .scheduled: return ("Scheduled", "clock", .teal)
         }
     }
 }
