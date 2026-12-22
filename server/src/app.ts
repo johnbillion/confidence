@@ -20,8 +20,7 @@ import { claudeFactory } from './agents/claude.ts';
 import { codexFactory } from './agents/codex.ts';
 import { acpFactory } from './agents/acp.ts';
 import { fakeFactory } from './agents/fake.ts';
-import type { PushSender } from './push.ts';
-import { FakeFcmSender } from './push.ts';
+import { FcmSender, InvalidTokenError, type PushSender } from './push.ts';
 import type { Tailscale } from './auth/tailscale.ts';
 import { ensureHome, commitAll } from './home.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
@@ -73,7 +72,7 @@ export class App {
     this.config = o.config;
     this.clock = o.clock ?? systemClock;
     this.tailscale = o.tailscale;
-    this.push = o.push ?? new FakeFcmSender();
+    this.push = o.push ?? new FcmSender(paths(o.config).firebaseKey);
     this.db = openDb(o.dbPath ?? paths(o.config).db);
     this.store = new Store(this.db, o.config.trashDays);
     this.events = new EventLog(this.db, this.clock, o.eventLog);
@@ -253,9 +252,14 @@ export class App {
   }
 
   private async notify(s: Session, body: string, kind: 'approval' | 'turnEnded') {
-    if (!this.settings.get<boolean>('push.enabled') || this.connectedDevices() > 0) return;
+    // Sent even while devices are connected: Android keeps its socket in the background, and skips
+    // the notification itself when the app is in front.
+    if (!this.settings.get<boolean>('push.enabled')) return;
     for (const t of this.store.pushTokens()) {
-      await this.push.send(t.token, { title: s.title, body, sessionId: s.id, kind }).catch(() => {});
+      await this.push.send(t.token, { title: s.title, body, sessionId: s.id, serverId: this.serverId, kind }).catch((e: unknown) => {
+        if (e instanceof InvalidTokenError) this.store.deletePushToken(t.deviceId, t.token);
+        else console.error(`Push to device ${t.deviceId} failed: ${e instanceof Error ? e.message : String(e)}`);
+      });
     }
   }
 

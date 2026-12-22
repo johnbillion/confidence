@@ -345,6 +345,11 @@ export class Store {
     this.db.prepare('INSERT OR REPLACE INTO push_tokens (device_id, token, platform, at) VALUES (?, ?, ?, ?)').run(deviceId, token, platform, at);
   }
 
+  /** Only while the device still has this token, so a newer one registered meanwhile stays. */
+  deletePushToken(deviceId: string, token: string): void {
+    this.db.prepare('DELETE FROM push_tokens WHERE device_id = ? AND token = ?').run(deviceId, token);
+  }
+
   pushTokens(): { deviceId: string; token: string; platform: string }[] {
     return (this.db.prepare('SELECT device_id, token, platform FROM push_tokens').all() as { device_id: string; token: string; platform: string }[]).map((r) => ({
       deviceId: r.device_id,

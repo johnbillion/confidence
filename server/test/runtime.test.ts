@@ -268,18 +268,22 @@ test('clients are told when lists change', async () => {
   await phone.waitFor((m) => m.type === 'changed' && m.topic === 'sessions' && m.id === id);
 });
 
-test('push notifications go out when no device is connected', async () => {
+test('push notifications go out, and tokens Firebase rejects are dropped', async () => {
   const s = await startServer();
   try {
     const local = await s.local();
-    await local.run('push.register', { token: 't', platform: 'android' }).catch(() => {});
     s.app.store.putPushToken('dev', 'push-token', 'android', 1);
+    s.app.store.putPushToken('old', 'dead-token', 'android', 1);
+    s.push.invalid.add('dead-token');
     const id = newId('s-');
     await local.run('sessions.create', { sessionId: id, prompt: script([{ approval: 'deploy' }]) });
     await waitForEvent(s.app, id, (b) => b.type === 'approvalRequested');
     await waitUntil(() => s.push.sent.length > 0);
     assert.equal(s.push.sent[0].notification.kind, 'approval');
+    assert.equal(s.push.sent[0].notification.serverId, s.app.serverId);
     assert.equal(s.push.sent[0].token, 'push-token');
+    await waitUntil(() => s.app.store.pushTokens().length === 1);
+    assert.deepEqual(s.app.store.pushTokens().map((t) => t.deviceId), ['dev']);
   } finally {
     await s.close();
   }

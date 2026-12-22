@@ -62,4 +62,5 @@ export const paths = (config: Config) => ({
   attachments: join(config.dataDir, 'attachments'),
   acpAgents: join(config.dataDir, 'acp-agents.json'),
   agents: join(config.dataDir, 'agents'),
+  firebaseKey: join(config.dataDir, 'firebase-service-account.json'),
 });
