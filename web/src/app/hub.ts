@@ -417,20 +417,29 @@ export class Hub {
       const before = this.lastStatus.get(key);
       this.lastStatus.set(key, s.status);
       if (!n || before === undefined || before === s.status) continue;
-      const wanted = this.cachedDeviceSetting(serverKey, 'notifications.enabled') !== false;
+      const wanted = this.cachedDeviceSetting(serverKey, 'notifications.enabled') !== false && this.cachedServerSetting(serverKey, 'push.enabled') !== false;
       const onScreen = (this.open.get(serverKey)?.has(s.id) ?? false) && (this.o.visible?.() ?? true);
       if (!wanted || onScreen || !n.allowed()) continue;
       const open = () => this.o.openSession?.(serverKey, s.id);
       if (s.status === 'waiting') n.show('Needs you', s.title, key, open);
       else if (s.status === 'error') n.show('Something went wrong', s.title, key, open);
-      else if (before === 'running' && (s.status === 'idle' || s.status === 'background')) n.show('Finished', s.title, key, open);
+      else if (before === 'running' && (s.status === 'idle' || s.status === 'background') && this.cachedServerSetting(serverKey, 'push.onlyNeedsYou') !== true) {
+        n.show('Finished', s.title, key, open);
+      }
     }
   }
 
   private cachedDeviceSetting(serverKey: string, key: string): unknown {
-    const deviceId = this.prefs.get(`deviceId:${serverKey}`);
+    return this.cachedSetting(serverKey, key, `device:${this.prefs.get(`deviceId:${serverKey}`)}`);
+  }
+
+  private cachedServerSetting(serverKey: string, key: string): unknown {
+    return this.cachedSetting(serverKey, key, 'server');
+  }
+
+  private cachedSetting(serverKey: string, key: string, scope: string): unknown {
     const settings = parseJson<SettingsListOutput>(this.prefs.get(`settings:${serverKey}`))?.settings ?? [];
-    return settings.find((e) => e.key === key && e.scope === `device:${deviceId}`)?.value;
+    return settings.find((e) => e.key === key && e.scope === scope)?.value;
   }
 
   /** Deletes attachment bytes once no draft or unsent message refers to them. */

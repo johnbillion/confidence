@@ -106,7 +106,9 @@ one, the app and server work as normal but send no notifications.
    connects to a server.
 
 The server sends a push when a session needs an approval or finishes a turn. The app shows it
-only when it isn't on screen. Turn pushes off with the `push.enabled` setting.
+only when it isn't on screen. Two server settings control this, and also the macOS and web apps'
+own notifications: `push.enabled` turns notifications off, and `push.onlyNeedsYou` keeps only the
+ones for a session that needs you (an approval, a question or a failed turn).
 
 ## Use the web app
 

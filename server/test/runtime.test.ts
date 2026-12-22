@@ -289,6 +289,32 @@ test('push notifications go out, and tokens Firebase rejects are dropped', async
   }
 });
 
+test('with push.onlyNeedsYou on, a finished turn sends no push, but a failed turn and an approval do', async () => {
+  const s = await startServer();
+  try {
+    const local = await s.local();
+    s.app.store.putPushToken('dev', 'push-token', 'android', 1);
+    await local.run('settings.set', { key: 'push.onlyNeedsYou', scope: 'server', value: true });
+    const done = newId('s-');
+    await local.run('sessions.create', { sessionId: done, prompt: script([{ text: 'All done' }]) });
+    await waitForEvent(s.app, done, turnEnded);
+    const failed = newId('s-');
+    await local.run('sessions.create', { sessionId: failed, prompt: script([{ fail: 'boom' }]) });
+    await waitForEvent(s.app, failed, turnEnded);
+    const asks = newId('s-');
+    await local.run('sessions.create', { sessionId: asks, prompt: script([{ approval: 'deploy' }]) });
+    await waitUntil(() => s.push.sent.length >= 2);
+    // A turn's push waits for the home folder's commit, so the two can arrive in either order.
+    const sent = s.push.sent.map((p) => [p.notification.sessionId, p.notification.kind, p.notification.body]).sort();
+    assert.deepEqual(sent, [
+      [failed, 'turnEnded', 'Turn failed'],
+      [asks, 'approval', 'deploy'],
+    ].sort());
+  } finally {
+    await s.close();
+  }
+});
+
 test("the agent's title replaces the one made from the prompt", async () => {
   const id = await create(script([{ text: 'Done' }, { title: '  Fix the   login bug ' }]));
   await waitForEvent(server.app, id, turnEnded);

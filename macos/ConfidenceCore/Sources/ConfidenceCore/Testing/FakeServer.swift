@@ -481,7 +481,8 @@ public final class FakeServer: Transport {
         case "settings.list":
             let list: JSONValue = [
                 ["key": "defaults.agent", "scope": "server", "type": "enum", "allowed": ["claude", "codex"], "description": "Agent used for new sessions.", "changeableBy": "userOrAgent", "value": settings["server:defaults.agent"] ?? "claude"],
-                ["key": "push.enabled", "scope": "server", "type": "boolean", "description": "Send push notifications when a session needs you or finishes.", "changeableBy": "userOrAgent", "value": settings["server:push.enabled"] ?? true],
+                ["key": "push.enabled", "scope": "server", "type": "boolean", "description": "Notify you when a session needs you, finishes or fails.", "changeableBy": "userOrAgent", "value": settings["server:push.enabled"] ?? true],
+                ["key": "push.onlyNeedsYou", "scope": "server", "type": "boolean", "description": "Only notify when a session needs you: an approval, a question or a failed turn.", "changeableBy": "userOrAgent", "value": settings["server:push.onlyNeedsYou"] ?? false],
                 ["key": "notifications.enabled", "scope": "device:device-1", "type": "boolean", "description": "Notifications are allowed on this device.", "changeableBy": "user", "value": true, "actual": false, "systemScreen": "appNotificationSettings"],
             ]
             return (["settings": list], nil)

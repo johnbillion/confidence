@@ -323,6 +323,8 @@ final class AppModel {
         let looking: (server: String, session: String)? = if NSApp?.isActive == true, case .session(let id)? = route, let key = state.current?.key { (key, id) } else { nil }
         notifier.update(servers, enabled: { [weak self] key in
             self?.settings(key).first { $0.key == "push.enabled" && $0.scope == "server" }?.value.boolValue ?? true
+        }, onlyNeedsYou: { [weak self] key in
+            self?.settings(key).first { $0.key == "push.onlyNeedsYou" && $0.scope == "server" }?.value.boolValue ?? false
         }, looking: looking)
     }
 

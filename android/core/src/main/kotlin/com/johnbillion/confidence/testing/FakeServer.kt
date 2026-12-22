@@ -461,7 +461,8 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
             "settings.list" -> buildJsonObject {
                 put("settings", JsonArray(listOf(
                     buildJsonObject { put("key", "defaults.agent"); put("scope", "server"); put("type", "enum"); putJsonArray("allowed") { add(JsonPrimitive("claude")); add(JsonPrimitive("codex")) }; put("description", "Agent used for new sessions."); put("changeableBy", "userOrAgent"); put("value", settings["server:defaults.agent"] ?: JsonPrimitive("claude")) },
-                    buildJsonObject { put("key", "push.enabled"); put("scope", "server"); put("type", "boolean"); put("description", "Send push notifications when a session needs you or finishes."); put("changeableBy", "userOrAgent"); put("value", settings["server:push.enabled"] ?: JsonPrimitive(true)) },
+                    buildJsonObject { put("key", "push.enabled"); put("scope", "server"); put("type", "boolean"); put("description", "Notify you when a session needs you, finishes or fails."); put("changeableBy", "userOrAgent"); put("value", settings["server:push.enabled"] ?: JsonPrimitive(true)) },
+                    buildJsonObject { put("key", "push.onlyNeedsYou"); put("scope", "server"); put("type", "boolean"); put("description", "Only notify when a session needs you: an approval, a question or a failed turn."); put("changeableBy", "userOrAgent"); put("value", settings["server:push.onlyNeedsYou"] ?: JsonPrimitive(false)) },
                     buildJsonObject { put("key", "notifications.enabled"); put("scope", "device:device-1"); put("type", "boolean"); put("description", "Notifications are allowed on this device."); put("changeableBy", "user"); put("value", true); put("actual", false); put("systemScreen", "appNotificationSettings") },
                 )))
             } to null

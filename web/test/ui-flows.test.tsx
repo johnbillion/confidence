@@ -2,7 +2,8 @@
 import { fireEvent, screen } from './ui.tsx';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Network } from '../src/core/platform.ts';
+import { Network, realClock } from '../src/core/platform.ts';
+import { FakeServer } from '../src/core/fake-server.ts';
 import { operations, PROTOCOL_VERSION, type OperationName, type ScheduleInput } from '../src/core/protocol.ts';
 import { sessionLinkText } from '../src/core/links.ts';
 import { browserRouter } from '../src/app/ui/app.tsx';
@@ -502,6 +503,24 @@ await run('a notification shows when a session needs you while the tab is hidden
   await startSession('approve: deploy');
   await eventually(() => t.notifier.shown.find((n) => n.title === 'Needs you') ?? assert.fail('no notification'));
 }, { visible: false });
+
+const serverWith = (settings: Record<string, unknown>) => {
+  const server = new FakeServer(realClock);
+  for (const [k, v] of Object.entries(settings)) server.settings.set(`server:${k}`, v);
+  return server;
+};
+
+await run('with notifications off for the server, no notification shows', async (t) => {
+  await startSession('approve: deploy');
+  await eventually(() => byTestId('option-allow'));
+  await settle(200);
+  assert.deepEqual(t.notifier.shown, []);
+}, { visible: false, server: serverWith({ 'push.enabled': false }) });
+
+await run('with only-needs-you on, a session that needs you still notifies', async (t) => {
+  await startSession('approve: deploy');
+  await eventually(() => t.notifier.shown.find((n) => n.title === 'Needs you') ?? assert.fail('no notification'));
+}, { visible: false, server: serverWith({ 'push.onlyNeedsYou': true }) });
 
 const ranInput = (t: Launched, op: string) => [...t.server.ran].reverse().find((c) => c.op === op)?.input as Record<string, unknown> | undefined;
 const onlySession = (t: Launched) => [...t.server.sessions.values()][0]!;
