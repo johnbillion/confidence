@@ -1595,6 +1595,30 @@ public struct PingMessage: Codable, Hashable, Sendable {
     }
 }
 
+/// Whether you are using this client: the app is in front (or the tab is visible) and you have used it lately. Sent when it changes and every minute while active. The server sends notifications only to the client you are using.
+public struct PresenceMessage: Codable, Hashable, Sendable {
+    public var active: Bool
+    /// The session on screen, which needs no notification.
+    public var sessionId: String?
+
+    public init(active: Bool, sessionId: String? = nil) {
+        self.active = active
+        self.sessionId = sessionId
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        active = try c.decode(Bool.self, forKey: "active")
+        sessionId = try c.decodeIfPresent(String.self, forKey: "sessionId")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encode(active, forKey: "active")
+        try c.encodeIfPresent(sessionId, forKey: "sessionId")
+    }
+}
+
 public struct TerminalAttachMessage: Codable, Hashable, Sendable {
     public var terminalId: String
     public var afterOffset: Int
@@ -1689,6 +1713,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case subscribe(SubscribeMessage)
     case unsubscribe(UnsubscribeMessage)
     case ping(PingMessage)
+    case presence(PresenceMessage)
     case terminalAttach(TerminalAttachMessage)
     case terminalInput(TerminalInputMessage)
     case terminalResize(TerminalResizeMessage)
@@ -1703,6 +1728,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "subscribe": self = .subscribe(try SubscribeMessage(from: decoder))
         case "unsubscribe": self = .unsubscribe(try UnsubscribeMessage(from: decoder))
         case "ping": self = .ping(try PingMessage(from: decoder))
+        case "presence": self = .presence(try PresenceMessage(from: decoder))
         case "terminalAttach": self = .terminalAttach(try TerminalAttachMessage(from: decoder))
         case "terminalInput": self = .terminalInput(try TerminalInputMessage(from: decoder))
         case "terminalResize": self = .terminalResize(try TerminalResizeMessage(from: decoder))
@@ -1719,6 +1745,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .subscribe(let value): type = "subscribe"; try value.encode(to: encoder)
         case .unsubscribe(let value): type = "unsubscribe"; try value.encode(to: encoder)
         case .ping(let value): type = "ping"; try value.encode(to: encoder)
+        case .presence(let value): type = "presence"; try value.encode(to: encoder)
         case .terminalAttach(let value): type = "terminalAttach"; try value.encode(to: encoder)
         case .terminalInput(let value): type = "terminalInput"; try value.encode(to: encoder)
         case .terminalResize(let value): type = "terminalResize"; try value.encode(to: encoder)
@@ -1943,6 +1970,42 @@ public struct TerminalExitMessage: Codable, Hashable, Sendable {
     }
 }
 
+/// Show a notification. The server sends it only to the client you are using, or to every client once you have been away for a while.
+public struct NotifyMessage: Codable, Hashable, Sendable {
+    public var sessionId: String
+    public var title: String
+    public var body: String
+    public var kind: NotificationKind
+
+    public init(sessionId: String, title: String, body: String, kind: NotificationKind) {
+        self.sessionId = sessionId
+        self.title = title
+        self.body = body
+        self.kind = kind
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: ProtocolKey.self)
+        sessionId = try c.decode(String.self, forKey: "sessionId")
+        title = try c.decode(String.self, forKey: "title")
+        body = try c.decode(String.self, forKey: "body")
+        kind = try c.decode(NotificationKind.self, forKey: "kind")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: ProtocolKey.self)
+        try c.encode(sessionId, forKey: "sessionId")
+        try c.encode(title, forKey: "title")
+        try c.encode(body, forKey: "body")
+        try c.encode(kind, forKey: "kind")
+    }
+}
+
+public enum NotificationKind: String, Codable, Hashable, Sendable, CaseIterable {
+    case approval = "approval"
+    case turnEnded = "turnEnded"
+}
+
 public struct ErrorMessage: Codable, Hashable, Sendable {
     public var error: ErrorInfo
 
@@ -1970,6 +2033,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case changed(ChangedMessage)
     case terminalOutput(TerminalOutputMessage)
     case terminalExit(TerminalExitMessage)
+    case notify(NotifyMessage)
     case error(ErrorMessage)
 
     public init(from decoder: any Decoder) throws {
@@ -1984,6 +2048,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "changed": self = .changed(try ChangedMessage(from: decoder))
         case "terminalOutput": self = .terminalOutput(try TerminalOutputMessage(from: decoder))
         case "terminalExit": self = .terminalExit(try TerminalExitMessage(from: decoder))
+        case "notify": self = .notify(try NotifyMessage(from: decoder))
         case "error": self = .error(try ErrorMessage(from: decoder))
         default: throw DecodingError.dataCorruptedError(forKey: "type", in: c, debugDescription: "Unknown ServerMessage type \(type)")
         }
@@ -2000,6 +2065,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .changed(let value): type = "changed"; try value.encode(to: encoder)
         case .terminalOutput(let value): type = "terminalOutput"; try value.encode(to: encoder)
         case .terminalExit(let value): type = "terminalExit"; try value.encode(to: encoder)
+        case .notify(let value): type = "notify"; try value.encode(to: encoder)
         case .error(let value): type = "error"; try value.encode(to: encoder)
         }
         var c = encoder.container(keyedBy: ProtocolKey.self)
@@ -3868,6 +3934,7 @@ public func reencodeNamedType(_ name: String, _ data: Data, decoder: JSONDecoder
     case "SubscribeMessage": return try encoder.encode(decoder.decode(ClientMessage.self, from: data))
     case "UnsubscribeMessage": return try encoder.encode(decoder.decode(ClientMessage.self, from: data))
     case "PingMessage": return try encoder.encode(decoder.decode(ClientMessage.self, from: data))
+    case "PresenceMessage": return try encoder.encode(decoder.decode(ClientMessage.self, from: data))
     case "TerminalAttachMessage": return try encoder.encode(decoder.decode(ClientMessage.self, from: data))
     case "TerminalInputMessage": return try encoder.encode(decoder.decode(ClientMessage.self, from: data))
     case "TerminalResizeMessage": return try encoder.encode(decoder.decode(ClientMessage.self, from: data))
@@ -3881,6 +3948,8 @@ public func reencodeNamedType(_ name: String, _ data: Data, decoder: JSONDecoder
     case "ChangedMessage": return try encoder.encode(decoder.decode(ServerMessage.self, from: data))
     case "TerminalOutputMessage": return try encoder.encode(decoder.decode(ServerMessage.self, from: data))
     case "TerminalExitMessage": return try encoder.encode(decoder.decode(ServerMessage.self, from: data))
+    case "NotifyMessage": return try encoder.encode(decoder.decode(ServerMessage.self, from: data))
+    case "NotificationKind": return try encoder.encode(decoder.decode(NotificationKind.self, from: data))
     case "ErrorMessage": return try encoder.encode(decoder.decode(ServerMessage.self, from: data))
     case "ServerMessage": return try encoder.encode(decoder.decode(ServerMessage.self, from: data))
     case "ServerInfoInput": return try encoder.encode(decoder.decode(ServerInfoInput.self, from: data))

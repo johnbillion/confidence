@@ -46,16 +46,28 @@ export const browserNetwork: NetworkSource = {
  * Reconnects at once, skipping any backoff wait, when the network comes back or the tab is shown,
  * as Android does on a network change or coming to the foreground. Reconnecting flushes the outbox.
  */
-export function watchPage(hub: Pick<Hub, 'setForeground' | 'retryNow'>, win: EventTarget, doc: Document): () => void {
+export function watchPage(hub: Pick<Hub, 'setForeground' | 'retryNow' | 'userActive' | 'reportPresence'>, win: EventTarget, doc: Document): () => void {
   const shown = () => hub.setForeground(doc.visibilityState === 'visible');
   const online = () => hub.retryNow();
+  // Focus counts toward presence: a visible tab behind another window isn't the one you're using.
+  const focus = () => hub.userActive();
+  const blur = () => hub.reportPresence();
+  const input = () => hub.userActive();
   doc.addEventListener('visibilitychange', shown);
   win.addEventListener('online', online);
+  win.addEventListener('focus', focus);
+  win.addEventListener('blur', blur);
+  for (const type of INPUT_EVENTS) win.addEventListener(type, input, { passive: true, capture: true });
   return () => {
     doc.removeEventListener('visibilitychange', shown);
     win.removeEventListener('online', online);
+    win.removeEventListener('focus', focus);
+    win.removeEventListener('blur', blur);
+    for (const type of INPUT_EVENTS) win.removeEventListener(type, input, { capture: true });
   };
 }
+
+const INPUT_EVENTS = ['keydown', 'pointerdown', 'wheel'];
 
 export const browserNotifier: Notifier = {
   allowed: () => typeof Notification !== 'undefined' && Notification.permission === 'granted',

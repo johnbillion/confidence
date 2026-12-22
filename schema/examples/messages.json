@@ -14,6 +14,10 @@
   "PingMessage": [
     {"type": "ping", "nonce": "17"}
   ],
+  "PresenceMessage": [
+    {"type": "presence", "active": true, "sessionId": "s-1"},
+    {"type": "presence", "active": false}
+  ],
   "TerminalAttachMessage": [
     {"type": "terminalAttach", "terminalId": "t-1", "afterOffset": 0}
   ],
@@ -60,6 +64,9 @@
   ],
   "TerminalExitMessage": [
     {"type": "terminalExit", "terminalId": "t-1", "exitCode": 0}
+  ],
+  "NotifyMessage": [
+    {"type": "notify", "sessionId": "s-1", "title": "Fix the login bug", "body": "deploy", "kind": "approval"}
   ],
   "ErrorMessage": [
     {"type": "error", "error": {"code": "invalid_message", "message": "Unknown message type"}}

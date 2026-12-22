@@ -10,6 +10,7 @@ import { FakeFcmSender } from '../src/push.ts';
 import { Hub } from '../src/ws.ts';
 import type { Clock } from '../src/util.ts';
 import type { EventLogOptions } from '../src/db/eventlog.ts';
+import type { NotificationTiming } from '../src/notifications.ts';
 
 export const OWNER = 'me@example.com';
 export const PHONE_IP = '100.64.0.2';
@@ -36,6 +37,7 @@ export interface StartOptions {
   agentHosts?: boolean;
   /** Reuse the data of a server stopped with `stopForRestart`. */
   dir?: string;
+  notificationTiming?: Partial<NotificationTiming>;
 }
 
 export async function startServer(options: StartOptions = {}): Promise<TestServer> {
@@ -45,7 +47,7 @@ export async function startServer(options: StartOptions = {}): Promise<TestServe
   tailscale.addDevice(PHONE_IP, OWNER, PHONE_ID, 'phone');
   tailscale.addDevice('100.64.0.9', 'someone-else@example.com', 'nOther', 'other');
   const push = new FakeFcmSender();
-  const app = new App({ config, tailscale, push, eventLog: { coalesceMs: 10, flushMs: 20, ...options.eventLog }, clock: options.clock, agentHostOrphanMs: 30_000 });
+  const app = new App({ config, tailscale, push, eventLog: { coalesceMs: 10, flushMs: 20, ...options.eventLog }, clock: options.clock, agentHostOrphanMs: 30_000, notificationTiming: options.notificationTiming });
   // Only the fake agents in tests: no real Claude or Codex.
   for (const id of [...app.agents.keys()]) if (!id.startsWith('fake')) app.agents.delete(id);
   app.store.putSetting('server', 'defaults.agent', 'fake');

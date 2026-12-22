@@ -51,6 +51,16 @@ export class Hub {
       for (const c of this.connections) if (c.caller.kind === 'device') c.send({ type: 'changed', topic, ...(id ? { id } : {}) });
     });
     app.connectedDevices = () => [...this.connections].filter((c) => c.caller.kind === 'device').length;
+    app.devices = {
+      connected: () => [...new Set(this.deviceConnections().map((c) => c.deviceId))],
+      send: (deviceId, message) => {
+        for (const d of this.deviceConnections()) if (d.deviceId === deviceId) d.c.send(message);
+      },
+    };
+  }
+
+  private deviceConnections(): { c: Connection; deviceId: string }[] {
+    return [...this.connections].flatMap((c) => (c.caller.kind === 'device' ? [{ c, deviceId: c.caller.deviceId }] : []));
   }
 
   async listen(port: number, host: string): Promise<number> {
@@ -142,6 +152,10 @@ export class Hub {
     ws.on('close', () => {
       this.connections.delete(c);
       this.app.terminals.detachAll(c.terminal);
+      // A device can have two sockets for a moment while it reconnects.
+      if (caller.kind === 'device' && !this.deviceConnections().some((d) => d.deviceId === caller.deviceId)) {
+        this.app.notifications.disconnected(caller.deviceId);
+      }
     });
     c.send({
       type: 'welcome',
@@ -172,6 +186,9 @@ export class Hub {
         return;
       case 'ping':
         c.send({ type: 'pong', nonce: msg.nonce });
+        return;
+      case 'presence':
+        if (c.caller.kind === 'device') this.app.notifications.setPresence(c.caller.deviceId, msg.active, msg.sessionId);
         return;
       case 'command': {
         const result = await this.app.dispatcher.dispatch(c.caller, msg.commandId, msg.op, msg.input);

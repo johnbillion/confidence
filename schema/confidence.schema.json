@@ -1356,6 +1356,26 @@
         "nonce"
       ]
     },
+    "PresenceMessage": {
+      "type": "object",
+      "description": "Whether you are using this client: the app is in front (or the tab is visible) and you have used it lately. Sent when it changes and every minute while active. The server sends notifications only to the client you are using.",
+      "properties": {
+        "type": {
+          "const": "presence"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "The session on screen, which needs no notification."
+        }
+      },
+      "required": [
+        "type",
+        "active"
+      ]
+    },
     "TerminalAttachMessage": {
       "type": "object",
       "properties": {
@@ -1448,6 +1468,9 @@
         },
         {
           "$ref": "#/$defs/PingMessage"
+        },
+        {
+          "$ref": "#/$defs/PresenceMessage"
         },
         {
           "$ref": "#/$defs/TerminalAttachMessage"
@@ -1651,6 +1674,41 @@
         "exitCode"
       ]
     },
+    "NotifyMessage": {
+      "type": "object",
+      "description": "Show a notification. The server sends it only to the client you are using, or to every client once you have been away for a while.",
+      "properties": {
+        "type": {
+          "const": "notify"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/NotificationKind"
+        }
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "title",
+        "body",
+        "kind"
+      ]
+    },
+    "NotificationKind": {
+      "type": "string",
+      "enum": [
+        "approval",
+        "turnEnded"
+      ]
+    },
     "ErrorMessage": {
       "type": "object",
       "properties": {
@@ -1691,6 +1749,9 @@
         },
         {
           "$ref": "#/$defs/TerminalExitMessage"
+        },
+        {
+          "$ref": "#/$defs/NotifyMessage"
         },
         {
           "$ref": "#/$defs/ErrorMessage"

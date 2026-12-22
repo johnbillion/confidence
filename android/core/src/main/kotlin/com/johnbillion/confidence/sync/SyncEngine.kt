@@ -7,6 +7,7 @@ import com.johnbillion.confidence.protocol.CommandsReceiptsOutput
 import com.johnbillion.confidence.protocol.ErrorInfo
 import com.johnbillion.confidence.protocol.ErrorMessage
 import com.johnbillion.confidence.protocol.HelloMessage
+import com.johnbillion.confidence.protocol.NotifyMessage
 import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
 import com.johnbillion.confidence.protocol.PROTOCOL_VERSION
@@ -71,6 +72,8 @@ interface SyncListener {
     fun onChanged() {}
     fun onUndoOffer(offer: UndoOffer) {}
     fun onTerminal(message: ServerMessage) {}
+    /** The server chose this client to show a notification. */
+    fun onNotify(message: NotifyMessage) {}
     fun onWelcome(welcome: WelcomeMessage) {}
     /** The server said a list changed (`settings`, `undo`, `terminals`, ...). */
     fun onTopicChanged(topic: String) {}
@@ -361,6 +364,7 @@ class SyncEngine(
                 listeners.toList().forEach { it.onTopicChanged(m.topic) }
             }
             is TerminalOutputMessage, is TerminalExitMessage -> listeners.toList().forEach { it.onTerminal(m) }
+            is NotifyMessage -> listeners.toList().forEach { it.onNotify(m) }
             is ErrorMessage -> Unit
         }
     }

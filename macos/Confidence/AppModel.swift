@@ -124,6 +124,9 @@ final class AppModel {
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var listeners: [String: EngineListener] = [:]
     @ObservationIgnored private var open: [String: [String: Int]] = [:]
+    /// The last presence each server was told, so only changes are sent.
+    @ObservationIgnored private var presenceSent: [String: PresenceMessage] = [:]
+    @ObservationIgnored private var presenceHeartbeat: Cancellable?
     /// Sequence each opening session must reach before its chat is drawn, by server and session.
     @ObservationIgnored private var catchingUp: [String: [String: Int]] = [:]
     @ObservationIgnored private var terminalWatchers: [UUID: (String, ServerMessage) -> Void] = [:]
@@ -169,7 +172,11 @@ final class AppModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 for key in self.order where self.engines[key]?.isConnected == true { self.reportDevice(key) }
+                self.reportPresence()
             }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportPresence() }
         }
         if !prefs.servers.isEmpty && !TestMode.enabled { notifier.requestPermission() }
         publishNow()
@@ -235,6 +242,9 @@ final class AppModel {
             prefs.putServer(row)
         }
         prefs.set("deviceId:\(key)", welcome.deviceId)
+        // A new connection starts with no presence on the server.
+        presenceSent[key] = nil
+        reportPresence()
         // Agents and settings are cached so a session can be configured while offline.
         engines[key]?.request(Operations.agentsList, .emptyObject) { [weak self] r in
             if r.ok, let out = r.output { self?.setPref("agents:\(key)", Self.text(out)) }
@@ -320,12 +330,47 @@ final class AppModel {
         }
         state = AppState(loaded: true, servers: servers, currentKey: prefs["currentServer"], prefs: prefs.values)
         collectAttachments(servers)
-        let looking: (server: String, session: String)? = if NSApp?.isActive == true, case .session(let id)? = route, let key = state.current?.key { (key, id) } else { nil }
-        notifier.update(servers, enabled: { [weak self] key in
-            self?.settings(key).first { $0.key == "push.enabled" && $0.scope == "server" }?.value.boolValue ?? true
-        }, onlyNeedsYou: { [weak self] key in
-            self?.settings(key).first { $0.key == "push.onlyNeedsYou" && $0.scope == "server" }?.value.boolValue ?? false
-        }, looking: looking)
+        reportPresence()
+    }
+
+    /// The session on screen in front of you, by server.
+    private var looking: (server: String, session: String)? {
+        if NSApp?.isActive == true, case .session(let id)? = route, let key = state.current?.key { (key, id) } else { nil }
+    }
+
+    /// Whether you are using this Mac's app: it is the active app and you touched the keyboard or mouse lately.
+    private var inUse: Bool {
+        guard NSApp?.isActive == true else { return false }
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        return idle < Self.idleSeconds
+    }
+
+    private static let idleSeconds: Double = 5 * 60
+
+    /// Tells each server whether you are using this app and which session is on screen, so it sends
+    /// notifications only here. Repeated every minute while in use, which also notices going idle.
+    private func reportPresence(again: Bool = false) {
+        let active = inUse
+        let looking = looking
+        for (key, e) in engines {
+            let message = PresenceMessage(active: active, sessionId: active && looking?.server == key ? looking?.session : nil)
+            if !again && presenceSent[key] == message { continue }
+            if e.sendRaw(.presence(message)) { presenceSent[key] = message }
+        }
+        if !active {
+            presenceHeartbeat?.cancel()
+            presenceHeartbeat = nil
+        } else if presenceHeartbeat == nil {
+            presenceHeartbeat = clock.schedule(60_000) { [weak self] in
+                self?.presenceHeartbeat = nil
+                self?.reportPresence(again: true)
+            }
+        }
+    }
+
+    fileprivate func onNotify(_ key: String, _ message: NotifyMessage) {
+        if let looking, looking.server == key, looking.session == message.sessionId { return }
+        notifier.post(title: message.title, body: message.body, server: key, session: message.sessionId)
     }
 
     /// Deletes attachment copies once no draft or unsent message refers to them.
@@ -646,4 +691,5 @@ nonisolated private final class EngineListener: SyncListener, @unchecked Sendabl
     func onWelcome(_ welcome: WelcomeMessage) { MainActor.assumeIsolated { model?.onWelcome(key, welcome) } }
     func onTopicChanged(_ topic: String) { MainActor.assumeIsolated { model?.onTopic(key, topic) } }
     func onTerminal(_ message: ServerMessage) { MainActor.assumeIsolated { model?.onTerminal(key, message) } }
+    func onNotify(_ message: NotifyMessage) { MainActor.assumeIsolated { model?.onNotify(key, message) } }
 }

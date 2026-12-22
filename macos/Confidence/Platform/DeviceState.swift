@@ -49,11 +49,9 @@ enum DeviceState {
     }
 }
 
-/// Local notifications while the app runs (no APNs, so no wake): a session needs you, or its turn ended.
-/// Clicking one opens the session.
+/// Local notifications while the app runs (no APNs, so no wake), when the server sends one: it does
+/// so only to the client you are using, or to every client once you have been away. Clicking one opens the session.
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
-    private var statuses: [String: [String: SessionStatus]] = [:]
-
     override init() {
         super.init()
         UNUserNotificationCenter.current().delegate = self
@@ -63,32 +61,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    /// Compares each server's sessions with the last ones seen and notifies about the changes that matter.
-    /// `looking` is the session on screen while the app is active, which needs no notification.
-    /// `onlyNeedsYou` leaves out finished turns.
-    func update(_ servers: [ServerState], enabled: (String) -> Bool, onlyNeedsYou: (String) -> Bool, looking: (server: String, session: String)?) {
-        for s in servers {
-            let now = Dictionary(s.sessions.map { ($0.id, $0.status) }, uniquingKeysWith: { _, last in last })
-            // The first look at a server only records, so starting the app doesn't notify about old news.
-            if let before = statuses[s.key], enabled(s.key) {
-                let finished = !onlyNeedsYou(s.key)
-                for session in s.sessions {
-                    guard let was = before[session.id], was != session.status else { continue }
-                    if let looking, looking.server == s.key, looking.session == session.id { continue }
-                    let body: String? = switch session.status {
-                    case .waiting: "Needs you"
-                    case .idle where was == .running && finished: "Finished"
-                    case .error where was == .running: "Turn failed"
-                    default: nil
-                    }
-                    if let body { post(title: session.title, body: body, server: s.key, session: session.id) }
-                }
-            }
-            statuses[s.key] = now
-        }
-    }
-
-    private func post(title: String, body: String, server: String, session: String) {
+    func post(title: String, body: String, server: String, session: String) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

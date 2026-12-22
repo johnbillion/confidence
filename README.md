@@ -105,10 +105,16 @@ one, the app and server work as normal but send no notifications.
 4. Rebuild and install the app (`./gradlew :app:installDebug`). It registers for push each time it
    connects to a server.
 
-The server sends a push when a session needs an approval or finishes a turn. The app shows it
-only when it isn't on screen. Two server settings control this, and also the macOS and web apps'
-own notifications: `push.enabled` turns notifications off, and `push.onlyNeedsYou` keeps only the
-ones for a session that needs you (an approval, a question or a failed turn).
+### Which device is notified
+
+The server notifies you when a session needs an approval or finishes a turn. It goes only to the
+app you are using: the phone app while it's open, or the Mac app or a browser tab while it's in
+front and you've used it in the last 5 minutes. If that app is showing the session already, there's
+no notification. When you aren't using any of them, the server waits 30 seconds and then notifies
+every device. If you open an app in that time, the notification shows there instead.
+
+Two server settings control this: `push.enabled` turns notifications off, and `push.onlyNeedsYou`
+keeps only the ones for a session that needs you (an approval, a question or a failed turn).
 
 ## Use the web app
 
