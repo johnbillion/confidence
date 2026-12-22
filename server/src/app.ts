@@ -22,7 +22,8 @@ import { acpFactory } from './agents/acp.ts';
 import { fakeFactory } from './agents/fake.ts';
 import { FcmSender, type PushSender } from './push.ts';
 import { Notifications, type NotificationTiming } from './notifications.ts';
-import type { NotifyMessage } from './generated/protocol.ts';
+import type { NotificationKind, NotifyMessage } from './generated/protocol.ts';
+import { endingQuestion, lastReply } from './questions.ts';
 import type { Tailscale } from './auth/tailscale.ts';
 import { ensureHome, commitAll } from './home.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
@@ -267,10 +268,19 @@ export class App {
 
   private async afterTurn(s: SessionRecord, outcome: string) {
     if (!s.projectId) await commitAll(this.homeProjectPath, `After a turn in "${s.title}"`).catch(() => false);
-    await this.notify(s, outcome === 'completed' ? 'Finished' : `Turn ${outcome}`, 'turnEnded', outcome === 'failed');
+    // A question asked in plain text, not through the agent's question tool, needs you too.
+    const question = outcome === 'completed' ? this.questionAsked(s.id) : undefined;
+    if (question) await this.notify(s, question, 'question');
+    else await this.notify(s, outcome === 'completed' ? 'Finished' : `Turn ${outcome}`, 'turnEnded', outcome === 'failed');
   }
 
-  private async notify(s: Session, body: string, kind: 'approval' | 'turnEnded', needsYou = kind === 'approval') {
+  private questionAsked(sessionId: string): string | undefined {
+    const recent = this.events.read(sessionId, Math.max(0, this.events.currentSequence(sessionId) - 500));
+    const reply = lastReply(recent);
+    return reply ? endingQuestion(reply) : undefined;
+  }
+
+  private async notify(s: Session, body: string, kind: NotificationKind, needsYou = kind !== 'turnEnded') {
     if (!this.settings.get<boolean>('push.enabled')) return;
     if (!needsYou && this.settings.get<boolean>('push.onlyNeedsYou')) return;
     await this.notifications.notify({ sessionId: s.id, title: s.title, body, kind });

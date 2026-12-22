@@ -529,7 +529,8 @@ export type NotifyMessage = {
   kind: NotificationKind;
 };
 
-export type NotificationKind = "approval" | "turnEnded";
+/** `question` is a turn whose last message asks you something in plain text. */
+export type NotificationKind = "approval" | "question" | "turnEnded";
 
 export type ErrorMessage = {
   type: "error";
@@ -2733,8 +2734,10 @@ export const schemaTypes: Record<string, unknown> = {
   },
   "NotificationKind": {
     "type": "string",
+    "description": "`question` is a turn whose last message asks you something in plain text.",
     "enum": [
       "approval",
+      "question",
       "turnEnded"
     ]
   },

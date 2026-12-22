@@ -289,7 +289,7 @@ test('push notifications go out, and tokens Firebase rejects are dropped', async
   }
 });
 
-test('with push.onlyNeedsYou on, a finished turn sends no push, but a failed turn and an approval do', async () => {
+test('with push.onlyNeedsYou on, a finished turn sends no push, but a failed turn, an approval and a question asked in plain text do', async () => {
   const s = await startServer({ notificationTiming: { delayMs: 0 } });
   try {
     const local = await s.local();
@@ -303,12 +303,15 @@ test('with push.onlyNeedsYou on, a finished turn sends no push, but a failed tur
     await waitForEvent(s.app, failed, turnEnded);
     const asks = newId('s-');
     await local.run('sessions.create', { sessionId: asks, prompt: script([{ approval: 'deploy' }]) });
-    await waitUntil(() => s.push.sent.length >= 2);
-    // A turn's push waits for the home folder's commit, so the two can arrive in either order.
+    const askedInText = newId('s-');
+    await local.run('sessions.create', { sessionId: askedInText, prompt: script([{ text: 'The build is ready.\n\nShall I deploy it?' }]) });
+    await waitUntil(() => s.push.sent.length >= 3);
+    // A turn's push waits for the home folder's commit, so they can arrive in any order.
     const sent = s.push.sent.map((p) => [p.notification.sessionId, p.notification.kind, p.notification.body]).sort();
     assert.deepEqual(sent, [
       [failed, 'turnEnded', 'Turn failed'],
       [asks, 'approval', 'deploy'],
+      [askedInText, 'question', 'Shall I deploy it?'],
     ].sort());
   } finally {
     await s.close();

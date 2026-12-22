@@ -101,7 +101,7 @@
     {"id": "f-1", "name": "screenshot.png", "mimeType": "image/png", "size": 8, "path": "/home/me/.confidence/attachments/s-1/f-1/screenshot.png"}
   ],
   "TurnOutcome": ["completed", "interrupted", "failed"],
-  "NotificationKind": ["approval", "turnEnded"],
+  "NotificationKind": ["approval", "question", "turnEnded"],
   "PlanStatus": ["pending", "inProgress", "completed"],
   "PlanEntry": [
     {"text": "Reproduce the failure", "status": "completed"}

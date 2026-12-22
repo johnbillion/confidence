@@ -699,9 +699,11 @@ data class NotifyMessage(
     val kind: NotificationKind,
 ) : ServerMessage
 
+/** `question` is a turn whose last message asks you something in plain text. */
 @Serializable
 enum class NotificationKind(val wire: String) {
     @SerialName("approval") Approval("approval"),
+    @SerialName("question") Question("question"),
     @SerialName("turnEnded") TurnEnded("turnEnded");
 }
 

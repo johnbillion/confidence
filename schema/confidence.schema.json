@@ -1704,8 +1704,10 @@
     },
     "NotificationKind": {
       "type": "string",
+      "description": "`question` is a turn whose last message asks you something in plain text.",
       "enum": [
         "approval",
+        "question",
         "turnEnded"
       ]
     },

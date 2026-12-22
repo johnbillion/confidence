@@ -1,5 +1,6 @@
 import { createSign } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import type { NotificationKind } from './generated/protocol.ts';
 
 export interface PushNotification {
   title: string;
@@ -7,7 +8,7 @@ export interface PushNotification {
   sessionId?: string;
   /** Lets a device with several servers open the session on the right one. */
   serverId?: string;
-  kind: 'approval' | 'turnEnded';
+  kind: NotificationKind;
 }
 
 /** Firebase says this token will never work again, so the server forgets it. */
