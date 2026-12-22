@@ -101,7 +101,7 @@ object PushNotifications {
             .setContentText(data["body"])
             .setContentIntent(open)
             .setAutoCancel(true)
-            .setCategory(if (data["kind"] == "approval") Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
+            .setCategory(if (data["kind"] == "turnEnded") Notification.CATEGORY_STATUS else Notification.CATEGORY_REMINDER)
             .build()
         // One notification per session: a newer push for it replaces the last.
         nm.notify(tag, 0, notification)

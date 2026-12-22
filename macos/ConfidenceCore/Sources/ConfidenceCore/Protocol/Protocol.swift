@@ -2001,8 +2001,10 @@ public struct NotifyMessage: Codable, Hashable, Sendable {
     }
 }
 
+/// `question` is a turn whose last message asks you something in plain text.
 public enum NotificationKind: String, Codable, Hashable, Sendable, CaseIterable {
     case approval = "approval"
+    case question = "question"
     case turnEnded = "turnEnded"
 }
 
