@@ -328,6 +328,18 @@ test('with push.onlyNeedsYou on, a finished turn sends no push, but a failed tur
   }
 });
 
+test('a reply that ends with a question leaves the session waiting until you answer', async () => {
+  const id = await create(script([{ text: 'The build is ready.\n\nShall I deploy it?' }]));
+  await waitUntil(() => server.app.store.getSession(id)?.status === 'waiting');
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: 'yes' });
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: yes');
+  await waitUntil(() => server.app.store.getSession(id)?.status === 'idle');
+
+  const statement = await create(script([{ text: 'Deployed. Why did it take so long? The cache was cold.' }]));
+  await waitForEvent(server.app, statement, turnEnded);
+  await waitUntil(() => server.app.store.getSession(statement)?.status === 'idle');
+});
+
 test('the client you are using gets a notify message on its socket, and nothing goes out by push', async () => {
   const s = await startServer();
   try {

@@ -115,7 +115,8 @@ every device. If you open an app in that time, the notification shows there inst
 
 Two server settings control this: `push.enabled` turns notifications off, and `push.onlyNeedsYou`
 keeps only the ones for a session that needs you (an approval, a question or a failed turn). A
-question counts whether the agent asks it with its question tool or just ends its reply with one.
+question counts whether the agent asks it with its question tool or just ends its reply with one,
+and either way the session shows as waiting for you until you reply.
 
 ## Use the web app
 
