@@ -76,6 +76,9 @@ export class Dispatcher {
   private async guard(sessionId: string, spec: OperationSpec, input: Record<string, unknown>): Promise<string> {
     const session = this.app.store.getSession(sessionId);
     if (!session) throw new OpError('denied', 'The calling session no longer exists');
+    if (spec.name === 'sessions.settle' && input.sessionId !== sessionId) {
+      throw new OpError('denied', 'Agents may settle only their own session');
+    }
     if (spec.agent === 'deny') throw new OpError('denied', `Agents may not run ${spec.name}`);
     if (spec.name === 'settings.set') {
       const def = this.app.settings.definition(String(input.key), String(input.scope));

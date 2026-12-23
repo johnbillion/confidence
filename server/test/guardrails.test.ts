@@ -107,3 +107,35 @@ test('Codex and ACP sessions do not get the settings tools', async () => {
   }
   agentClient.close();
 });
+
+test('an agent can settle its own session with Undo, but not another session', async () => {
+  const { agentClient, sessionId } = await agentSession();
+  const other = await agentSession();
+  try {
+    const refused = await agentClient.command('sessions.settle', { sessionId: other.sessionId });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.error?.code, 'denied');
+    assert.notEqual(server.app.store.getSession(other.sessionId)?.status, 'settled');
+    const settled = await agentClient.command('sessions.settle', { sessionId });
+    assert.equal(settled.ok, true);
+    assert.equal(server.app.store.getSession(sessionId)?.status, 'settled');
+    assert.equal(settled.undo?.actor, 'agent');
+    assert.ok(!server.app.events.read(sessionId, 0).some(e => e.body.type === 'approvalRequested'));
+    await phone.run('undo.run', { undoId: settled.undo!.undoId });
+    assert.equal(server.app.store.getSession(sessionId)?.status, 'idle');
+  } finally {
+    agentClient.close();
+    other.agentClient.close();
+  }
+});
+
+test('an agent can settle itself during a running turn', async () => {
+  const { agentClient, sessionId } = await agentSession();
+  try {
+    await phone.run('sessions.send', { sessionId, messageId: newId(), text: script([{ hang: true }]) });
+    const result = await agentClient.command('sessions.settle', { sessionId });
+    assert.equal(result.ok, true);
+    assert.equal(server.app.store.getSession(sessionId)?.status, 'settled');
+    assert.equal(server.app.runtime.isTurnActive(sessionId), false);
+  } finally { agentClient.close(); }
+});

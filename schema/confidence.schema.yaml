@@ -1350,8 +1350,8 @@ x-operations:
   sessions.settle:
     kind: reversible
     undo: sessions.reopen
-    agent: deny
-    description: Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.
+    agent: allow
+    description: Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it. Agents may settle only their own session; this stops their current turn too.
     input:
       type: object
       properties:
