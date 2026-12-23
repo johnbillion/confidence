@@ -88,6 +88,10 @@ const migrations: string[] = [
   `,
   `ALTER TABLE sessions ADD COLUMN title_source TEXT NOT NULL DEFAULT 'prompt';`,
   `ALTER TABLE sessions ADD COLUMN schedule TEXT;`,
+  `
+  UPDATE sessions SET config = json_remove(config, '$.permissions'), next_config = json_remove(next_config, '$.permissions');
+  DELETE FROM settings WHERE key = 'defaults.permissions';
+  `,
 ];
 
 export type Db = DatabaseSync;

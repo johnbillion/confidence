@@ -94,7 +94,8 @@ in `server/src/agents/fake.ts`.
 - ACP agents can also be listed in `~/.confidence/acp-agents.json`.
 - On the server the CLI authenticates with `~/.confidence/local-token`. In agent sessions it uses
   the session's own token, so the agent guard rails apply.
-- Sessions that run Codex or ACP agents with approvals off don't get the settings tools.
+- Every agent runs without asking before edits and commands. Sessions that run Codex or ACP
+  agents don't get the settings tools, because those agents never ask before running a tool.
 - The "No project" folder has its own `AGENTS.md` (Claude gets the same text as extra
   instructions, there is no `CLAUDE.md`), `skills/` and `memory/`. It is a git repository and the
   server commits after each turn.
@@ -133,6 +134,7 @@ in `server/src/agents/fake.ts`.
 - `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
 - `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
   the QR code as terminal text and as a PNG, and the pairing message printed at start.
+- `test/db.test.ts`: database migrations that change stored data.
 
 ## Android
 

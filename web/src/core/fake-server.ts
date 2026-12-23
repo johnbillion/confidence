@@ -293,7 +293,7 @@ export class FakeServer implements Transport {
   }
 
   private mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
-    const out: AgentConfig = { agent: patch.agent ?? base.agent, permissions: patch.permissions ?? base.permissions };
+    const out: AgentConfig = { agent: patch.agent ?? base.agent };
     const model = patch.model === undefined ? base.model : patch.model || undefined;
     const effort = patch.effort === undefined ? base.effort : patch.effort || undefined;
     if (model) out.model = model;
@@ -302,7 +302,7 @@ export class FakeServer implements Transport {
   }
 
   private sameConfig(a: AgentConfig, b: AgentConfig) {
-    return a.agent === b.agent && a.model === b.model && a.effort === b.effort && a.permissions === b.permissions;
+    return a.agent === b.agent && a.model === b.model && a.effort === b.effort;
   }
 
   /** Runs an operation on the model. Returns the output and, for reversible ones, [undo input, description]. */
@@ -377,7 +377,7 @@ export class FakeServer implements Transport {
           ...(s('projectId') ? { projectId: s('projectId')! } : {}),
           title: (prompt.split('\n')[0] ?? '').slice(0, 60),
           status: scheduled ? 'scheduled' : 'running',
-          config: this.mergeConfig({ agent: 'claude', permissions: 'ask' }, patch),
+          config: this.mergeConfig({ agent: 'claude' }, patch),
           createdAt: now,
           lastActivityAt: now,
           lastSequence: 0,
@@ -402,7 +402,7 @@ export class FakeServer implements Transport {
         const { nextConfig: _n, ...rest } = x;
         const updated: Session = this.sameConfig(next, x.config) ? rest : { ...rest, nextConfig: next };
         this.sessions.set(x.id, updated);
-        const undoPatch: AgentConfigPatch = { agent: before.agent, model: before.model ?? '', effort: before.effort ?? '', permissions: before.permissions };
+        const undoPatch: AgentConfigPatch = { agent: before.agent, model: before.model ?? '', effort: before.effort ?? '' };
         return [{ session: updated }, [{ sessionId: x.id, config: undoPatch }, 'Changed settings']];
       }
       case 'sessions.schedule': {

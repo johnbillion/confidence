@@ -63,7 +63,7 @@
     {"type": "agentState", "state": "crashed", "detail": "exit code 1"}
   ],
   "ConfigChangedEvent": [
-    {"type": "configChanged", "config": {"agent": "codex", "model": "gpt-6", "permissions": "ask"}, "pending": true}
+    {"type": "configChanged", "config": {"agent": "codex", "model": "gpt-6"}, "pending": true}
   ],
   "TitleChangedEvent": [
     {"type": "titleChanged", "title": "Fix the upload test"}

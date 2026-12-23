@@ -2,14 +2,13 @@
   "ErrorInfo": [
     {"code": "not_found", "message": "No session with id s-1"}
   ],
-  "PermissionMode": ["ask", "acceptEdits", "full"],
   "AgentConfig": [
-    {"agent": "claude", "model": "claude-opus-5-5", "effort": "high", "permissions": "ask"},
-    {"agent": "codex", "permissions": "full"}
+    {"agent": "claude", "model": "claude-opus-5-5", "effort": "high"},
+    {"agent": "codex"}
   ],
   "AgentConfigPatch": [
     {"model": "gpt-6"},
-    {"agent": "codex", "model": "gpt-6", "effort": "medium", "permissions": "acceptEdits"},
+    {"agent": "codex", "model": "gpt-6", "effort": "medium"},
     {}
   ],
   "AgentModel": [
@@ -64,7 +63,7 @@
       "projectId": "p-1",
       "title": "Fix the flaky upload test",
       "status": "running",
-      "config": {"agent": "claude", "model": "claude-opus-5-5", "effort": "high", "permissions": "ask"},
+      "config": {"agent": "claude", "model": "claude-opus-5-5", "effort": "high"},
       "createdAt": 1766188800000,
       "lastActivityAt": 1766188900000,
       "lastSequence": 42
@@ -73,8 +72,8 @@
       "id": "s-2",
       "title": "Plan the week",
       "status": "settled",
-      "config": {"agent": "codex", "permissions": "acceptEdits"},
-      "nextConfig": {"agent": "claude", "permissions": "acceptEdits"},
+      "config": {"agent": "codex"},
+      "nextConfig": {"agent": "claude"},
       "createdAt": 1766188800000,
       "lastActivityAt": 1766188900000,
       "lastSequence": 7,
@@ -86,7 +85,7 @@
       "id": "s-3",
       "title": "Summarise yesterday's commits",
       "status": "scheduled",
-      "config": {"agent": "claude", "permissions": "ask"},
+      "config": {"agent": "claude"},
       "createdAt": 1766188800000,
       "lastActivityAt": 1766188800000,
       "lastSequence": 0,

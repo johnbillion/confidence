@@ -287,7 +287,7 @@ Every server and client feature, settings included, is an operation in one regis
 
 - Each operation has a kind: read, create, change, reversible or permanent (see Undo and confirmation).
 - Read runs freely. Reversible actions never need approval; they run and show Undo. The exception is an agent changing a setting, which always asks first (see Settings). Permanent always asks for your confirmation in a client, through the same approval flow as agent tool calls.
-- An agent can never change guard rails or its own permission level.
+- An agent can never change guard rails.
 - Every operation run by an agent is recorded in an audit log with the session that ran it, viewable in the clients.
 - Permanent operations support a dry run that shows what would be lost.
 
@@ -303,8 +303,8 @@ Every server and client feature, settings included, is an operation in one regis
 1. [x] Reversible operations run without approval and show Undo
 1. [x] Permanent operations always ask for confirmation in a client
 1. [x] An agent changing any setting always asks first, checked server-side before the operation runs
-1. [x] Codex and ACP sessions with approvals off do not get the settings tools
-1. [x] Agents can never change guard rails or their own permissions
+1. [x] Codex and ACP sessions do not get the settings tools, since they never ask before running a tool
+1. [x] Agents can never change guard rails
 1. [x] Audit log of agent-run operations
 
 ## Settings
@@ -323,12 +323,12 @@ Every setting, server or device, is a typed entry on the server that explains it
 
 One server-side check sits in front of every agent tool call. When a call looks like a settings change, the server pauses it and asks you to confirm in the clients. It is not foolproof, but it catches ordinary mistakes and careless agents.
 
-- **Where it runs:** in the adapter layer, before the agent’s tool runs. Claude: the Agent SDK’s `canUseTool` callback or a PreToolUse hook. Codex and ACP: their approval requests, when the session’s approval mode sends them.
+- **Where it runs:** in the adapter layer, before the agent’s tool runs. Claude: a PreToolUse hook (sessions run with `bypassPermissions`, so the SDK's `canUseTool` callback is not called for ordinary tools). Codex and ACP never ask, so they have no such point (see Known gaps).
 - **What it catches:** calls to the app’s own settings operations through the CLI or MCP, and shell commands or file edits that touch the server’s config, database or settings paths.
 - **The confirmation:** goes through the normal approval flow, showing the session, the setting, and its before and after values. Device setting changes are confirmed on that device; server setting changes on any client.
 - **Changes from a client screen:** apply directly. Only changes coming from an agent session are checked.
 - **History and undo:** every change records who made it (a device or a session) and can be reverted from a client.
-- **Known gaps:** an agent that deliberately hides what it is doing can get past a pattern check, and Codex and ACP agents with approvals off may never ask before running a tool, so those sessions do not get the settings tools at all.
+- **Known gaps:** an agent that deliberately hides what it is doing can get past a pattern check, and Codex and ACP agents never ask before running a tool, so those sessions do not get the settings tools at all.
 
 **Status**
 
@@ -370,7 +370,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - One shared event model: messages, reasoning, tool calls and results, file changes, plans and todos, approvals and questions, turn start and end.
 - Send a message; send during a turn (steer or queue); stop a turn; force stop.
 - Answer approvals and questions from any client.
-- Choose model, permission mode and working directory per session.
+- Choose model and working directory per session. There is no permission mode: every agent runs without asking before edits and commands (Claude with `bypassPermissions`, Codex with approval policy `never` and full access, ACP agents get the first allow option). Agents still ask questions, and permanent operations and setting changes still ask for confirmation.
 - Background status: when a turn ends while the agent is waiting on background work (a shell command or a watcher, for example one waiting on a pull request's checks), the session shows `background` instead of `idle`, and goes to `idle` when that work ends. A task the agent left running without waiting on it (an emulator, a dev server) doesn't count. Claude sessions get an in-process `wait_for_tasks` tool, and the agent calls it with the task ids it is waiting on. Those tasks count until they leave the SDK's `background_tasks_changed` set; tasks marked `ambient` can't be waited on. Background subagents (`local_agent` tasks) count without the tool, because each one reports back and starts a new turn, and agents don't think to call it for them. If the agent doesn't call the tool and no subagent is running, the session shows `idle`. Codex and ACP agents have no equivalent, so their sessions never show it. Decided against a `trashed` status: trash stays the separate `trashedAt` field.
 
 **Status**
@@ -393,15 +393,16 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 1. [x] Approvals and questions answered from the client (server side)
 1. [x] App UI for approvals and questions
+1. [x] No permission choice: every session runs as "Never ask". The `permissions` field, the Permissions section of the agent dropdown on Android, web and macOS, and the `defaults.permissions` setting are gone, and a database migration drops them from stored sessions and settings
 
 **Session flow (modelled on T3 Code)**
 
 Sessions are cheap and short-lived: pick a project, type a prompt, send, and mark it settled when done. Starting or closing one never goes through a settings form.
 
-- **Start:** choose a project (the last one used is preselected), type, send. Agent, model, effort and permissions default to the project’s last choice.
+- **Start:** choose a project (the last one used is preselected), type, send. Agent, model and effort default to the project’s last choice.
 - **Title:** generated from the first prompt; editable.
 - **No project:** a session can start without choosing a project. It runs in one fixed hidden folder in the home folder on the server, shared by every session without a project. That folder holds its own AGENTS.md (read by Claude, Codex and ACP agents), skills and memory files, so those sessions keep what they learn. It is a git repository with a commit after each turn, so changes to memory and instructions can be undone. It shows in the session list as “No project” and can’t be removed.
-- **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s header, as a pill under the title, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
+- **Session options:** agent, model and effort can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s header, as a pill under the title, never in or attached to the message box. Model and effort changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
 - **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it. Settling has Undo, which reopens the session (`sessions.reopen`) without starting the agent; the closed terminals stay closed. On Android, swiping a session left to right in a session list settles it. Swiping a settled session left to right unsettles it, and right to left moves it to the trash. Swiping an active session right to left has no action yet. A settled session's menu has Unsettle in place of Settle. A scheduled session that hasn't started can't be settled: its menu has no Settle, and swiping it left to right cancels it (moves it to the trash, with Undo).
 - **Delete:** a separate action from the list (context menu on macOS; on Android, the session menu, or a right-to-left swipe on a settled session). It moves the session to the trash, with Undo; deleting it for good from the trash asks first.
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
@@ -418,8 +419,8 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] It holds its own AGENTS.md (no CLAUDE.md), skills and memory files
 1. [x] It is a git repo with a commit after each turn
 1. [x] It shows as "No project" and cannot be removed
-1. [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
-1. [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
+1. [x] Agent, model and effort changeable at start and any time; changes apply from the next turn
+1. [x] App: those three behind one small dropdown in the session toolbar, never in or attached to the message box
 1. [x] App: the dropdown moves out of the crowded top bar to a pill under the session title, next to a project pill
 1. [x] Changing agent mid-session continues on the new agent by replaying history
 1. [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
@@ -434,7 +435,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
 1. [x] App: a settled session's menu has Unsettle (`sessions.reopen`) in place of Settle; in a session list, swipe a settled session left to right to unsettle it and right to left to delete it
 1. [x] App: an unsent message in an existing session is saved and put back in the message box
-1. [x] App: a new session's agent, model, effort and permissions start from the server's `defaults.*` settings (not yet the project's last choice, as Start above says)
+1. [x] App: a new session's agent, model and effort start from the server's `defaults.*` settings (not yet the project's last choice, as Start above says)
 1. [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
 1. [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
 1. [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
@@ -736,6 +737,7 @@ The web app has the same features and behaviour as the Android app. This section
 1. [x] MIT license in `LICENSE`
 1. [x] README trimmed of technical detail: install internals, pairing link format, MCP and token details
 1. [x] README shows screenshots of the session list, a reply and an approval, taken from the Android app on the emulator against the fake server with sample data, in `docs/screenshots`. They were first taken from the web app, which doesn't follow the design spec yet, so they showed an old look
+1. [ ] Replace the README's approval screenshot (a session waiting for you to allow a command) with a question, since agents no longer ask before running commands
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
 1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
 
