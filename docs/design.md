@@ -352,3 +352,11 @@ Settings with a fixed set of values use native selects. The schedule session pic
 radio inputs with clickable row labels and browser-provided arrow-key navigation.
 
 CI waits use a blue tone (light accent #005AC1, container #D8E2FF; dark accent #ADC6FF, container #004494), a checks icon in a badge with alternating 4px and 12px corners, and “Waiting for CI”. The subtitle and chat note explain that checks are pending and the agent continues when they finish.
+
+
+Server-side workflow watches use the same CI badge, label and session note as native CI waits,
+for every agent provider. An active turn or a request for the user's input takes precedence.
+At rest, any pending workflow watch keeps the session in CI; finishing or cancelling the last
+one restores other native background work or idle. Pending watches restore CI after a restart
+even when no agent process survived. A completed watch can start its follow-up turn from CI;
+it waits for native background tasks rather than treating its own CI badge as a blocker.

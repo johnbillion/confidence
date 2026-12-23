@@ -122,6 +122,7 @@ test('the MCP server exposes the operations agents may run', async () => {
   await waitForEvent(server.app, sessionId, turnEnded);
   const mcp = await startMcp(sessionId);
   try {
+    assert.match(mcp.getInstructions() ?? '', /workflows_watch/);
     const { tools } = await mcp.listTools();
     const names = tools.map((t) => t.name).sort();
     assert.deepEqual(names, agentTools(true).map((s) => toolName(s.name)).sort());

@@ -237,6 +237,7 @@ export class Store {
   }
 
   deleteSession(id: string): void {
+    this.db.prepare('DELETE FROM workflow_watches WHERE session_id = ?').run(id);
     this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
   }
 

@@ -46,7 +46,7 @@ export interface AgentStartOptions {
   /** Extra environment: PATH with the confidence CLI, CONFIDENCE_TOKEN, CONFIDENCE_URL. */
   env: Record<string, string>;
   mcp: McpLaunch;
-  /** Instructions to add, for agents that do not read AGENTS.md themselves. */
+  /** App-wide instructions, plus home folder guidance for agents that do not read AGENTS.md. */
   instructions?: string;
   /** Where files attached to messages are saved, outside the working folder. */
   attachmentsDir?: string;

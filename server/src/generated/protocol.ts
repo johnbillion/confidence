@@ -9,6 +9,20 @@ export type ErrorInfo = {
   message: string;
 };
 
+export type WorkflowWatchState = "watching" | "passed" | "failed" | "blocked" | "superseded" | "cancelled";
+
+/** A persistent watch of the checks on one GitHub pull request commit. */
+export type WorkflowWatch = {
+  id: string;
+  sessionId: string;
+  repo: string;
+  pullRequest: number;
+  headSha: string;
+  state: WorkflowWatchState;
+  detail: string;
+  createdAt: number;
+};
+
 /** Agents always run without asking before edits and commands. */
 export type AgentConfig = {
   /** Agent id, for example `claude`, `codex`, `acp:gemini` or `fake`. */
@@ -1018,6 +1032,41 @@ export type AuditListOutput = {
   entries: AuditEntry[];
 };
 
+export type WorkflowsWatchInput = {
+  sessionId?: string;
+  repo: string;
+  pullRequest: number;
+  headSha: string;
+};
+
+export type WorkflowsWatchOutput = {
+  watch: WorkflowWatch;
+};
+
+export type WorkflowsListInput = {
+  sessionId?: string;
+};
+
+export type WorkflowsListOutput = {
+  watches: WorkflowWatch[];
+};
+
+export type WorkflowsCancelInput = {
+  watchId: string;
+};
+
+export type WorkflowsCancelOutput = {
+  watch: WorkflowWatch;
+};
+
+export type WorkflowsResumeInput = {
+  watchId: string;
+};
+
+export type WorkflowsResumeOutput = {
+  watch: WorkflowWatch;
+};
+
 export type OperationKind = "read" | "change" | "create" | "reversible" | "permanent";
 export type AgentPolicy = "allow" | "ask" | "deny";
 
@@ -1065,6 +1114,10 @@ export interface OperationMap {
   "undo.run": { input: UndoRunInput; output: UndoRunOutput };
   "commands.receipts": { input: CommandsReceiptsInput; output: CommandsReceiptsOutput };
   "audit.list": { input: AuditListInput; output: AuditListOutput };
+  "workflows.watch": { input: WorkflowsWatchInput; output: WorkflowsWatchOutput };
+  "workflows.list": { input: WorkflowsListInput; output: WorkflowsListOutput };
+  "workflows.cancel": { input: WorkflowsCancelInput; output: WorkflowsCancelOutput };
+  "workflows.resume": { input: WorkflowsResumeInput; output: WorkflowsResumeOutput };
 }
 export type OperationName = keyof OperationMap;
 
@@ -1125,6 +1178,10 @@ export const operations: Record<OperationName, OperationSpec> = {
   "undo.run": {"name":"undo.run","kind":"change","agent":"ask","setting":false,"description":"Undo an earlier action from the undo history.","inputType":"UndoRunInput","outputType":"UndoRunOutput"},
   "commands.receipts": {"name":"commands.receipts","kind":"read","agent":"deny","setting":false,"description":"Which of these command ids the server has received. Clients call this after reconnecting and resend the rest.","inputType":"CommandsReceiptsInput","outputType":"CommandsReceiptsOutput"},
   "audit.list": {"name":"audit.list","kind":"read","agent":"allow","setting":false,"description":"Audit log of operations run by agents, newest first.","inputType":"AuditListInput","outputType":"AuditListOutput"},
+  "workflows.watch": {"name":"workflows.watch","kind":"create","agent":"allow","setting":false,"removedBy":"workflows.cancel","description":"Watch a GitHub PR's checks persistently, including after this turn or a server restart. Use after opening or updating a PR, and again after a CI retry. Requires authenticated gh on the Confidence server. Supply owner/repo, PR number and the full latest head SHA. Confidence sends a follow-up message to this session on failure, stable completion, changed head, missing checks or blocked access. Registration is not a CI pass; report it as pending until the result is verified.","inputType":"WorkflowsWatchInput","outputType":"WorkflowsWatchOutput"},
+  "workflows.list": {"name":"workflows.list","kind":"read","agent":"allow","setting":false,"description":"List workflow watches and their latest observed result for this session. Agents may access only their own session.","inputType":"WorkflowsListInput","outputType":"WorkflowsListOutput"},
+  "workflows.cancel": {"name":"workflows.cancel","kind":"reversible","agent":"allow","setting":false,"undo":"workflows.resume","description":"Cancel a workflow watch. Agents may cancel only their own watches. This does not cancel GitHub's workflow runs.","inputType":"WorkflowsCancelInput","outputType":"WorkflowsCancelOutput"},
+  "workflows.resume": {"name":"workflows.resume","kind":"change","agent":"deny","setting":false,"description":"Restore a cancelled workflow watch. Used by Undo.","inputType":"WorkflowsResumeInput","outputType":"WorkflowsResumeOutput"},
 };
 
 /** Every named type, for runtime validation. */
@@ -1143,6 +1200,57 @@ export const schemaTypes: Record<string, unknown> = {
     "required": [
       "code",
       "message"
+    ]
+  },
+  "WorkflowWatchState": {
+    "type": "string",
+    "enum": [
+      "watching",
+      "passed",
+      "failed",
+      "blocked",
+      "superseded",
+      "cancelled"
+    ]
+  },
+  "WorkflowWatch": {
+    "type": "object",
+    "description": "A persistent watch of the checks on one GitHub pull request commit.",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "sessionId": {
+        "type": "string"
+      },
+      "repo": {
+        "type": "string"
+      },
+      "pullRequest": {
+        "type": "integer"
+      },
+      "headSha": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/$defs/WorkflowWatchState"
+      },
+      "detail": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "id",
+      "sessionId",
+      "repo",
+      "pullRequest",
+      "headSha",
+      "state",
+      "detail",
+      "createdAt"
     ]
   },
   "AgentConfig": {
@@ -4243,6 +4351,108 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "entries"
+    ]
+  },
+  "WorkflowsWatchInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "repo": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+      },
+      "pullRequest": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "headSha": {
+        "type": "string",
+        "pattern": "^[a-fA-F0-9]{40}$"
+      }
+    },
+    "required": [
+      "repo",
+      "pullRequest",
+      "headSha"
+    ]
+  },
+  "WorkflowsWatchOutput": {
+    "type": "object",
+    "properties": {
+      "watch": {
+        "$ref": "#/$defs/WorkflowWatch"
+      }
+    },
+    "required": [
+      "watch"
+    ]
+  },
+  "WorkflowsListInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      }
+    }
+  },
+  "WorkflowsListOutput": {
+    "type": "object",
+    "properties": {
+      "watches": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/WorkflowWatch"
+        }
+      }
+    },
+    "required": [
+      "watches"
+    ]
+  },
+  "WorkflowsCancelInput": {
+    "type": "object",
+    "properties": {
+      "watchId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "watchId"
+    ]
+  },
+  "WorkflowsCancelOutput": {
+    "type": "object",
+    "properties": {
+      "watch": {
+        "$ref": "#/$defs/WorkflowWatch"
+      }
+    },
+    "required": [
+      "watch"
+    ]
+  },
+  "WorkflowsResumeInput": {
+    "type": "object",
+    "properties": {
+      "watchId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "watchId"
+    ]
+  },
+  "WorkflowsResumeOutput": {
+    "type": "object",
+    "properties": {
+      "watch": {
+        "$ref": "#/$defs/WorkflowWatch"
+      }
+    },
+    "required": [
+      "watch"
     ]
   }
 };

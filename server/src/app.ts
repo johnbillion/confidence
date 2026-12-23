@@ -12,6 +12,8 @@ import { Settings, settingDefinitions } from './settings.ts';
 import { Terminals } from './terminals.ts';
 import { Runtime } from './runtime.ts';
 import { readUsageReset } from './usage-limits.ts';
+import { CONFIDENCE_INSTRUCTIONS } from './agents/instructions.ts';
+import { WorkflowWatches, type ReadPullRequestChecks } from './workflow-watches.ts';
 import { Scheduler } from './scheduler.ts';
 import { removeSessionAttachments } from './attachments.ts';
 import { Dispatcher } from './ops/dispatch.ts';
@@ -34,6 +36,7 @@ export interface AppOptions {
   notificationTiming?: Partial<NotificationTiming>;
   clock?: Clock;
   usageReset?: typeof readUsageReset;
+  workflowChecks?: ReadPullRequestChecks;
   eventLog?: Partial<EventLogOptions>;
   /** Replace the agent list (tests). */
   agents?: Map<string, AgentFactory>;
@@ -53,6 +56,7 @@ export class App {
   readonly terminals: Terminals;
   readonly runtime: Runtime;
   readonly scheduler: Scheduler;
+  readonly workflows: WorkflowWatches;
   readonly dispatcher: Dispatcher;
   readonly push: PushSender;
   readonly tailscale: Tailscale;
@@ -111,6 +115,7 @@ export class App {
       clock: this.clock,
       factory: (id) => this.agents.get(id),
       hosts: this.hosts,
+      workflowPending: (id) => this.workflows.hasPending(id),
       launch: (s, c) => this.launch(s, c),
       sessionChanged: (id) => this.changed('sessions', id),
       closeTerminals: (id) => {
@@ -120,6 +125,7 @@ export class App {
       onTurnEnded: (s, outcome, question) => this.afterTurn(s, outcome, question),
     });
     this.scheduler = new Scheduler(this);
+    this.workflows = new WorkflowWatches(this, o.workflowChecks);
     this.dispatcher = new Dispatcher(this);
   }
 
@@ -176,6 +182,7 @@ export class App {
     this.purgeTimer = setInterval(() => this.purgeTrash(), 60 * 60 * 1000);
     this.purgeTimer.unref();
     this.scheduler.start();
+    this.workflows.start();
   }
 
   get homeProjectPath(): string {
@@ -252,9 +259,9 @@ export class App {
     };
     const cwd = this.cwdFor(s);
     const isHome = cwd === this.homeProjectPath;
-    let instructions: string | undefined;
+    let instructions = CONFIDENCE_INSTRUCTIONS;
     // Claude reads CLAUDE.md, not AGENTS.md, and the home folder has only AGENTS.md.
-    if (isHome && config.agent === 'claude' && existsSync(join(cwd, 'AGENTS.md'))) instructions = readFileSync(join(cwd, 'AGENTS.md'), 'utf8');
+    if (isHome && config.agent === 'claude' && existsSync(join(cwd, 'AGENTS.md'))) instructions += '\n' + readFileSync(join(cwd, 'AGENTS.md'), 'utf8');
     // Forks keep pointing at their parent's files, so the agent may read the whole folder.
     mkdirSync(this.attachmentsPath, { recursive: true });
     return { cwd, config, env, mcp: { command: process.execPath, args: [cliPath, 'mcp'], env }, attachmentsDir: this.attachmentsPath, ...(instructions ? { instructions } : {}) };
@@ -336,6 +343,7 @@ export class App {
     if (this.purgeTimer) clearInterval(this.purgeTimer);
     this.notifications.close();
     this.scheduler.stop();
+    await this.workflows.stop();
     await this.runtime.shutdown(options.detachAgents);
     this.terminals.closeAll();
     this.events.close();

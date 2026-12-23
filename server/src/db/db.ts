@@ -95,6 +95,8 @@ const migrations: string[] = [
   `ALTER TABLE sessions ADD COLUMN last_interacted_at INTEGER NOT NULL DEFAULT 0;
    UPDATE sessions SET last_interacted_at = max(created_at, coalesce((SELECT max(at) FROM events WHERE session_id = sessions.id AND (json_extract(body, '$.type') = 'userMessage' OR (json_extract(body, '$.type') = 'approvalResolved' AND json_extract(body, '$.by') = 'user'))), created_at));`,
   `ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`,
+  `CREATE TABLE workflow_watches (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, data TEXT NOT NULL);
+   CREATE INDEX workflow_watches_session ON workflow_watches(session_id);`,
 ];
 
 export type Db = DatabaseSync;

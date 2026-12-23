@@ -1,4 +1,5 @@
 // MCP server on stdio, generated from the operation registry. Agent sessions get it by default.
+import { CONFIDENCE_INSTRUCTIONS } from '../agents/instructions.ts';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -48,7 +49,7 @@ export function agentTools(settingsAllowed: boolean): OperationSpec[] {
 export async function runMcp(): Promise<void> {
   const settingsAllowed = process.env.CONFIDENCE_SETTINGS_TOOLS !== '0';
   const tools = agentTools(settingsAllowed);
-  const server = new Server({ name: 'confidence', version: SERVER_VERSION }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'confidence', version: SERVER_VERSION }, { capabilities: { tools: {} }, instructions: CONFIDENCE_INSTRUCTIONS });
   let client: Promise<Client> | null = null;
   // A closed or failed connection is dropped, so the next attempt opens a new one (for example after a server restart).
   const connect = () => {
