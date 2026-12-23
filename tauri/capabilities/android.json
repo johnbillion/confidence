@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "What the bundled web app may call on Android.",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["device:default"]
+}

@@ -1,0 +1,13 @@
+[package]
+name = "tauri-plugin-device"
+version = "0.1.0"
+edition = "2021"
+publish = false
+# tauri-plugin's build script passes the Android project path to the app through this.
+links = "tauri-plugin-device"
+
+[dependencies]
+tauri = { version = "=2.13.1", features = [] }
+
+[build-dependencies]
+tauri-plugin = { version = "=2.8.1", features = ["build"] }

@@ -20,6 +20,10 @@ xcuserdata/
 web/dist/
 web/build/
 
-# Desktop (Tauri)
-desktop/src-tauri/target/
-desktop/src-tauri/gen/
+# Tauri app. gen/android is the app's Android project and is checked in; gen/schemas is built.
+tauri/target/
+tauri/plugins/*/target/
+tauri/gen/schemas/
+tauri/gen/android/app/google-services.json
+tauri/plugins/*/android/.tauri/
+tauri/plugins/*/android/build/

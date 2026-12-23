@@ -454,13 +454,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "confidence-desktop"
+name = "confidence"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-deep-link",
+ "tauri-plugin-device",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
 ]
@@ -3279,6 +3281,14 @@ dependencies = [
  "url",
  "windows-registry",
  "windows-result",
+]
+
+[[package]]
+name = "tauri-plugin-device"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]
