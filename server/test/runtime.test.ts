@@ -432,6 +432,22 @@ test('a turn that ends while no device has the session open leaves it unread, an
   }
 });
 
+test('a turn that leaves the session waiting on CI or background work leaves it read', async () => {
+  const s = await startServer();
+  try {
+    const local = await s.local();
+    for (const [step, status] of [[{ background: true }, 'background'], [{ background: true, reason: 'ci' }, 'ci']] as const) {
+      const id = newId('s-');
+      await local.run('sessions.create', { sessionId: id, prompt: script([step, { text: 'watching' }]), config: { agent: 'fake-steer' } });
+      await waitForEvent(s.app, id, turnEnded);
+      await waitUntil(() => s.app.store.getSession(id)?.status === status);
+      assert.equal(s.app.store.getSession(id)!.unread, false);
+    }
+  } finally {
+    await s.close();
+  }
+});
+
 test("the agent's title replaces the one made from the prompt", async () => {
   const id = await create(script([{ text: 'Done' }, { title: '  Fix the   login bug ' }]));
   await waitForEvent(server.app, id, turnEnded);
