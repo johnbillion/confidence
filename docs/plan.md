@@ -305,6 +305,7 @@ Every server and client feature, settings included, is an operation in one regis
 1. [x] Codex and ACP sessions do not get the settings tools, since they never ask before running a tool
 1. [x] Agents can never change guard rails
 1. [x] Audit log of agent-run operations
+1. [ ] Give agents the ability to settle their own session (`sessions.settle` is `agent: deny` today)
 
 ## Settings
 
