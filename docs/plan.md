@@ -8,10 +8,10 @@ and number.
 
 ## Scope
 
-A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu server, and native macOS and Android apps drive them over Tailscale.
+A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu server, and macOS and Android apps drive them over Tailscale.
 
 - **Server:** Linux only (Ubuntu), Node. Runs the agents and does most of the work.
-- **Clients:** native macOS (Swift) and native Android (Kotlin), supporting only the latest versions: macOS 26 and Android 17, plus a web app served by the server (see Web app). They are interfaces to the server and must cope with dropped connections. All have the same features; nothing is desktop-only.
+- **Clients:** one web app, served by the server to browsers (see Web app) and packaged with Tauri as the Android and Mac apps (see Tauri apps), supporting only the latest versions: macOS 26 and Android 17. Every client runs the same code, so features are built once and there is no parity between platforms to maintain; only what a browser can't do goes through each platform's native plugin. The clients are interfaces to the server and must cope with dropped connections. Nothing is desktop-only. The native Kotlin and Swift apps were removed.
 - **Agents:** Claude and Codex directly; other agents through ACP.
 - **Network:** Tailscale only. No relay, no public exposure.
 - **Users:** one person. No accounts, sharing or multi-user features.
@@ -35,7 +35,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 1. [x] Tests: server tests for the link, serve-config lookup, terminal QR text, PNG and start-up print, plus `server.pair` contract cases
 1. [x] Tests: Android unit tests for link parsing and bad links, and ZXing decoding of the exact QR text the server prints (a server test keeps that fixture in sync)
 1. [x] Tests: Compose `PairingTest` with a fake scanner (first run, scan, paste, deep link confirm, re-pair, cancel)
-1. [ ] Every client (Android, macOS, web) can show a paired server's pairing link and QR code from its settings (from `server.pair`), with Copy link and, where the platform allows, Share and Save image, so the next device can pair from it
+1. [ ] Every client can show a paired server's pairing link and QR code from its settings (from `server.pair`), with Copy link and, where the platform allows, Share and Save image, so the next device can pair from it
 1. [ ] Every client can disconnect from (unpair) a server in settings, even when it's the only one, which takes the app back to the first-run pairing screen. The web app can't remove the server it's served from, since that one comes from its own URL (open question: hide the action for it, or allow hiding it until re-added)
 1. [x] Every client's pairing link input also takes the server's web app URL (for example `https://box.tail1234.ts.net:7443/`). The app connects to it and takes the server's id and name from its welcome, so pairing again by link or URL updates the same server
 
@@ -76,20 +76,18 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 1. [x] Other agents via ACP (JSON-RPC over stdio)
 1. [x] Multi-server ready data model (everything keyed by server)
 1. [x] With one server the UI never mentions servers; a second server can be added in settings
-1. [ ] Android: hover (mouse, trackpad, stylus) and focus states (keyboard, D-pad) on everything clickable or focusable, and anything clickable reachable from the keyboard
 1. [x] Web: hover and `:focus-visible` states on everything clickable or focusable, and anything clickable reachable from the keyboard
 1. [x] macOS: hover and focus states on everything clickable or focusable (PR #25)
 1. [x] Design spec for every client in `docs/design.md`: colour roles and a fixed palette for macOS and web, status tones, shapes, type, spacing, components, status text and platform notes
 1. [x] Android follows the design spec: status colours and shapes in `ui/Theme.kt`; home screen with a collapsing large title, Active and Settled chips, session cards tinted by status with a status shape and tag, and sideways project tiles; session screen with the status under the title, agent options and project as pills under it, filled message bubbles, tool calls as chips, plan cards with progress, approval cards in the waiting colour, and a pill message box that shows focus with an outline
 1. [x] Every session status has its own colour on Android, macOS and web. Running and Background no longer share blue, and Scheduled no longer shares Settled's grey: Background is purple and Scheduled is teal. Running is a fixed blue on Android and macOS instead of the wallpaper or system accent, so nothing can make two statuses match
-1. [ ] macOS app follows the design spec
 1. [x] Web app follows the design spec, close to Android in look rather than an exact copy: the spec's colour roles, status tones and radii as CSS custom properties with a dark block; home with a large title, tonal icon buttons, Active and Settled chips, session cards tinted by status with a status shape and tag, and project tiles with a letter badge (in rows that wrap in a wide window); session screen with the status under the title, agent options and project as pills, filled message bubbles, tool calls as chips, file change and plan cards, approval cards in the waiting tone, and a pill message box with a square send button. The large title doesn't collapse on scroll, and session cards keep their menu button
 1. [x] Web app in a window at least 900 wide: a sidebar beside the open screen, as in the macOS app. The sidebar has the title, Trash and Settings, a New session button, an Active and Settled switch, smaller session cards with the open one outlined, and projects as rows. Screens opened from it replace what the detail pane shows and have no Back button; with nothing open, the pane says so. Narrower windows keep the one-screen layout
 1. [x] Web sidebar: clicking a project filters the session list to it instead of opening the project in the detail pane. The filter shows as a chip with a clear button, clicking the project again clears it, the Active and Settled counts follow it, and New session starts in the filtered project. Rename and Remove are in a menu on each project row
 
 ## Network fault tolerance
 
-The clients work offline first: every action is saved on the device before it is sent, and nothing is lost when the server can’t be reached. macOS and Android behave the same.
+The clients work offline first: every action is saved on the device before it is sent, and nothing is lost when the server can’t be reached.
 
 **Outbox**
 
@@ -123,9 +121,9 @@ The client tells these apart and shows each plainly:
 - Android: the outbox flushes while the app's process runs, in front or behind. Once Android has killed it, queued messages wait until the app is opened, and an FCM push only shows its notification. (The Kotlin app also flushed from a background job and synced on a push.)
 - macOS: the outbox flushes when the app is running and the network or Tailscale comes back, including after sleep.
 
-**Same behaviour on both clients**
+**One sync core**
 
-- Two native sync cores, Swift and Kotlin, for performance. Shared tests keep them in step (see Testing).
+- Every client uses the web app's TypeScript sync core (`web/src/core`). The Kotlin and Swift cores were removed with their apps.
 
 **Status (Android)**
 
@@ -153,7 +151,6 @@ The client tells these apart and shows each plainly:
 1. [x] App: settings and the server's agent list are cached on the device, so settings show and a session's agent options can be changed while offline
 1. [x] WorkManager job with a network constraint flushes the outbox in the background. Kotlin app only: the Tauri app sends the outbox only while its process runs (see Tauri apps)
 1. [x] Android: `SyncEngine.onForeground` skips the ping and second socket while one from an earlier foreground is still running, so a quick background and foreground doesn't open a third socket and lose track of the second (fixed on the web in #40)
-1. [ ] macOS: the same guard in `SyncEngine.onForeground` in `ConfidenceCore` (fixed on the web in #40 and Android in #42)
 1. [ ] Close the WebSocket shortly after the app goes to the background, and rely on FCM pushes to wake it. Now the socket stays open, with the app's ping every 20 s and the server's every 15 s keeping the radio awake. Real FCM push is now built
 
 ## Undo and confirmation
@@ -175,8 +172,8 @@ Every destructive action can be undone, and anything that destroys data for good
 
 - Every operation in the registry declares its kind: read, change, reversible or permanent.
 - A reversible operation must name its undo operation. A permanent one must carry confirmation text. A create operation needs no undo, but what it creates must have a delete or archive operation. The code generator refuses to build if either is missing.
-- Every reversible operation needs a shared test scenario that does the action, undoes it, and expects the original state back, offline and online. Every permanent one needs a scenario that cancels at the prompt and expects nothing changed. The CI parity check covers both clients.
-- The feature checklist (definition of done) includes: kind declared, undo or confirmation built, scenarios passing on both clients.
+- Every reversible operation needs a shared test scenario that does the action, undoes it, and expects the original state back, offline and online. Every permanent one needs a scenario that cancels at the prompt and expects nothing changed. The web app's coverage test enforces this.
+- The feature checklist (definition of done) includes: kind declared, undo or confirmation built, scenarios passing in the web app's tests.
 
 **Status**
 
@@ -202,29 +199,28 @@ Every destructive action can be undone, and anything that destroys data for good
 
 ## Testing
 
-Everything has test coverage. Tests describing client behaviour are written once, as data, and both clients must pass every one.
+Everything has test coverage. Client behaviour is tested once, in the web app, since every client runs its code.
 
-**Shared scenarios**
+**Scenarios**
 
-- Client behaviour is specified as scenario files (YAML) in one shared folder. Each has an ID, a list of steps (user actions, network events, server replies, clock moves) and the expected result (outbox contents, what the UI state shows, which commands the server received).
+- Client behaviour is specified as scenario files (YAML) in one folder. Each has an ID, a list of steps (user actions, network events, server replies, clock moves) and the expected result (outbox contents, what the UI state shows, which commands the server received).
 - Example: `outbox-offline-new-session` creates a session with no network, restores the network, and expects the server to receive one create and one message, in order, once.
-- Each client has a thin runner that plays scenarios against its sync core with a fake clock and a fake network, so they run in milliseconds. Swift uses XCTest; Kotlin uses JUnit.
-- A new client feature starts with its scenario. Both implementations are then written to pass it.
+- The web app's runner plays them against its sync core with a fake clock and a fake network, so they run in milliseconds.
+- A new client feature starts with its scenario.
 
-**Parity check in CI**
+**Screens**
 
-- Each client’s runner reports results by scenario ID. A CI job compares the two reports. A scenario that is missing, skipped or failing on either client fails the build.
-- Coverage is reported per client, with a minimum for the sync core.
+- The web app's screens are tested in happy-dom against the fake server, covering the main flows (start a session offline, reconnect, answer an approval, settle) and pairing.
+- What only the Tauri apps do (the native bridge and the `device` plugin's results) is tested through a fake platform in `ui-native.test.tsx`. The Kotlin and Rust halves of the plugin are checked by hand on a phone, the emulator and a Mac.
 
 **Protocol fixtures**
 
-- The JSON Schema comes with example messages for every type. Each client’s generated code must decode and re-encode every example unchanged; the server checks the same examples.
+- The JSON Schema comes with example messages for every type. The server decodes and re-encodes every example unchanged.
 
 **Against the real server**
 
 - The server runs in test mode with a fake agent that emits a scripted stream of events, so runs are repeatable.
-- The fault-injection proxy sits between client and server and drops, delays, duplicates and cuts connections. Integration scenarios run through it on both clients.
-- A smaller set of end-to-end UI flows (start a session offline, reconnect, answer an approval, settle) uses XCUITest on macOS and Compose UI tests on an Android emulator, with the same scenario IDs.
+- The fault-injection proxy sits between client and server and drops, delays, duplicates and cuts connections. Integration tests run through it.
 
 **Server**
 
@@ -251,6 +247,8 @@ Everything has test coverage. Tests describing client behaviour are written once
 1. [x] CI: workflow files linted with actionlint and zizmor, actions pinned and checked against `.github/workflows/actions.lock`; zizmor findings fail the run (no SARIF upload, since code scanning needs GitHub Advanced Security on a private repo)
 1. [x] CI: the test workflow skips pushes and pull requests that only change `docs/` or Markdown files
 1. [x] README says which tests (emulator) run locally only, if CI cannot run them
+1. [x] No parity between platforms now that every client runs the web app: CI drops the Kotlin and Swift test jobs and the Android and macOS scenario parity check, and scenarios, the definition of done and CONTRIBUTING ask only for the web app's tests. The Kotlin and Swift apps stay frozen for reference, with open items that only kept them in step removed from this plan
+1. [x] The Kotlin and Swift apps are deleted: `android/`, `macos/`, the Kotlin and Swift code generators, the server test that kept the Android QR fixture in sync, their `.gitignore` entries, and their sections in CONTRIBUTING, README, the design spec and the scenarios README. The Tauri app's own Kotlin (`tauri/gen/android` and the `device` plugin) stays
 1. [x] CONTRIBUTING: every pull request with a visual change has Android and web screenshots in its description, with how to take them (the fake server on the emulator for Android, a test-mode server and Chrome on the emulator for the web), how Tailscale works on the emulator, and how to attach them with `gh`
 
 ## Architecture
@@ -390,7 +388,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] App: the Unsettled status icon is a green check
 1. [x] App: the Waiting status icon shakes every few seconds
 1. [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
-1. [ ] App: make it more visually obvious when a session is waiting on a background process, in the session lists and in the session itself, on Android, web and macOS, with the look added to `docs/design.md`
+1. [ ] App: make it more visually obvious when a session is waiting on a background process, in the session lists and in the session itself, with the look added to `docs/design.md`
 1. [x] CONTRIBUTING: stop the emulator after the UI tests, since one left running holds up a server restart
 1. [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 1. [x] Approvals and questions answered from the client (server side)
@@ -503,7 +501,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 1. [x] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
 1. [x] Chat scrolling: while a turn runs, the chat always follows the bottom, and only scrolling up pauses it. When the turn ends (finished or waiting for the user) on an agent message taller than the screen, the chat scrolls back once to the message's top. Replaces the stop at the top of the latest agent message
 1. [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
-1. [ ] Each code block in a message has its own copy button that copies the block's contents without the fences or language tag, on Android, web and macOS
+1. [ ] Each code block in a message has its own copy button that copies the block's contents without the fences or language tag
 1. [x] Question cards show the question text once, not as both the title and the prompt
 1. [x] Answered question cards show the chosen answers, not "Send"
 1. [x] Several questions in one request show one at a time as a carousel (swipe, tabs named by each question's `header`, Back and Next; picking a single choice moves on), instead of stacked
@@ -511,7 +509,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 1. [x] A question's Send button stays off until every question in the request has an answer, on Android, web and macOS, and the server refuses Send with a missing or blank answer. Skip still works without one. Before this, Send with nothing picked told the agent the user didn't answer
 1. [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
 1. [ ] Group runs of tool call and file change cards between agent messages into one collapsed card with a summary (for example "Read 4 files, edited 3 files"; repeated calls on the same file counted once), tap to open the full list. A running call shows in the summary line, and errors and approvals stay visible outside the group. Replaces a long stack of near-identical cards like read, update, read, update on the same file
-1. [ ] The chat gives priority to what the user needs to read or act on: the agent's text messages, its questions and permission requests stand out, and everything else (tool calls, tool searches, file edits and diffs, reasoning, plans) is played down, for example smaller, lower contrast and more compact, so the conversation reads at a glance. On Android, web and macOS, with the look added to `docs/design.md`. Goes with grouping tool call cards above
+1. [ ] The chat gives priority to what the user needs to read or act on: the agent's text messages, its questions and permission requests stand out, and everything else (tool calls, tool searches, file edits and diffs, reasoning, plans) is played down, for example smaller, lower contrast and more compact, so the conversation reads at a glance, with the look added to `docs/design.md`. Goes with grouping tool call cards above
 1. [x] MCP tool calls show a readable name instead of the raw tool name: `mcp__confidence_session__wait_for_tasks` shows as "**confidence** session: wait for tasks" (the server's first word in bold, then the rest with underscores as spaces), on Android, web and macOS. Codex MCP calls are named `mcp__<server>__<tool>` like Claude's, a Claude MCP call takes no title from its input, and the approval for one says "Use github: create issue?"
 1. [x] Server op to fetch an attachment's bytes by session and attachment id (read only), so clients can show files they did not send themselves. Built: `sessions.attachment` (`sessionId`, `attachmentId`) returns the name, MIME type, size and base64 data, like `projects.icon`. The id is looked up in the session's own user messages and its schedule, so a fork can read files its parent's events point at, and the saved path must resolve (symlinks followed) to a file inside the attachments folder. One file is at most 10 MB, the upload limit, so its base64 fits the 16 MiB WebSocket limit. Agents can't run it (`agent: deny`); they read the path they were given
 1. [ ] Image and video attachments on user messages show inline as a preview (tap for full screen, videos play in place), in place of the file chip; other files keep the chip. The sending device uses its local copy, other devices fetch and cache the file
@@ -563,7 +561,6 @@ To be added from the owner’s list.
 **Status**
 
 1. [x] Scheduled and delayed tasks: send a prompt to a session or project at a set time, after a delay, or on a repeating schedule. Built: the server's own scheduler, not cron or systemd timers. A schedule is stored on its session (`schedule` column, migration 3) and one timer waits for the next run, capped at a minute so a suspended machine or clock change can't delay a run for long. `sessions.create` takes a `schedule` (the session is `scheduled` until it runs); `sessions.schedule` (reversible) sets, changes or clears one. Repeats (`every` N minutes, hours, days, weeks on chosen weekdays, or months) are counted from the first run in the client's time zone, so local times hold through daylight saving and a run on the 31st falls on the last day of shorter months. Each repeat picks a new session per run (the next run waits in a new `scheduled` session, with its own copy of attached files) or the same session (queued after a running turn). Runs missed while the server was off run once at start. Schedules of trashed sessions wait until the session is restored. Android: a "Start now" button and a "Schedule…" send option in New session, a schedule card in the session to edit, cancel or stop it, "Schedule…" in a started session's send menu, and a Scheduled status in lists
-1. [ ] Scheduled sessions: Compose UI tests in `FlowsTest` (schedule a new session, edit and cancel it, stop a repeat)
 1. [x] Scheduled sessions: keep a picked schedule in a new session's draft. On Android and the web, the draft saves the picked schedule with the rest. When a draft is reopened, a single run whose time has passed is dropped (back to Start now), and a repeat whose start time has passed starts now instead
 1. [x] Scheduled sessions: the web and macOS fake servers handle `sessions.schedule` and scheduled `sessions.create`, their scenario runners check `runAt`, and both show the `scheduled` status, so the shared scenarios pass on every client
 1. [x] Scheduled sessions: scheduling UI in the web app (schedule a new session, edit and cancel it, schedule a message, stop a repeat). The same picker, card and send option as Android, with the browser's date and time inputs, and flows in `ui-flows.test.tsx`
@@ -576,39 +573,38 @@ To be added from the owner’s list.
 1. [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
 1. [x] Markdown rendering of chat messages
 1. [x] Markdown: plain URLs (`https://…`, `http://…`, `www.…`) become links, leaving out trailing punctuation as GFM does
-1. [ ] Markdown tables have a maximise button that opens the table full screen, for easier reading on narrow screens, on Android, web and macOS
+1. [ ] Markdown tables have a maximise button that opens the table full screen, for easier reading on narrow screens
 1. [x] Pressing the Up key in an empty message box fills it with the previous message sent in that session, on the web and Android with a hardware keyboard. Built: only in a started session's message box (not New session), only when it has no text and no attached files, and not with a modifier key held or (on the web) during an IME composition. The previous message is the latest user message in the session view with text, so one still queued in the outbox counts. The cursor goes to the end, and the text is saved as the draft like anything typed. Android picks the message with `previousMessage()` in the core and handles the key in `onPreviewKeyEvent`
-1. [ ] Up key in an empty message box brings back the previous message on macOS, as on the web and Android
 1. [ ] Suggested next prompt, offered in the composer after each turn. Claude: Agent SDK `promptSuggestions: true` sends a `prompt_suggestion` message after `result` (none on the first turn, in plan mode, or near the usage limit). ACP: unstable `clientCapabilities.session.promptSuggestions` with a `prompt_suggestions_update` notification. Codex: no native support yet (`thread/prediction/*` is declared but not implemented), so wait for it
-1. [ ] Session rows show more context below the title, so a glance at a session list shows what each session is working on: the last prompt sent and what the agent is doing now (such as its current tool call or latest message), on Android, web and macOS. Needs UX design first, because agent output can be fast and verbose: a fixed height of one or two lines with truncation, a throttled update rate so rows don't flicker or jump, a short summary rather than raw output (such as "Running tests" or "Editing web/src/app/hub.ts"), what to show when the session is waiting for you, finished or settled, and how this reads on narrow screens
-1. [ ] Sending a message to a settled session while the Settled list is showing unsettles it and switches the list back to Active, on Android, web and macOS
+1. [ ] Session rows show more context below the title, so a glance at a session list shows what each session is working on: the last prompt sent and what the agent is doing now (such as its current tool call or latest message). Needs UX design first, because agent output can be fast and verbose: a fixed height of one or two lines with truncation, a throttled update rate so rows don't flicker or jump, a short summary rather than raw output (such as "Running tests" or "Editing web/src/app/hub.ts"), what to show when the session is waiting for you, finished or settled, and how this reads on narrow screens
+1. [ ] Sending a message to a settled session while the Settled list is showing unsettles it and switches the list back to Active
 1. [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, using `customTitle`, which the SDK fills from Claude's ai-title (its summary falls back to a prompt). Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
 1. [x] Fix Claude session titles never being applied: the SDK reports Claude's ai-title as `customTitle`, which the adapter skipped as a user rename
 1. [x] Android: actions in the long press menu on the app icon (app shortcuts). Built: a static New session shortcut, then dynamic shortcuts for the current server's sessions waiting for you, then working (each newest first, as in the macOS Dock menu), up to the launcher's limit. Each opens its `confidence://session` link, so the right server and session open. The list is pushed only when it changes, so settled, trashed and deleted sessions drop off
 1. [ ] Android share target for text and URLs: shared content starts a new session or is added to an existing one
 1. [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
 1. [x] Web: path-based URLs (such as `/sessions/<id>`) instead of URL hashes. Every screen has a path (`/session/<server id>/<session id>`, `/project/<id>`, `/new?project=…`, `/settings` and so on) kept with the History API. An old `/#/…` address is replaced with its path on load. The server sends index.html for any path without a file extension it has no file for; a missing file with an extension, such as a script, is a 404
-1. [ ] Session options: drop the separate agent picker. The model list shows every model from every agent, and picking a model picks its agent, on Android, web and macOS
-1. [ ] Session options: show current usage in the model list: the percentage used of the agent's session limit and of its weekly limit. Limits belong to the agent's account, not to a model, so the figures show once per agent (on the agent's heading in the list, such as "Claude · 42% session · 18% week") rather than repeated on every model row. A model only gets its own figure when it has a limit of its own, such as a separate weekly limit for one model. Hidden for agents that don't report usage. The server reads it from each agent (find what the Claude Agent SDK and `codex app-server` expose), caches it, and sends it with `agents.list` or as an update, on Android, web and macOS
+1. [ ] Session options: drop the separate agent picker. The model list shows every model from every agent, and picking a model picks its agent
+1. [ ] Session options: show current usage in the model list: the percentage used of the agent's session limit and of its weekly limit. Limits belong to the agent's account, not to a model, so the figures show once per agent (on the agent's heading in the list, such as "Claude · 42% session · 18% week") rather than repeated on every model row. A model only gets its own figure when it has a limit of its own, such as a separate weekly limit for one model. Hidden for agents that don't report usage. The server reads it from each agent (find what the Claude Agent SDK and `codex app-server` expose), caches it, and sends it with `agents.list` or as an update
 1. [x] Session options: group the model list by what each model is good for rather than by name. Groups are one tier per model: Most capable, Balanced, and Fast and cheap (speed and cost go together closely enough to share a group), with Other for models the server doesn't know yet. Specialties such as security work are badges on a model, not groups, because a model can have several and they cut across tiers. Each group lists the strongest model first, and each row shows the model name with its agent in smaller text. The server owns the mapping: `AgentModel` gains `tier` and `tags`, set from a table for Claude's fixed list and from id patterns for Codex's live list (such as `-mini`), so clients only render what they're sent. Goes with dropping the agent picker above. Built: `AgentModel` has an optional `tier` (`mostCapable`, `balanced`, `fast`; missing means Other) and optional `tags`, free text shown as given (such as `Security`), so a new tag needs no client change. Both are optional, so older clients and servers still work. The mapping is in `server/src/agents/model-tiers.ts`: a table for Claude (Opus most capable, Sonnet balanced, Haiku fast) and id patterns for Codex (`-astra`, `-pro`, `-max` and plain `gpt-<n>` most capable, `-sol` and `-terra` balanced, `-luna`, `-mini`, `-nano`, `-small`, `-spark` and `-lite` fast), keeping Codex's own order, which is newest first. Fable 5.2 is under Most capable for now, until the owner decides where it belongs. No real model has a tag yet; the fake agent's models cover every tier, Other and a tag. Android, web and macOS show tier headings under Model with the grouping in their core (`modelGroups`), and tags as tag badges (on macOS, the menu item's subtitle). While the agent picker stays, the list shows only the picked agent's models, so rows don't show the agent's name; that comes with dropping the agent picker
-1. [ ] Pinned sessions: pin a session so it stays at the top of the session list, and unpin it, on Android, web and macOS
+1. [ ] Pinned sessions: pin a session so it stays at the top of the session list, and unpin it
 1. [ ] Web: detect when an open tab isn't running the latest build the server serves, and reload itself to pick it up
 1. [ ] A draft session's row in the session list shows "Draft" instead of a date
 1. [ ] A draft session's context menu has a Discard option and no New session option
 1. [ ] An existing session with an unsent draft message shows that it has a draft in its row in the session list
-1. [ ] Spawned subagents show much richer detail in the session, on Android, web and macOS: at least the description, plus where available the agent type, model, whether it runs in the background, its status (running, completed, failed, stopped), when it started and finished, and its final result. Now a subagent is only an `Agent` tool card whose result is the launch acknowledgement, and its completion `<task-notification>` and the SDK's `background_tasks_changed` task list are dropped. Claude Code also writes `subagents/agent-<id>.meta.json` next to the transcript, with `agentType`, `model`, `requestShape` and `finished`
+1. [ ] Spawned subagents show much richer detail in the session: at least the description, plus where available the agent type, model, whether it runs in the background, its status (running, completed, failed, stopped), when it started and finished, and its final result. Now a subagent is only an `Agent` tool card whose result is the launch acknowledgement, and its completion `<task-notification>` and the SDK's `background_tasks_changed` task list are dropped. Claude Code also writes `subagents/agent-<id>.meta.json` next to the transcript, with `agentType`, `model`, `requestShape` and `finished`
 1. [ ] Save subagent activity to the database the way primary session activity is saved: its messages, reasoning, tool calls and results, linked to the session and to the `Agent` tool call that spawned it. Now the Claude adapter drops every SDK message with a `parent_tool_use_id`. Decide whether it goes in the `events` table with a subagent id on each row or in a separate table, and how clients fetch and show it without slowing the main session's event stream
-1. [ ] `WebSearch` tool cards show much richer detail, on Android, web and macOS: the query as the card title (now the card shows only the tool name, since the Claude adapter takes a title only from `file_path`, `pattern` or `url`), the search mode, and the results as a list of linked titles with their sites, followed by the summary as Markdown. Now the result is one plain text block with a `Links: [...]` JSON array inside it, so the server parses that into structured results instead of leaving clients to show the raw text
+1. [ ] `WebSearch` tool cards show much richer detail: the query as the card title (now the card shows only the tool name, since the Claude adapter takes a title only from `file_path`, `pattern` or `url`), the search mode, and the results as a list of linked titles with their sites, followed by the summary as Markdown. Now the result is one plain text block with a `Links: [...]` JSON array inside it, so the server parses that into structured results instead of leaving clients to show the raw text
 
 ## macOS app
 
-The macOS app has the same features and behaviour as the Android app. This section covers only what differs on the Mac and how it is built. Where it says nothing, the Android behaviour described elsewhere in this plan applies.
+The native Swift app, replaced by the Tauri app (see Tauri apps) and removed from the repository along with the Kotlin app. This section is kept as a record of what it did. The decisions below still describe what the Mac app should do.
 
 **Decisions**
 
 | Area | Decision |
 | --- | --- |
-| Build and test | Xcode on the owner's Mac, reached over SSH on the tailnet, for builds, XCTest and XCUITest. A `macos-26` GitHub runner runs the unit tests, shared scenarios and the parity check in CI. |
+| Build and test | Xcode on the owner's Mac, reached over SSH on the tailnet, for builds, XCTest and XCUITest. A `macos-26` GitHub runner ran the unit tests and shared scenarios in CI until the app was frozen. |
 | Code layout | `macos/` with a SwiftPM package `ConfidenceCore` (generated protocol types, sync engine, store protocols, fake clock and fake server; no AppKit or SwiftUI, like `android/core`) and an Xcode app target using SwiftUI. |
 | Dependencies | A few well-known Swift packages, pinned by version and checked in `Package.resolved`: Yams (scenario YAML, tests only), swift-markdown (Markdown). Storage is JSON files in the app container behind the core's store protocols, not GRDB: the cache is small, each store is read whole at launch, and the outbox is saved on every change, so SQLite adds a dependency without a need. |
 | Window | One main window: a sidebar (Active sessions, Settled sessions, projects) and the chat in the detail pane (`NavigationSplitView`). Settings, undo history, trash and the outbox are in a Settings window. No extra windows or tabs. |
@@ -644,14 +640,8 @@ The macOS app has the same features and behaviour as the Android app. This secti
 1. [x] Opening a session this Mac hasn't seen loads it in one go: incoming messages are handed over in batches, and the chat shows "Loading the conversation…" until it reaches the session's last sequence (or 10 s pass), instead of redrawing for every replayed event
 1. [x] Storage behind the core's store protocols (JSON files, written atomically); local cache readable offline
 1. [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
-1. [ ] Outbox keeps flushing with the window closed and after sleep
-1. [ ] Pairing: open a `confidence://pair` link, paste the link, paste a QR image, select a QR image file; re-pair updates; another server from Settings
 1. [x] Main window: sidebar with Active and Settled sessions and projects, chat in the detail pane
-1. [ ] Start screen: project or No project, last-used project, agent options from `defaults.*`, drafts
-1. [ ] Session options dropdown in the session toolbar
-1. [ ] Chat: Markdown with plain URLs linked, selectable text, copy button, event cards, approvals and questions, chat scrolling as decided above, jump to bottom
 1. [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
-1. [ ] Session rows: status column, project icon and name, context menu, swipe actions, collapse on settle
 1. [x] Attachments from the file picker, paste and drag and drop
 1. [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
 1. [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker, project icons, projects in the trash
@@ -665,11 +655,8 @@ The macOS app has the same features and behaviour as the Android app. This secti
 1. [x] Warning when the server's API version is newer
 1. [x] Dock menu actions (see Further features)
 1. [x] XCUITest flows matching `FlowsTest` and `PairingTest`, against the in-process fake server (`CONFIDENCE_FAKE_SERVER=1`)
-1. [ ] Run the UI tests on the Mac: needs Automation Mode turned on once by the owner (`sudo automationmodetool enable-automationmode-without-authentication`)
 1. [x] README and CONTRIBUTING: build, run and test the macOS app
 1. [x] Release script: Developer ID signing, notarization and stapling (`macos/scripts/release.sh`)
-1. [ ] First notarized release: needs notary credentials saved on the Mac by the owner
-1. [ ] Self-update from GitHub releases: check for a newer signed release, download, verify and install it
 1. [x] Spike: a Tauri app in `desktop/` that bundles the web app, to judge whether it can replace the Swift app. It connects as the native device (no `client=web`), pairs from a pasted link or a `confidence://pair` link instead of pairing with itself, opens `confidence://session` links, and shows notifications through Tauri. The server accepts the `tauri://localhost` origin. Checked on Linux (WebKitGTK, under Xvfb) against a fake-agent server on the tailnet: pairing from a link, the connection as the native device, reconnecting after a restart with the pairing kept in IndexedDB, opening a session from a link, and answering an approval. Not yet tried on a Mac. Gaps found: clicking a notification doesn't open its session (the plugin has no click events on desktop), and the CSP needs `:*` on `*.ts.net` to reach a server on a port other than 443
 
 ## Web app
@@ -737,7 +724,7 @@ The web app has the same features and behaviour as the Android app. This section
 
 ## Tauri apps
 
-The Android and Mac apps are replaced by one Tauri app in `tauri/` that bundles the web app, so every client runs the same code. The Kotlin and Swift apps stay in `android/` and `macos/` for reference until the Tauri apps have everything they had. The Tauri app connects as the device's native app (no `client=web`), pairs from a link or QR code instead of with its own server, and adds what a browser can't do through a `device` plugin: Kotlin on Android, Rust on the Mac, with the same commands.
+The Android and Mac apps are replaced by one Tauri app in `tauri/` that bundles the web app, so every client runs the same code. The Kotlin and Swift apps that were in `android/` and `macos/` are removed. The Tauri app connects as the device's native app (no `client=web`), pairs from a link or QR code instead of with its own server, and adds what a browser can't do through a `device` plugin: Kotlin on Android, Rust on the Mac, with the same commands.
 
 One Android feature doesn't carry over, by the owner's decision: the outbox lives in the WebView's IndexedDB, so it is sent only while the app's process runs. Once Android kills the process, a queued message waits until the app is opened, and a push shows its notification without syncing.
 
@@ -765,6 +752,8 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link) and on project rows (New session here, Rename, Remove), with a mouse only. The Mac app shows them as native menus; the browser draws its own
 1. [x] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
 1. [ ] Mac: built and checked on a Mac; App Sandbox with network client and user-selected file access; a release script for Developer ID signing, notarization and stapling
+1. [ ] Mac: first notarized release: needs notary credentials saved on the Mac by the owner
+1. [ ] Mac: self-update from GitHub releases: check for a newer signed release, download, verify and install it
 1. [x] CI builds the Android and Mac Tauri apps
 1. [x] README and CONTRIBUTING: install, build and test the Tauri apps
 

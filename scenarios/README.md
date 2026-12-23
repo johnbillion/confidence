@@ -1,10 +1,8 @@
 # Client scenarios
 
-Scenarios describe how a Confidence client behaves, as steps and expected results. Each client
-plays the same files against its own sync core with a fake clock, a fake network and a fake
-server. The Android runner is `android/core/src/test/kotlin/com/johnbillion/confidence/scenarios/ScenarioTest.kt`
-and the macOS runner is `macos/ConfidenceCore/Tests/ConfidenceCoreTests/ScenarioTests.swift`. Other
-clients' runners read the same files and follow the rules below.
+Scenarios describe how a Confidence client behaves, as steps and expected results. The web app's
+runner (`web/test/scenarios.test.ts`) plays them against its sync core with a fake clock, a fake
+network and a fake server. Every client runs the web app, so that is the only runner.
 
 Every `*.yaml` file here has a top-level `scenarios:` list. Each scenario has:
 
@@ -83,8 +81,7 @@ server:
 
 ## The fake server
 
-Runners need a fake server with this behaviour (the Kotlin one is
-`android/core/src/main/kotlin/com/johnbillion/confidence/testing/FakeServer.kt`):
+Runners need a fake server with this behaviour (the web app's is `web/src/core/fake-server.ts`):
 
 - It speaks the real protocol: `welcome` on connect, `pong` for `ping`, `result` for `command`,
   `sessionEvent` for subscriptions.

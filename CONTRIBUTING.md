@@ -3,33 +3,28 @@
 [docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
 commit: tick what is built, add new items, and note decisions next to the area they belong to.
 
-[docs/design.md](docs/design.md) is the visual design spec shared by the Android, macOS and web
-apps. UI changes follow it, and a change to a colour, shape or component updates it and every
-client together.
+[docs/design.md](docs/design.md) is the visual design spec for the app. UI changes follow it, and
+a change to a colour, shape or component updates it in the same change.
 
-CI runs the server tests, the web app's build and tests, the Android unit tests and shared
-scenarios, the Android build, the macOS core tests and shared scenarios, the macOS app build, and a
-check that every shared scenario passes on both Android and macOS. The Compose UI tests need an
-emulator and the macOS UI tests need a logged-in Mac, so they run locally only.
+Every client runs the web app, in a browser or in the Tauri shell on Android and the Mac, so a
+feature is built and tested once, in `web/`. There is no parity between platforms to keep.
+
+CI runs the server tests, the web app's build and tests (shared scenarios and screens), and builds
+the Tauri app for Android and the Mac.
 
 ## Repository layout
 
 - `server/`: Node and TypeScript server, CLI and MCP server.
 - `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
-  examples for every type. TypeScript, Kotlin and Swift types are generated from it.
-- `android/`: the Android app (Kotlin, Jetpack Compose).
-- `macos/`: the macOS app, in progress. `macos/Confidence.xcodeproj` is the SwiftUI app and
-  `macos/ConfidenceCore` the Swift sync core.
+  examples for every type. TypeScript types are generated from it.
 - `web/`: the web app (TypeScript, Preact), served by the server.
-- `tauri/`: the web app in a Tauri shell, as the Android and Mac app. It is replacing `android/`
-  and `macos/`, which stay for reference until it has everything they do.
-- `scenarios/`: client behaviour scenarios shared by the Android, macOS and web tests and future
-  clients.
+- `tauri/`: the web app in a Tauri shell, as the Android and Mac app.
+- `scenarios/`: client behaviour scenarios, played by the web app's tests.
 
 ## How it fits together
 
 ```
-Android app ──HTTPS/WebSocket over Tailscale──▶ tailscale serve ──▶ 127.0.0.1:7420 Confidence server
+Tauri app ────HTTPS/WebSocket over Tailscale──▶ tailscale serve ──▶ 127.0.0.1:7420 Confidence server
 Web app ──────┘                                                        (also serves the web app)
                                                                          │
                          Claude (Agent SDK) ◀───────────────────────────┤
@@ -62,7 +57,7 @@ there is no build step.
 
 ```sh
 npm ci                  # installs dependencies (node-pty builds a native module)
-npm run codegen         # regenerates TypeScript, Kotlin and Swift types from the schema
+npm run codegen         # regenerates TypeScript types from the schema
 npm run codegen:check   # fails if generated files are out of date (CI runs this)
 npm run typecheck
 npm test                # all server tests
@@ -140,190 +135,14 @@ in `server/src/agents/fake.ts`.
   the QR code as terminal text and as a PNG, and the pairing message printed at start.
 - `test/db.test.ts`: database migrations that change stored data.
 
-## Android
-
-Requirements: JDK 17 and the Android SDK (`ANDROID_HOME` set, or `sdk.dir` in
-`android/local.properties`). The Gradle build downloads the API 37 platforms it needs. minSdk and
-targetSdk are 37 (Android 17).
-
-- `android/core`: plain Kotlin, no Android dependencies. Generated protocol types, the sync engine
-  (outbox, receipts, reconnect, backoff, heartbeats, cursor resume), store interfaces, and a fake
-  clock and fake server for tests.
-- `android/app`: the Compose app. Room storage behind the core's store interfaces, OkHttp
-  WebSocket, the network monitor, the WorkManager flush job and the screens.
-
-```sh
-cd android
-./gradlew :core:test                  # protocol round trips, backoff, shared scenarios
-./gradlew :app:testDebugUnitTest      # app unit tests
-./gradlew :app:assembleDebug          # build the APK
-```
-
-CI runs those three. Gradle memory is capped in `android/gradle.properties`; run one Gradle build
-at a time.
-
-### Shared scenarios
-
-`:core:test` plays every file in `scenarios/` against the sync core with a fake clock, fake network
-and fake server. The format is in [scenarios/README.md](scenarios/README.md). A coverage test fails
-if a reversible operation has no `undo.<op>.online` and `undo.<op>.offline` scenario, a create
-operation has no `create.<op>.online` and `create.<op>.offline` scenario, or a permanent operation
-has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
-
-### Emulator tests (local only)
-
-The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
-`FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
-an approval, several questions shown one at a time with one taking more than one choice, settling a session from its menu and by swiping it in the list, "Are you sure?" before settling a session whose agent is still working (from its menu and by swiping, with Cancel changing nothing), unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, scheduling a new session to start when another is settled, and keeping unsent text as a draft
-(a new session and a message in an existing one), keeping an attached file in a draft and sending
-it with the message, the status label and project name in
-session lists, project icons, New session and Copy link in a session's menu, opening a
-`confidence://session` link, the warning for a server with a newer API version, chat scrolling (following a long message only to its top, pausing on
-scroll up, jump to bottom), Markdown in replies, and copying a message. `PairingTest` covers the
-first-run pairing screen with a fake camera (scan, paste, the hidden address entry) and opening a
-`confidence://pair` link. They use an in-memory database and the fake server from `:core`, so no
-real server is needed.
-
-QR decoding itself is unit tested in `QrDecodeTest`, against the exact text the server prints
-(`android/app/src/test/resources/pairing-qr.txt`; a server test fails if the two drift apart).
-
-Create an API 37 emulator once:
-
-```sh
-sdkmanager "system-images;android-37.0;google_apis;x86_64"
-avdmanager create avd -n confidence37 -k "system-images;android-37.0;google_apis;x86_64" -d pixel_8
-```
-
-The simplest way to run them is through Gradle, with the emulator running:
-
-```sh
-./gradlew :app:connectedDebugAndroidTest
-```
-
-On a machine with little memory, build first, stop Gradle, then run the tests with `adb` so Gradle
-and the emulator don't run at the same time:
-
-```sh
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest && ./gradlew --stop
-emulator -avd confidence37 -no-window -no-snapshot -no-audio -memory 2048 &
-adb wait-for-device
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w -e class com.johnbillion.confidence.FlowsTest,com.johnbillion.confidence.PairingTest \
-  com.johnbillion.confidence.test/androidx.test.runner.AndroidJUnitRunner
-adb emu kill
-```
-
-Always stop the emulator when the tests finish (`adb -s emulator-5554 emu kill` if a phone is also
-connected). An emulator started from an agent session runs inside the Confidence service, and when
-the service stops, the emulator holds up the restart for up to 20 seconds while it shuts down.
-
-`Screenshots` is not a check. It saves screenshots of the main screens on the device. Run it with
-`-e class com.johnbillion.confidence.Screenshots`, then copy them off with
-`adb pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots`.
-
-## macOS
-
-Requirements: macOS 26 and Xcode 26.
-
-The app is `macos/Confidence.xcodeproj`, a SwiftUI app that uses the `macos/ConfidenceCore` package.
-Its sources are in `macos/Confidence` (the project picks up every file in that folder, so adding a
-file needs no project change). `macos/Info.plist` registers the `confidence://` scheme and
-`macos/Confidence.entitlements` turns on the App Sandbox with outgoing network connections and
-access to files you pick (read for attachments, write for saving the pairing QR code). Debug builds
-are signed to run locally.
-
-```sh
-cd macos
-xcodebuild -project Confidence.xcodeproj -scheme Confidence -derivedDataPath build build
-open build/Build/Products/Debug/Confidence.app
-```
-
-Or open `macos/Confidence.xcodeproj` in Xcode and run it. Launch Services ignores apps under `/tmp`,
-so for `confidence://` links to reach a build, copy it to `~/Applications` first.
-
-The app keeps its data in its sandbox container,
-`~/Library/Containers/com.johnbillion.confidence/Data/Library/Application Support/Confidence`:
-`servers.json` (paired servers), `prefs.json` (drafts, cached settings and agents), `outbox.json`
-and `cache/` (projects, sessions and events per server). To try it against a test server, run one
-on another port with `CONFIDENCE_TEST_MODE=1`, publish it with `tailscale serve --bg --https=<port>`,
-and pair with the link from `confidence pair --url https://<machine>.<tailnet>.ts.net:<port>`.
-Set `CONFIDENCE_PROFILE=<name>` when launching the app (`open -n --env CONFIDENCE_PROFILE=test …`)
-to keep that instance's data in `Confidence-<name>` instead, next to your real data.
-
-### UI tests
-
-`macos/ConfidenceUITests` holds the UI tests, the counterpart of Android's `FlowsTest` and
-`PairingTest`. They launch the real app with `CONFIDENCE_FAKE_SERVER=1`, which runs it against the
-in-process `FakeServer` from the core, with its own empty data (`CONFIDENCE_PROFILE=uitest`). The
-tests change the network and server through `confidence://test/…` links (see `AppModel.testHook`).
-
-```sh
-cd macos
-xcodebuild -project Confidence.xcodeproj -scheme Confidence -derivedDataPath build test
-```
-
-They drive the real screen, so run them on a Mac you're logged in to, and expect them to quit any
-running copy of Confidence first. macOS asks you to authenticate the first time; to run them over
-SSH, turn on Automation Mode once with
-`sudo automationmodetool enable-automationmode-without-authentication`. CI builds the UI tests but
-doesn't run them.
-
-### Releases
-
-`macos/scripts/release.sh` archives a Release build, signs it with your Developer ID Application
-certificate, notarizes and staples it, and writes `macos/build/release/Confidence.zip`. It needs
-notary credentials saved once with
-`xcrun notarytool store-credentials confidence-notary --apple-id <apple id> --team-id <team id>`.
-
-`macos/ConfidenceCore` is a Swift package, the macOS counterpart of `android/core`: generated
-protocol types, the sync engine (outbox, receipts, reconnect, backoff, heartbeats, cursor resume),
-the chat model (`ChatState`), store protocols, and a fake clock and fake server for tests. It has no
-Apple-only dependencies, so it builds and tests on macOS 26 with Xcode 26, or on Linux in the
-official Swift image:
-
-```sh
-cd macos/ConfidenceCore
-swift test
-```
-
-```sh
-docker run --rm -v "$PWD":/repo -w /repo/macos/ConfidenceCore swift:6.2 swift test --scratch-path /tmp/build
-```
-
-Run the Docker command from the repository root. The tests:
-
-- `ProtocolRoundTripTests`: every example in `schema/examples` decodes into the generated Swift
-  types and re-encodes unchanged.
-- `ScenarioTests`: plays every file in `scenarios/`, like the Android `ScenarioTest`. Set
-  `CONFIDENCE_SCENARIO_REPORT=/path/report.json` to write each scenario's result.
-- `ScenarioCoverageTests`: the same coverage rules as Android's `ScenarioCoverageTest`.
-- `CoreTests.swift`: backoff, API version, the chat model, attachments, and session and pairing
-  links, ported from the Android core tests.
-- `MarkdownTests`: the Markdown blocks the chat draws and bare URL links, ported from Android's
-  `AutolinkTest`.
-- `ScheduleTextTests`: the schedule picker's choice (what it sends, starting a repeat now, waiting
-  for a session to be settled, restoring it from a draft), which sessions it can wait for, and how
-  schedules are described, ported from Android's `ScheduleTextTest`.
-- `ModelGroupsTests`: grouping the model list by tier, ported from Android's `ModelGroupsTest`.
-
-The dependencies are swift-markdown (with swift-cmark), which parses chat messages, and Yams, for
-reading the scenario files in tests. Both are pinned to exact versions in `Package.swift` and
-`Package.resolved`.
-
-CI runs these on a `macos-26` runner and builds the app and its UI tests. A parity job then
-compares which shared scenarios passed on Android and on macOS (`.github/scripts/scenario-parity.mjs`)
-and fails on any scenario missing, skipped or failing on either.
-
 ## Web app
 
-The web app has the same features as the Android app. The plan's Web app section lists where it
-differs. It uses Preact, compiled by the repo's TypeScript with no bundler.
+Every client runs the web app, so new client features are built here. It uses Preact, compiled by the repo's TypeScript with no bundler.
 
-- `web/src/core`: the sync core, a TypeScript port of `android/core` with no DOM use. Protocol
-  types come straight from `server/src/generated/protocol.ts`.
-- `web/src/app`: the app. `hub.ts` is the port of Android's `Hub`, `persist.ts` keeps everything in
-  IndexedDB, and `ui/` has the screens.
+- `web/src/core`: the sync core, with no DOM use. Protocol types come straight from
+  `server/src/generated/protocol.ts`.
+- `web/src/app`: the app. `hub.ts` ties the sync core to the screens, `persist.ts` keeps everything
+  in IndexedDB, and `ui/` has the screens.
 - `web/scripts/build.ts`: compiles `src` into `web/dist`, copies the page, styles and the Preact and
   jsQR files, and points `preact` imports at the copies. The server's CSP allows no inline scripts,
   so there is no import map.
@@ -338,10 +157,13 @@ The server serves `web/dist`. Rebuild after a change and reload the page. Every 
 Tailscale check, so open it through `tailscale serve`, not at `127.0.0.1`. The fake-agent server
 above serves it too.
 
-`npm test -w web` plays every file in `scenarios/` against the sync core, with the same coverage
-test as Android, and tests the screens in happy-dom with `@testing-library/preact`, against the
-fake server. `test/ui-flows.test.tsx` covers the `FlowsTest` flows except chat scrolling, which
-needs real layout. `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification
+`npm test -w web` plays every file in `scenarios/` against the sync core (format in
+[scenarios/README.md](scenarios/README.md)). `test/scenario-coverage.test.ts` fails if a reversible
+operation has no `undo.<op>.online` and `undo.<op>.offline` scenario, a create operation has no
+`create.<op>.online` and `create.<op>.offline` scenario, or a permanent operation has no
+`permanent.<op>.cancel.online` and `.cancel.offline` scenario. It also tests the screens in
+happy-dom with `@testing-library/preact`, against the fake server. `test/ui-flows.test.tsx` covers the main flows except chat scrolling, which needs
+real layout. `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification
 permission. Run just some flows with `ONLY='<part of a name>'`, for example
 `cd web && npx tsc -p tsconfig.test.json && ONLY=swipe node --test build/test/web/test/ui-flows.test.js`.
 
@@ -352,10 +174,8 @@ whole happy-dom window and can use gigabytes of memory. Use `gone()` and `absent
 ## Tauri app
 
 `tauri/` wraps the built web app (`web/dist`) in a Tauri 2 shell for Android and the Mac (and
-Linux, for development). It is replacing the Kotlin and Swift apps in `android/` and `macos/`,
-which stay in the repository for reference until it has everything they do. The web app notices
-it is inside Tauri (`web/src/app/native.ts`), pairs from a link instead of with its own server,
-and connects as the device's native app (`/ws` with no `client=web`). The server accepts its
+Linux, for development). The web app notices it is inside Tauri (`web/src/app/native.ts`), pairs
+from a link instead of with its own server, and connects as the device's native app (`/ws` with no `client=web`). The server accepts its
 `tauri://localhost` (Mac, Linux) and `https://tauri.localhost` (Android) origins.
 
 The native side is the `device` plugin in `tauri/plugins/device`: Kotlin on Android
@@ -397,6 +217,18 @@ adb install -r app/build/outputs/apk/universal/debug/app-universal-debug.apk
 The build uses several GB of memory, so cap it (`systemd-run --user --scope -p MemoryMax=6G …`)
 and stop the Gradle daemon after it.
 
+Create an API 37 emulator once:
+
+```sh
+sdkmanager "system-images;android-37.0;google_apis;x86_64"
+avdmanager create avd -n confidence37 -k "system-images;android-37.0;google_apis;x86_64" -d pixel_8
+emulator -avd confidence37 -no-snapshot -no-audio -memory 2048 &
+```
+
+Always stop the emulator when you're done (`adb -s emulator-5554 emu kill` if a phone is also
+connected). An emulator started from an agent session runs inside the Confidence service, and when
+the service stops, the emulator holds up the restart for up to 20 seconds while it shuts down.
+
 ### Mac
 
 Build on the Mac. The Mac side of the device plugin is `tauri/plugins/device/src/macos.rs`
@@ -413,37 +245,16 @@ open target/debug/bundle/macos/Confidence.app
 ```
 
 Without `APPLE_SIGNING_IDENTITY` the bundle isn't sandboxed, and its data lives outside the
-container. It has the same bundle id as the Swift app, so the two share notification permission
-and data folders; open the one you mean by its path. `tauri/scripts/release-mac.sh` makes a
+container. `tauri/scripts/release-mac.sh` makes a
 Developer ID signed, notarized build (it needs the login keychain unlocked, so run it at the Mac
 rather than over SSH).
 
 ## Screenshots in pull requests
 
-Every pull request that changes how something looks on Android or the web gets screenshots of each
-changed screen in its description, not in a comment. Include the macOS app too when it changes and you have
-a Mac. Show the new state, and the old one next to it when the change is subtle.
-
-### Android
-
-Take Android screenshots on the emulator, against the fake server from `:core`, so no real server
-or Tailscale is needed. `Screenshots` in `android/app/src/androidTest` drives the app through
-`TestGraph` and saves a PNG with `shot(name)`. Add steps to it for the screens you changed, or copy
-it into a test of your own that you don't commit. Run it with the emulator up:
-
-```sh
-cd android
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest && ./gradlew --stop
-adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s emulator-5554 install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s emulator-5554 shell am instrument -w -e class com.johnbillion.confidence.Screenshots \
-  com.johnbillion.confidence.test/androidx.test.runner.AndroidJUnitRunner
-adb -s emulator-5554 pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots
-```
-
-The fake server can be given any state first (`t.onServer { … }`, as `FlowsTest` does), so you can
-show sessions, approvals or schedules without running an agent. If the emulator shows a "System UI
-isn't responding" dialog, wait for it to go or tap Wait before the shot.
+Every pull request that changes how something looks gets screenshots of each changed screen in its
+description, not in a comment. Show the new state, and the old one next to it when the change is
+subtle. Every client runs the same web app, so one set of screenshots from the web app is enough,
+plus the Tauri app on Android or the Mac when the change is in something only it shows.
 
 ### Web
 
@@ -482,7 +293,15 @@ adb -s emulator-5554 exec-out screencap -p > web.png
 The two commands before `am start` skip Chrome's first-run screens. Chrome may still offer
 notifications once; dismiss it. Any browser on a tailnet device works too, for a desktop-sized shot.
 
-When you're done, stop the server and run `tailscale serve --https=8447 off`.
+If the emulator shows a "System UI isn't responding" dialog, wait for it to go or tap Wait before
+the shot. When you're done, stop the server and run `tailscale serve --https=8447 off`.
+
+### Tauri app on Android
+
+Build the app for the emulator (Tauri app, Android, with `--target x86_64`), install it, take the
+VPN as on (below), pair it from the test-mode server's link (`confidence pair --url
+https://<machine>.<tailnet>.ts.net:8447`), then take the shot with
+`adb -s emulator-5554 exec-out screencap -p > android.png`.
 
 ### Tailscale on the emulator
 
@@ -490,18 +309,9 @@ The emulator reaches the tailnet through the host. Traffic to a `ts.net` address
 the host's Tailscale, so the server's Tailscale check sees the host, which is your own device and
 is let in. That is why Chrome on the emulator can open the web app.
 
-The Android app is different. It looks for a VPN on the device before it connects, and the
-emulator has none, so the app shows "Tailscale is off" and doesn't connect to a real server. Nothing
-in the app mocks this. Use one of these instead:
-
-- The fake server, through `TestGraph` (`NetworkState.Online`), as the UI tests and `Screenshots`
-  do. This is the normal way.
-- A real phone with Tailscale on, for screenshots against a real server.
-- The Tailscale app on an emulator built from a Google Play system image, signed in to your
-  tailnet. This hasn't been tried with Confidence yet.
-
-The Tauri app checks for a VPN too, but a debug build takes it as on when a system property says
-so. Set it after each emulator start, then pair from a test-mode server's link:
+The Tauri app is different. It looks for a VPN on the device before it connects, and the emulator
+has none, so it shows "Tailscale is off". A debug build takes the VPN as on when a system property
+says so. Set it after each emulator start, then pair from a test-mode server's link:
 
 ```sh
 adb -s emulator-5554 shell setprop debug.confidence.vpn 1

@@ -1,19 +1,7 @@
 node_modules/
 *.log
 .DS_Store
-
-# Android
-android/.gradle/
-android/**/build/
-android/local.properties
-android/app/google-services.json
-android/.idea/
-android/.kotlin/
 *.iml
-
-# macOS
-macos/**/.build/
-macos/**/.swiftpm/
 xcuserdata/
 
 # Web
