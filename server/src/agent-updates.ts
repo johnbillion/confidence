@@ -131,6 +131,8 @@ export interface AgentUpdatesOptions {
   /** The agents this server runs. Only these are checked. */
   agentIds: () => string[];
   changed: () => void;
+  /** Runs after a new version is installed, before clients are told. */
+  installed?: (agent: string) => Promise<void>;
   log?: (message: string) => void;
   intervalMs?: number;
 }
@@ -209,8 +211,14 @@ export class AgentUpdates {
     try {
       installed = (await updater.installed()) ?? installed;
     } catch {}
-    if (compareVersions(installed, entry.latest) >= 0) this.entries.delete(agent);
-    else this.entries.set(agent, { installed, latest: entry.latest, state: 'failed', error: error ?? `Still on ${installed} after updating.` });
+    if (compareVersions(installed, entry.latest) >= 0) {
+      this.entries.delete(agent);
+      try {
+        await this.o.installed?.(agent);
+      } catch (e) {
+        this.o.log?.(`After updating ${agent}: ${(e as Error).message}`);
+      }
+    } else this.entries.set(agent, { installed, latest: entry.latest, state: 'failed', error: error ?? `Still on ${installed} after updating.` });
     if (error) this.o.log?.(`Updating ${agent} failed: ${error}`);
     this.o.changed();
   }

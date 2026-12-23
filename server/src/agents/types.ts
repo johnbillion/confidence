@@ -79,6 +79,8 @@ export interface AgentAdapter {
 
 export interface AgentFactory {
   info(): Promise<AgentInfo>;
+  /** Drops cached info, so the next `info()` asks the agent again. */
+  forgetInfo?(): void;
   create(host: AgentHost): AgentAdapter;
 }
 

@@ -5,7 +5,7 @@ import { copyAgentImage, fileKind, saveAgentImage, saveImageBlocks } from '../at
 import { JsonRpcProcess } from './jsonrpc.ts';
 import { allowDenyOptions, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { SERVER_VERSION } from '../config.ts';
-import { cachedAgentInfo } from './info-cache.ts';
+import { cachedAgentInfo, type CachedAgentInfo } from './info-cache.ts';
 import { withCodexTiers } from './model-tiers.ts';
 import { agentUsage, codexWindows } from '../usage-limits.ts';
 
@@ -399,7 +399,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-export const codexFactory: AgentFactory = {
+export const codexFactory = {
   info: cachedAgentInfo(async (): Promise<AgentInfo> => {
     const base: AgentInfo = { id: 'codex', name: 'Codex', available: false, models: [], efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], canSteer: true, canFork: true };
     try {
@@ -434,5 +434,6 @@ export const codexFactory: AgentFactory = {
       return base;
     }
   }),
-  create: (host) => new CodexAgent(host),
-};
+  forgetInfo(this: { info: CachedAgentInfo }) { this.info.clear(); },
+  create: (host: AgentHost) => new CodexAgent(host),
+} satisfies AgentFactory;

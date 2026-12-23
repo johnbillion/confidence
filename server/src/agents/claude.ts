@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { AgentConfig, AgentInfo, Attachment, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
 import { fileKind, readForAgent, saveAgentImage } from '../attachments.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
-import { cachedAgentInfo } from './info-cache.ts';
+import { cachedAgentInfo, type CachedAgentInfo } from './info-cache.ts';
 import { agentUsage, claudeLimitType, claudeWindows } from '../usage-limits.ts';
 import { claudeModels } from './model-tiers.ts';
 
@@ -468,7 +468,7 @@ export class ClaudeAgent implements AgentAdapter {
   }
 }
 
-export const claudeFactory: AgentFactory = {
+export const claudeFactory = {
   info: cachedAgentInfo(async (): Promise<AgentInfo> => {
     const base: AgentInfo = { id: 'claude', name: 'Claude', available: true, models: claudeModels, efforts, canSteer: true, canFork: true };
     const inbox = new Inbox();
@@ -487,5 +487,6 @@ export const claudeFactory: AgentFactory = {
     } catch { return base; }
     finally { clearTimeout(timer); inbox.end(); q.close(); }
   }),
-  create: (host) => new ClaudeAgent(host),
-};
+  forgetInfo(this: { info: CachedAgentInfo }) { this.info.clear(); },
+  create: (host: AgentHost) => new ClaudeAgent(host),
+} satisfies AgentFactory;

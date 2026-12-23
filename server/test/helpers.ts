@@ -35,6 +35,7 @@ export interface StartOptions {
   clock?: Clock;
   usageReset?: import('../src/app.ts').AppOptions['usageReset'];
   workflowChecks?: import('../src/app.ts').AppOptions['workflowChecks'];
+  agentUpdaters?: import('../src/app.ts').AppOptions['agentUpdaters'];
   /** Run agents in their own processes, as the real server does. */
   agentHosts?: boolean;
   /** Reuse the data of a server stopped with `stopForRestart`. */
@@ -49,7 +50,7 @@ export async function startServer(options: StartOptions = {}): Promise<TestServe
   tailscale.addDevice(PHONE_IP, OWNER, PHONE_ID, 'phone');
   tailscale.addDevice('100.64.0.9', 'someone-else@example.com', 'nOther', 'other');
   const push = new FakeFcmSender();
-  const app = new App({ config, tailscale, push, eventLog: { coalesceMs: 10, flushMs: 20, ...options.eventLog }, clock: options.clock, usageReset: options.usageReset, workflowChecks: options.workflowChecks ?? (async () => { throw new Error('GitHub is not available in tests'); }), agentHostOrphanMs: 30_000, notificationTiming: options.notificationTiming });
+  const app = new App({ config, tailscale, push, eventLog: { coalesceMs: 10, flushMs: 20, ...options.eventLog }, clock: options.clock, usageReset: options.usageReset, workflowChecks: options.workflowChecks ?? (async () => { throw new Error('GitHub is not available in tests'); }), agentHostOrphanMs: 30_000, notificationTiming: options.notificationTiming, agentUpdaters: options.agentUpdaters });
   // Only the fake agents in tests: no real Claude or Codex.
   for (const id of [...app.agents.keys()]) if (!id.startsWith('fake')) app.agents.delete(id);
   app.store.putSetting('server', 'defaults.agent', 'fake');

@@ -4,6 +4,9 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentUpdates, compareVersions, findOnPath, parseVersion, run, type AgentUpdater } from '../src/agent-updates.ts';
+import { cachedAgentInfo } from '../src/agents/info-cache.ts';
+import { newerModel } from '../src/agents/model-versions.ts';
+import { startServer } from './helpers.ts';
 
 /** An updater whose versions and update result the test sets. */
 function fakeUpdater(o: { installed?: string; latest?: string; fail?: string; installs?: string }) {
@@ -128,6 +131,92 @@ test('an updater that succeeds without installing the new version counts as fail
   a.latest = '1.2.0';
   await u.checkAll();
   assert.equal(u.status('codex')?.state, 'available', 'a newer release replaces the failure');
+});
+
+test('the newer model in the same line: Claude and Codex ids, snapshots, and ids with no version', () => {
+  const claude = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-sonnet-5', 'claude-opus-4-8', 'claude-haiku-4-5-20251001', 'claude-haiku-5-5', 'claude-mythos-5-2'];
+  assert.equal(newerModel('claude-opus-5-5', claude), 'claude-opus-5-6');
+  assert.equal(newerModel('claude-opus-4-8', claude), 'claude-opus-5-6', 'the newest, not the next');
+  assert.equal(newerModel('claude-sonnet-5-5', claude), 'claude-sonnet-5-6');
+  assert.equal(newerModel('claude-haiku-4-5-20251001', claude), 'claude-haiku-5-5');
+  assert.equal(newerModel('claude-opus-5-6', claude), undefined, 'already the newest');
+  assert.equal(newerModel('claude-fable-5-1', claude), 'claude-fable-5-2');
+  assert.equal(newerModel('claude-fable-5-2', claude), undefined, 'Mythos is another line');
+  const codex = ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-luna', 'gpt-5.6-luna', 'gpt-6.3'];
+  assert.equal(newerModel('gpt-6-astra', codex), 'gpt-6.3-astra');
+  assert.equal(newerModel('gpt-6.1-sol', codex), 'gpt-6.2-sol');
+  assert.equal(newerModel('gpt-5.6-luna', codex), 'gpt-6-luna');
+  assert.equal(newerModel('gpt-6.2', codex), 'gpt-6.3');
+  assert.equal(newerModel('sonnet', ['sonnet-5']), undefined);
+  assert.equal(newerModel('claude-opus-5-5', []), undefined);
+});
+
+test('cached agent info is read again once forgotten', async () => {
+  let reads = 0;
+  const info = cachedAgentInfo(async () => ({ id: 'a', name: 'A', available: true, models: [], efforts: [], canSteer: false, canFork: false, defaultModel: `m${++reads}` }));
+  assert.equal((await info()).defaultModel, 'm1');
+  assert.equal((await info()).defaultModel, 'm1');
+  info.clear();
+  assert.equal((await info()).defaultModel, 'm2');
+});
+
+test('after an update the agent’s models are read again and the default model moves to the newest of its line', async () => {
+  const a = fakeUpdater({ installed: '1.0.0', latest: '1.1.0', installs: '1.1.0' });
+  const s = await startServer({ agentUpdaters: new Map([['fake', a.updater]]) });
+  try {
+    let models = ['fake-opus-5-5', 'fake-sonnet-5-5'];
+    let forgotten = 0;
+    const fake = s.app.agents.get('fake')!;
+    s.app.agents.set('fake', {
+      ...fake,
+      info: async () => ({ ...(await fake.info()), models: models.map((id) => ({ id, name: id })) }),
+      forgetInfo: () => { forgotten++; },
+    });
+    s.app.settings.set('defaults.model', 'server', 'fake-opus-5-5');
+    const settingsChanged: string[] = [];
+    s.app.onChange((topic, id) => { if (topic === 'settings' && id) settingsChanged.push(id); });
+
+    await s.app.updates.check('fake');
+    models = ['fake-opus-5-6', 'fake-opus-5-5', 'fake-sonnet-5-6', 'fake-sonnet-5-5'];
+    s.app.updates.update('fake');
+    await s.app.updates.idle();
+    assert.equal(forgotten, 1);
+    assert.equal(s.app.settings.get('defaults.model'), 'fake-opus-5-6');
+    assert.deepEqual(settingsChanged, ['server:defaults.model']);
+
+    // A failed update keeps the cache and the default.
+    const failing = fakeUpdater({ installed: '1.1.0', latest: '1.2.0', fail: 'no' });
+    const other = new AgentUpdates({ updaters: new Map([['fake', failing.updater]]), agentIds: () => ['fake'], changed: () => {}, installed: async () => { forgotten++; } });
+    await other.checkAll();
+    other.update('fake');
+    await other.idle();
+    assert.equal(forgotten, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test('an update leaves the default model alone when it is the agent default or belongs to another agent', async () => {
+  const a = fakeUpdater({ installed: '1.0.0', latest: '1.1.0', installs: '1.1.0' });
+  const s = await startServer({ agentUpdaters: new Map([['fake', a.updater]]) });
+  try {
+    const fake = s.app.agents.get('fake')!;
+    s.app.agents.set('fake', { ...fake, info: async () => ({ ...(await fake.info()), models: [{ id: 'fake-opus-5-6', name: 'Opus' }] }) });
+    await s.app.updates.check('fake');
+    s.app.updates.update('fake');
+    await s.app.updates.idle();
+    assert.equal(s.app.settings.get('defaults.model'), '', 'empty follows the agent’s own default');
+
+    a.installed = '1.0.0';
+    s.app.settings.set('defaults.agent', 'server', 'fake-steer');
+    s.app.settings.set('defaults.model', 'server', 'fake-opus-5-5');
+    await s.app.updates.check('fake');
+    s.app.updates.update('fake');
+    await s.app.updates.idle();
+    assert.equal(s.app.settings.get('defaults.model'), 'fake-opus-5-5');
+  } finally {
+    await s.close();
+  }
 });
 
 test('running a native updater: finds it on PATH, reports its last line on failure, and stops a slow one', async () => {

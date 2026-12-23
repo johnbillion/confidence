@@ -24,6 +24,7 @@ import { claudeFactory } from './agents/claude.ts';
 import { codexFactory } from './agents/codex.ts';
 import { acpFactory } from './agents/acp.ts';
 import { fakeFactory } from './agents/fake.ts';
+import { newerModel } from './agents/model-versions.ts';
 import { FcmSender, InvalidTokenError, keyProject, type PushSender } from './push.ts';
 import { Notifications, type NotificationTiming } from './notifications.ts';
 import type { QuickReply } from './questions.ts';
@@ -135,6 +136,7 @@ export class App {
       updaters: o.agentUpdaters ?? this.defaultUpdaters(),
       agentIds: () => [...this.agents.keys()],
       changed: () => this.changed('agents'),
+      installed: (id) => this.afterAgentUpdate(id),
       log: (m) => console.warn(m),
     });
     this.dispatcher = new Dispatcher(this);
@@ -239,6 +241,19 @@ export class App {
       const update = this.updates.status(id);
       return { ...(await f.info()), ...(update ? { update } : {}) };
     }));
+  }
+
+  /** A new version can bring new models: list them, and move the default model to the newest of its line. */
+  private async afterAgentUpdate(id: string): Promise<void> {
+    const f = this.agents.get(id);
+    if (!f) return;
+    f.forgetInfo?.();
+    if (this.settings.get<string>('defaults.agent') !== id) return;
+    const current = this.settings.get<string>('defaults.model');
+    const next = current && newerModel(current, (await f.info()).models.map((m) => m.id));
+    if (!next) return;
+    this.settings.set('defaults.model', 'server', next);
+    this.changed('settings', 'server:defaults.model');
   }
 
   async requireAgent(id: string): Promise<void> {
