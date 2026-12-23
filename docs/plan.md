@@ -112,7 +112,7 @@ The client tells these apart and shows each plainly:
 | State | How the client knows | What it does |
 | --- | --- | --- |
 | No network | OS network status (NWPathMonitor, ConnectivityManager) | Waits for the network to come back; no retries meanwhile |
-| Internet up, Tailscale down | Network present, but no Tailscale VPN or the server’s MagicDNS name won’t resolve | Says Tailscale is off and offers to open the Tailscale app; retries on any network or VPN change, plus a slow probe every 60 s |
+| Internet up, Tailscale down | Network present, but no Tailscale VPN or the server’s MagicDNS name won’t resolve | Says Tailscale is disconnected and offers to open the Tailscale app; retries on any network or VPN change, plus a slow probe every 60 s |
 | Tailscale up, server down | Tailscale up, but the server doesn’t answer | Jittered backoff from 1 s to 30 s in the foreground, longer in the background |
 | Server up, agent down | The server answers but reports the agent stopped | Shows it on the session and offers to restart it |
 
@@ -144,6 +144,7 @@ The client tells these apart and shows each plainly:
 1. [x] After reconnect, ask the server which command ids arrived and resend the rest, in order per session
 1. [x] Show no network
 1. [x] Show internet up but Tailscale down (no VPN transport, or MagicDNS name does not resolve), with a button to open the Tailscale app
+1. [x] The connection banner says Tailscale is disconnected, not off
 1. [x] Show server unreachable
 1. [x] Show agent stopped
 1. [x] Less layout shift: the connection banner shows only after the connection has been down for 5 s (no flash of "Connecting…" or "No network" at start-up or on a quick reconnect) and slides in and out; the system splash stays up until local data has loaded; a session opens at its end without scrolling; the fork and status notes scroll with the chat instead of sitting above it; Fork shows on a message while it streams; a tool card keeps its height when its spinner turns into a tick; Force stop is an icon the same size as Stop
