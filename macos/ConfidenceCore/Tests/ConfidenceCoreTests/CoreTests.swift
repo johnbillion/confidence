@@ -242,6 +242,14 @@ final class LinkTests: XCTestCase {
         ] { _ = bad(s) }
     }
 
+    func testWebAppURLKeepsTheOriginOfAnHttpsAddress() {
+        XCTAssertEqual(PairingLink.webAppURL("https://ralph.taile91b83.ts.net:7443/"), "https://ralph.taile91b83.ts.net:7443")
+        XCTAssertEqual(PairingLink.webAppURL("  https://Box.t.ts.net:443/session/srv-1/s-1?x=1#y \n"), "https://box.t.ts.net")
+        for s in [nil, "", "box.t.ts.net", "http://box.t.ts.net", "https://user@box.t.ts.net", "https://", "confidence://pair?url=x&id=s", "not a url"] {
+            XCTAssertNil(PairingLink.webAppURL(s), "expected nil: \(s ?? "nil")")
+        }
+    }
+
     func testSaysWhenThePairingLinkIsTooNew() {
         XCTAssertTrue(bad("confidence://pair?v=2&url=https%3A%2F%2Fbox.t.ts.net&id=s")?.contains("Update the app") == true)
     }

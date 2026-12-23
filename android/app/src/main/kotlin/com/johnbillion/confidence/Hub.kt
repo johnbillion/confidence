@@ -26,6 +26,12 @@ import com.johnbillion.confidence.protocol.Session
 import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.protocol.StoredEvent
 import com.johnbillion.confidence.protocol.WelcomeMessage
+import com.johnbillion.confidence.protocol.HelloMessage
+import com.johnbillion.confidence.protocol.PROTOCOL_VERSION
+import com.johnbillion.confidence.protocol.decodeServerMessage
+import com.johnbillion.confidence.protocol.encodeClientMessage
+import com.johnbillion.confidence.sync.Socket
+import com.johnbillion.confidence.sync.TransportListener
 import com.johnbillion.confidence.sync.Cancellable
 import com.johnbillion.confidence.sync.ConnectionState
 import com.johnbillion.confidence.sync.ConnectionStatus
@@ -375,6 +381,36 @@ class Hub(
             setPrefNow("currentServer", row.key)
             publishNow()
         }
+    }
+
+    /**
+     * Pairs with a server's web app URL (`https://host[:port]`). The URL has no server id, so this
+     * connects once to take the id and name from the server's welcome. [onDone] gets the link, or
+     * null and the reason it couldn't connect. It runs on [sync].
+     */
+    fun pairWithUrl(url: String, onDone: (PairingLink?, String?) -> Unit) = sync.post {
+        var done = false
+        transport(ServerRow("probe", serverUrl(url), "", null, 0)).connect(serverUrl(url), object : TransportListener {
+            override fun onOpen(socket: Socket) {
+                socket.send(encodeClientMessage(HelloMessage(protocol = PROTOCOL_VERSION.toLong())))
+            }
+
+            override fun onMessage(socket: Socket, text: String) {
+                val welcome = runCatching { decodeServerMessage(text) }.getOrNull() as? WelcomeMessage ?: return
+                if (done) return
+                done = true
+                socket.close()
+                val link = PairingLink(url, welcome.serverName, welcome.serverId)
+                pair(link)
+                onDone(link, null)
+            }
+
+            override fun onClosed(socket: Socket, reason: String?) {
+                if (done) return
+                done = true
+                onDone(null, reason ?: "Can't reach the server")
+            }
+        })
     }
 
     fun setCurrentServer(key: String) = setPref("currentServer", key)

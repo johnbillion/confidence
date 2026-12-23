@@ -455,6 +455,19 @@ final class AppModel {
         publishNow()
     }
 
+    /// Pairs with a server's web app URL (`https://host[:port]`). The URL has no server id, so this
+    /// connects once to take the id and name from the server's welcome. `done` gets the link, or
+    /// nil and the reason it couldn't connect.
+    func pair(webAppURL url: String, done: @escaping (PairingLink?, String?) -> Void) {
+        let probe = WelcomeProbe { [weak self] welcome, reason in
+            guard let welcome else { return done(nil, reason ?? "Can't reach the server") }
+            let link = PairingLink(url: url, name: welcome.serverName, serverId: welcome.serverId)
+            self?.pair(link)
+            done(link, nil)
+        }
+        probe.socket = transport.connect(url: Self.serverURL(url), listener: probe)
+    }
+
     func setCurrentServer(_ key: String) {
         setPref("currentServer", key)
         route = nil
@@ -698,6 +711,36 @@ final class AppModel {
         case .connected: "Connected"
         case .serverUnreachable: "Can't reach the server"
         }
+    }
+}
+
+/// Connects once to read a server's welcome, then closes. Transport callbacks arrive on the main thread.
+nonisolated private final class WelcomeProbe: TransportListener, @unchecked Sendable {
+    private var done: (@MainActor (WelcomeMessage?, String?) -> Void)?
+    /// Holds the socket, and through it this probe, until the welcome or the close.
+    var socket: Socket?
+
+    init(done: @escaping @MainActor (WelcomeMessage?, String?) -> Void) {
+        self.done = done
+    }
+
+    func onOpen(_ socket: Socket) {
+        socket.send((try? ProtocolJSON.encodeClientMessage(.hello(HelloMessage(protocol: protocolVersion)))) ?? "")
+    }
+
+    func onMessage(_ socket: Socket, _ text: String) {
+        guard case .welcome(let welcome) = try? ProtocolJSON.decodeServerMessage(text) else { return }
+        socket.close()
+        finish(welcome, nil)
+    }
+
+    func onClosed(_ socket: Socket, _ reason: String?) { finish(nil, reason) }
+
+    private func finish(_ welcome: WelcomeMessage?, _ reason: String?) {
+        guard let done else { return }
+        self.done = nil
+        socket = nil
+        MainActor.assumeIsolated { done(welcome, reason) }
     }
 }
 

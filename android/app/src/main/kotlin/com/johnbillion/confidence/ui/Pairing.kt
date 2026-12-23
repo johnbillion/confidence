@@ -79,6 +79,7 @@ fun PairScreen(first: Boolean, nav: Nav) {
     var error by remember { mutableStateOf<String?>(null) }
     var text by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    var connecting by remember { mutableStateOf(false) }
 
     fun done(name: String) {
         if (!first) {
@@ -87,7 +88,7 @@ fun PairScreen(first: Boolean, nav: Nav) {
         }
     }
 
-    fun tryLink(value: String?): Boolean = when (val r = PairingLink.parse(value)) {
+    fun tryPairingLink(value: String?): Boolean = when (val r = PairingLink.parse(value)) {
         is PairingLink.Result.Ok -> {
             hub.pair(r.link)
             done(r.link.name)
@@ -97,6 +98,21 @@ fun PairScreen(first: Boolean, nav: Nav) {
             error = r.reason
             false
         }
+    }
+
+    // Returns true when the value is a pairing link or a web app URL, even while the URL is still connecting.
+    fun tryLink(value: String?): Boolean {
+        val url = PairingLink.webAppUrl(value) ?: return tryPairingLink(value)
+        if (connecting) return true
+        connecting = true
+        error = null
+        hub.pairWithUrl(url) { link, reason ->
+            scope.launch {
+                connecting = false
+                if (link != null) done(link.name) else error = "Couldn't connect to $url: $reason"
+            }
+        }
+        return true
     }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -159,10 +175,10 @@ fun PairScreen(first: Boolean, nav: Nav) {
                         error = null
                         scope.launch {
                             val clip = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-                            text = clip?.trim()?.takeIf { it.startsWith("confidence://", ignoreCase = true) }.orEmpty()
+                            text = clip?.trim()?.takeIf { it.startsWith("confidence://", ignoreCase = true) || PairingLink.webAppUrl(it) != null }.orEmpty()
                             mode = Mode.Paste
                         }
-                    }, modifier = Modifier.fillMaxWidth().testTag("paste-link")) { Text("Paste the link") }
+                    }, modifier = Modifier.fillMaxWidth().testTag("paste-link")) { Text("Paste the link or web app address") }
                 }
                 Mode.Scan -> {
                     Text("Point the camera at the QR code from confidence pair.")
@@ -173,8 +189,8 @@ fun PairScreen(first: Boolean, nav: Nav) {
                     }
                 }
                 Mode.Paste -> {
-                    OutlinedTextField(text, { text = it; error = null }, label = { Text("Pairing link") }, placeholder = { Text("confidence://pair?…") }, modifier = Modifier.fillMaxWidth().testTag("link-input"))
-                    Button(onClick = { tryLink(text) }, enabled = text.isNotBlank(), modifier = Modifier.testTag("pair")) { Text("Pair") }
+                    OutlinedTextField(text, { text = it; error = null }, label = { Text("Pairing link or web app address") }, placeholder = { Text("confidence://pair?… or https://…") }, modifier = Modifier.fillMaxWidth().testTag("link-input"))
+                    Button(onClick = { tryLink(text) }, enabled = text.isNotBlank() && !connecting, modifier = Modifier.testTag("pair")) { Text(if (connecting) "Connecting…" else "Pair") }
                 }
                 Mode.Manual -> {
                     Text("Only if you can't use a pairing link. Enter the server's Tailscale address, for example box.tail1234.ts.net or box.tail1234.ts.net:7443.")

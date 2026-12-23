@@ -276,10 +276,19 @@ final class PairingTests: XCTestCase {
         let field = app.id("pairing-link")
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.click()
-        field.typeText("https://example.com\r")
+        field.typeText("example.com\r")
         XCTAssertFalse(app.id("new-session").waitForExistence(timeout: 2))
         field.typeKey("a", modifierFlags: .command)
         field.typeText(link + "\r")
+        XCTAssertTrue(app.id("new-session").waitForExistence(timeout: 10))
+    }
+
+    func testPastingAWebAppAddressPairs() {
+        let app = launchApp(paired: false)
+        let field = app.id("pairing-link")
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.click()
+        field.typeText("https://box.tail1234.ts.net:7443/\r")
         XCTAssertTrue(app.id("new-session").waitForExistence(timeout: 10))
     }
 

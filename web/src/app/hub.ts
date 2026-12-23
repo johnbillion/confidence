@@ -1,6 +1,6 @@
 // Owns one sync engine per server and publishes an immutable AppState for the screens.
 // A port of the Android `Hub`.
-import { parsePairingLink, socketUrl, type PairingLink } from '../core/links.ts';
+import { parsePairingLink, socketUrl, webAppUrl, type PairingLink } from '../core/links.ts';
 import { Network, type Cancellable, type Clock, type NetworkState, type Transport } from '../core/platform.ts';
 import type {
   AgentConfig,
@@ -268,17 +268,27 @@ export class Hub {
     this.selfRetry = null;
     this.selfAttempt = true;
     this.pairingSelf = { error: this.pairingSelf?.error ?? null };
-    const transport = this.o.transport({ key: 'self', url, name: '', position: 0 });
+    this.welcomeFrom(
+      url,
+      (link) => {
+        this.selfAttempt = false;
+        this.pairingSelf = null;
+        this.pair(link);
+      },
+      (reason) => {
+        this.selfAttempt = false;
+        this.pairingSelf = { error: reason };
+        this.schedulePublish();
+        if (this.o.network.current().hasNetwork) this.selfRetry = this.o.clock.schedule(5_000, () => this.pairWithSelf());
+      },
+    );
+    this.schedulePublish();
+  }
+
+  /** Connects to a server's HTTPS address once, to learn its id and name from its welcome. */
+  private welcomeFrom(url: string, onWelcome: (link: PairingLink) => void, onFail: (reason: string) => void) {
     let done = false;
-    const fail = (reason: string) => {
-      if (done) return;
-      done = true;
-      this.selfAttempt = false;
-      this.pairingSelf = { error: reason };
-      this.schedulePublish();
-      if (this.o.network.current().hasNetwork) this.selfRetry = this.o.clock.schedule(5_000, () => this.pairWithSelf());
-    };
-    const socket = transport.connect(socketUrl(url), {
+    this.o.transport({ key: 'probe', url, name: '', position: 0 }).connect(socketUrl(url), {
       onOpen: (s) => s.send(JSON.stringify({ type: 'hello', protocol: 1 } satisfies ClientMessage)),
       onMessage: (s, text) => {
         let m: ServerMessage;
@@ -289,15 +299,15 @@ export class Hub {
         }
         if (m.type !== 'welcome' || done) return;
         done = true;
-        this.selfAttempt = false;
         s.close();
-        this.pairingSelf = null;
-        this.pair({ url, name: m.serverName, serverId: m.serverId });
+        onWelcome({ url, name: m.serverName, serverId: m.serverId });
       },
-      onClosed: (_s, reason) => fail(reason ?? "Can't reach the server"),
+      onClosed: (_s, reason) => {
+        if (done) return;
+        done = true;
+        onFail(reason ?? "Can't reach the server");
+      },
     });
-    void socket;
-    this.schedulePublish();
   }
 
   private addEngine(row: ServerRow) {
@@ -494,12 +504,24 @@ export class Hub {
     this.publishNow();
   }
 
-  /** Pairs from link text. Returns the reason when it isn't a pairing link. */
-  pairText(text: string): { ok: true; name: string } | { ok: false; reason: string } {
-    const r = parsePairingLink(text);
-    if (!r.ok) return r;
-    this.pair(r.link);
-    return { ok: true, name: r.link.name };
+  /**
+   * Pairs from a pairing link or a web app URL. A URL has no server id, so the server is asked for
+   * it first. Returns the reason when it can't pair.
+   */
+  async pairText(text: string): Promise<{ ok: true; name: string } | { ok: false; reason: string }> {
+    const url = webAppUrl(text);
+    let link: PairingLink;
+    if (url) {
+      const r = await new Promise<PairingLink | string>((resolve) => this.welcomeFrom(url, resolve, resolve));
+      if (typeof r === 'string') return { ok: false, reason: `Couldn't connect to ${url}: ${r}` };
+      link = r;
+    } else {
+      const r = parsePairingLink(text);
+      if (!r.ok) return r;
+      link = r.link;
+    }
+    this.pair(link);
+    return { ok: true, name: link.name };
   }
 
   setCurrentServer(key: string) {

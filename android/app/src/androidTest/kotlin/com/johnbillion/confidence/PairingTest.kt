@@ -63,7 +63,7 @@ class PairingTest {
 
     @Test
     fun scanningAPairingCodePairs() {
-        val scanner = FakeScanner("https://example.com/not-a-pairing-code")
+        val scanner = FakeScanner("mailto:someone@example.com")
         val t = TestGraph(NetworkState.Online, addServer = false, scanner = scanner)
         t.launch().use {
             compose.waitUntilAtLeastOneExists(hasTestTag("scan"), 5_000)
@@ -95,6 +95,20 @@ class PairingTest {
             compose.onNodeWithTag("pair").performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 5_000)
             assertEquals("srv-test", t.paired().single().first)
+        }
+    }
+
+    @Test
+    fun pastingAWebAppAddressPairsWithTheServersOwnId() {
+        val t = TestGraph(NetworkState.Online, addServer = false)
+        t.launch().use {
+            compose.waitUntilAtLeastOneExists(hasTestTag("paste-link"), 5_000)
+            compose.onNodeWithTag("paste-link").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("link-input"), 5_000)
+            compose.onNodeWithTag("link-input").performTextInput("https://Ralph.tail1234.ts.net:7443/session/fake/s-1")
+            compose.onNodeWithTag("pair").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("new-session"), 5_000)
+            assertEquals(listOf("fake" to "wss://ralph.tail1234.ts.net:7443/ws"), t.paired().map { it.first to it.second })
         }
     }
 

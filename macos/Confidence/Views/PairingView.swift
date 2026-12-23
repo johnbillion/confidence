@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Vision
 
-/// Pairs by pasting the pairing link, pasting a QR image, or choosing a QR image file.
+/// Pairs by pasting the pairing link or the server's web app URL, pasting a QR image, or choosing a QR image file.
 /// Opening a `confidence://pair` link pairs too (see `AppModel.handle`).
 struct PairingView: View {
     @Environment(AppModel.self) private var model
@@ -13,18 +13,21 @@ struct PairingView: View {
     @State private var link = ""
     @State private var error: String?
     @State private var choosing = false
+    @State private var connecting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(firstRun ? "Pair with your server" : "Add another server").font(.largeTitle.bold())
-            Text("On the server, run `confidence pair`. Then paste the link it prints, or paste or choose a picture of its QR code. You can also open the link on this Mac.")
+            Text("On the server, run `confidence pair`. Then paste the link it prints, or paste or choose a picture of its QR code. You can also open the link on this Mac, or paste the server's web app address.")
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                TextField("confidence://pair?…", text: $link)
+                TextField("confidence://pair?… or https://…", text: $link)
                     .accessibilityIdentifier("pairing-link")
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(pairFromText)
-                Button("Pair", action: pairFromText).disabled(link.trimmingCharacters(in: .whitespaces).isEmpty).hoverHighlight()
+                Button(connecting ? "Connecting…" : "Pair", action: pairFromText)
+                    .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty || connecting)
+                    .hoverHighlight()
             }
             HStack {
                 Button("Paste QR Image", action: pasteImage).hoverHighlight()
@@ -75,6 +78,20 @@ struct PairingView: View {
     }
 
     private func pair(text: String) {
+        if let url = PairingLink.webAppURL(text) {
+            guard !connecting else { return }
+            connecting = true
+            error = nil
+            model.pair(webAppURL: url) { link, reason in
+                connecting = false
+                if link == nil {
+                    error = "Couldn't connect to \(url): \(reason ?? "Can't reach the server")"
+                } else if !firstRun {
+                    dismiss()
+                }
+            }
+            return
+        }
         switch PairingLink.parse(text) {
         case .ok(let l):
             error = nil

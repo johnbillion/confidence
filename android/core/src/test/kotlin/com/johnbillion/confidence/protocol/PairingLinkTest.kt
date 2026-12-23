@@ -43,6 +43,14 @@ class PairingLinkTest {
     }
 
     @Test
+    fun webAppUrlKeepsTheOriginOfAnHttpsAddress() {
+        assertEquals("https://ralph.taile91b83.ts.net:7443", PairingLink.webAppUrl("https://ralph.taile91b83.ts.net:7443/"))
+        assertEquals("https://box.t.ts.net", PairingLink.webAppUrl("  https://Box.t.ts.net:443/session/srv-1/s-1?x=1#y \n"))
+        listOf(null, "", "box.t.ts.net", "http://box.t.ts.net", "https://user@box.t.ts.net", "https://", "confidence://pair?url=x&id=s", "not a url")
+            .forEach { assertEquals("expected null: $it", null, PairingLink.webAppUrl(it)) }
+    }
+
+    @Test
     fun saysWhenTheLinkIsTooNew() {
         val r = bad("confidence://pair?v=2&url=https%3A%2F%2Fbox.t.ts.net&id=s") as PairingLink.Result.Bad
         assertTrue(r.reason.contains("Update the app"))

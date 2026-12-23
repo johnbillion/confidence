@@ -37,6 +37,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 1. [x] Tests: Compose `PairingTest` with a fake scanner (first run, scan, paste, deep link confirm, re-pair, cancel)
 1. [ ] Every client (Android, macOS, web) can show a paired server's pairing link and QR code from its settings (from `server.pair`), with Copy link and, where the platform allows, Share and Save image, so the next device can pair from it
 1. [ ] Every client can disconnect from (unpair) a server in settings, even when it's the only one, which takes the app back to the first-run pairing screen. The web app can't remove the server it's served from, since that one comes from its own URL (open question: hide the action for it, or allow hiding it until re-added)
+1. [x] Every client's pairing link input also takes the server's web app URL (for example `https://box.tail1234.ts.net:7443/`). The app connects to it and takes the server's id and name from its welcome, so pairing again by link or URL updates the same server
 
 **Status: Android 17**
 

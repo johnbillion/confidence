@@ -24,7 +24,7 @@ data class PairingLink(
 
         fun parse(text: String?): Result {
             val raw = text?.trim().orEmpty()
-            if (raw.isEmpty()) return Result.Bad("That's empty. Paste the link that starts with confidence://pair.")
+            if (raw.isEmpty()) return Result.Bad("That's empty. Paste the link from confidence pair, or the server's web app address.")
             val uri = try {
                 URI(raw)
             } catch (_: Exception) {
@@ -41,7 +41,23 @@ data class PairingLink(
             return Result.Ok(PairingLink(url, name, id))
         }
 
-        private fun bad() = Result.Bad("That isn't a Confidence pairing link. It should start with confidence://pair.")
+        private fun bad() = Result.Bad("That isn't a Confidence pairing link or web app address. It should start with confidence://pair or https://.")
+
+        /**
+         * A server's web app URL, as copied from the browser: `https://box.tail1234.ts.net:7443/`.
+         * Any path is allowed, since it may be a page in the app. Returns `https://host[:port]`, or null.
+         */
+        fun webAppUrl(text: String?): String? {
+            val raw = text?.trim().orEmpty()
+            if (!raw.startsWith("https://", ignoreCase = true)) return null
+            val u = try {
+                URI(raw)
+            } catch (_: Exception) {
+                return null
+            }
+            if (u.host.isNullOrBlank() || u.rawUserInfo != null) return null
+            return serverUrl(if (u.port == -1) "https://${u.host}" else "https://${u.host}:${u.port}")
+        }
 
         private fun query(raw: String?): Map<String, String> = raw.orEmpty().split('&').filter { it.isNotEmpty() }.associate { part ->
             val k = part.substringBefore('=')

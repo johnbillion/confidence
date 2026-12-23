@@ -14,7 +14,7 @@ export const PAIRING_VERSION = 1;
 
 export type PairingResult = { ok: true; link: PairingLink } | { ok: false; reason: string };
 
-const NOT_A_LINK = "That isn't a Confidence pairing link. It should start with confidence://pair.";
+const NOT_A_LINK = "That isn't a Confidence pairing link or web app address. It should start with confidence://pair or https://.";
 
 /** Splits `confidence://<host>?<query>`. Null when it isn't one. */
 function confidenceUrl(text: string | null | undefined, host: string): Map<string, string> | null {
@@ -39,7 +39,7 @@ function decode(s: string): string {
 }
 
 export function parsePairingLink(text: string | null | undefined): PairingResult {
-  if (!(text ?? '').trim()) return { ok: false, reason: "That's empty. Paste the link that starts with confidence://pair." };
+  if (!(text ?? '').trim()) return { ok: false, reason: "That's empty. Paste the link from confidence pair, or the server's web app address." };
   const params = confidenceUrl(text, 'pair');
   if (!params) return { ok: false, reason: NOT_A_LINK };
   const v = Number.parseInt(params.get('v') ?? '', 10);
@@ -64,6 +64,22 @@ export function serverUrl(value: string | undefined): string | null {
   if (u.protocol !== 'https:' || !u.hostname || u.username || u.password) return null;
   if ((u.pathname !== '' && u.pathname !== '/') || u.search || u.hash) return null;
   return `https://${u.hostname.toLowerCase()}${u.port && u.port !== '443' ? `:${u.port}` : ''}`;
+}
+
+/**
+ * A server's web app URL, as copied from the browser: `https://box.tail1234.ts.net:7443/`.
+ * Any path is allowed, since it may be a page in the app. Returns `https://host[:port]`, or null.
+ */
+export function webAppUrl(text: string | null | undefined): string | null {
+  const raw = (text ?? '').trim();
+  if (!/^https:\/\//i.test(raw)) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  return u.username || u.password ? null : serverUrl(u.origin);
 }
 
 /** The WebSocket address for a server's HTTPS address. */

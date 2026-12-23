@@ -46,8 +46,8 @@ public struct PairingLink: Hashable, Sendable {
 
     public static func parse(_ text: String?) -> Result {
         let raw = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.isEmpty { return .bad(reason: "That's empty. Paste the link that starts with confidence://pair.") }
-        let notALink = Result.bad(reason: "That isn't a Confidence pairing link. It should start with confidence://pair.")
+        if raw.isEmpty { return .bad(reason: "That's empty. Paste the link from confidence pair, or the server's web app address.") }
+        let notALink = Result.bad(reason: "That isn't a Confidence pairing link or web app address. It should start with confidence://pair or https://.")
         guard let parts = linkParts(raw), parts.host == "pair" else { return notALink }
         let params = parts.query
         let v = params["v"].flatMap { Int($0) } ?? version
@@ -63,6 +63,15 @@ public struct PairingLink: Hashable, Sendable {
             name = String(host.split(separator: ".", omittingEmptySubsequences: false).first ?? Substring(host))
         }
         return .ok(PairingLink(url: url, name: name, serverId: id))
+    }
+
+    /// A server's web app URL, as copied from the browser: `https://box.tail1234.ts.net:7443/`.
+    /// Any path is allowed, since it may be a page in the app. Returns `https://host[:port]`, or nil.
+    public static func webAppURL(_ text: String?) -> String? {
+        let raw = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.lowercased().hasPrefix("https://"), let u = URLComponents(string: raw),
+              let host = u.host, !host.isEmpty, u.user == nil, u.password == nil else { return nil }
+        return serverURL(u.port.map { "https://\(host):\($0)" } ?? "https://\(host)")
     }
 
     /// Only https addresses with a host and nothing after the port. Returns `https://host[:port]`.
