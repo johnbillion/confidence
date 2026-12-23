@@ -20,6 +20,7 @@ export class AcpAgent implements AgentAdapter {
   private rpc: JsonRpcProcess | null = null;
   private sessionId: string | undefined;
   private config!: AgentConfig;
+  private instructions = '';
   private capabilities: any = {};
   private loading = false;
   private closing = false;
@@ -37,6 +38,7 @@ export class AcpAgent implements AgentAdapter {
 
   private async boot(o: AgentStartOptions): Promise<JsonRpcProcess> {
     this.config = o.config;
+    this.instructions = o.instructions ?? '';
     this.closing = false;
     const rpc = new JsonRpcProcess(this.agent.command, this.agent.args ?? [], { cwd: o.cwd, env: { ...process.env, ...o.env } });
     this.rpc = rpc;
@@ -99,7 +101,7 @@ export class AcpAgent implements AgentAdapter {
     this.interrupted = false;
     const rpc = this.rpc!;
     rpc
-      .request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] })
+      .request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: this.instructions ? `[Confidence application guidance]\n${this.instructions}\n[Message]\n${text}` : text }] })
       .then((res) => {
         this.endText();
         const reason = res?.stopReason as string;

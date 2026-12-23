@@ -281,6 +281,9 @@ class Runner {
             }
           }
           break;
+        case 'workflowWatches':
+          for (const [id, state] of Object.entries(obj(v))) assert.equal(this.server.workflowWatches.get(id)?.state, state, this.where(`workflow watch ${id}`));
+          break;
         case 'activeSessions':
           assert.deepEqual([...this.server.sessions.values()].filter((s) => s.trashedAt === undefined).map((s) => s.id), v, this.where(key));
           break;

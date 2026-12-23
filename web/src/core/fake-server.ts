@@ -20,6 +20,7 @@ import {
   type SettingEntry,
   type StoredEvent,
   type UndoEntry,
+  type WorkflowWatch,
 } from './protocol.ts';
 import type { Clock, Socket, Transport, TransportListener } from './platform.ts';
 import { sessionLinkText } from './links.ts';
@@ -69,6 +70,7 @@ export class FakeServer implements Transport {
   /** Icon bytes, base64 encoded, by project id. */
   readonly iconData = new Map<string, string>();
   readonly sessions = new Map<string, Session>();
+  readonly workflowWatches = new Map<string, WorkflowWatch>();
   readonly settings = new Map<string, unknown>([['server:server.name', 'fake']]);
   /** The `actual` values from `devices.report`. */
   readonly deviceActual = new Map<string, unknown>();
@@ -371,6 +373,23 @@ export class FakeServer implements Transport {
       return v;
     };
     switch (op) {
+      case 'workflows.watch': {
+        this.session(req('sessionId'));
+        const watch: WorkflowWatch = { id: `ww-${++this.counter}`, sessionId: req('sessionId'), repo: req('repo'),
+          pullRequest: i.pullRequest as number, headSha: req('headSha'), state: 'watching', detail: 'Waiting for GitHub checks', createdAt: now };
+        this.workflowWatches.set(watch.id, watch);
+        return [{ watch }, null];
+      }
+      case 'workflows.list':
+        return [{ watches: [...this.workflowWatches.values()].filter(w => w.sessionId === req('sessionId')) }, null];
+      case 'workflows.cancel':
+      case 'workflows.resume': {
+        const watch = this.workflowWatches.get(req('watchId'));
+        if (!watch) throw new OpFail('not_found', 'No workflow watch');
+        const next: WorkflowWatch = { ...watch, state: op === 'workflows.cancel' ? 'cancelled' : 'watching' };
+        this.workflowWatches.set(watch.id, next);
+        return [{ watch: next }, op === 'workflows.cancel' ? [{ watchId: watch.id }, 'Cancel workflow watch'] : null];
+      }
       case 'server.info':
         return [{ serverId: 'fake', serverName: 'fake', version: '0', user: 'me@example.com', home: '/home/me' }, null];
       case 'projects.list':

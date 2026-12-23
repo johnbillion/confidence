@@ -1,0 +1,46 @@
+scenarios:
+  - id: create.workflows.watch.online
+    title: Register a workflow watch without Undo and cancel it using the named removal operation
+    given: {server: {sessions: [{id: s1, title: Work}]}}
+    steps:
+      - user: {op: workflows.watch, input: {sessionId: s1, repo: owner/repo, pullRequest: 1, headSha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}
+      - expect: {server: {workflowWatches: {ww-1: watching}}, undoOffered: 0}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable}
+      - user: {op: workflows.cancel, input: {watchId: ww-1}}
+      - expect: {server: {workflowWatches: {ww-1: cancelled}}, serverRan: [workflows.watch, workflows.cancel]}
+
+  - id: create.workflows.watch.offline
+    title: Registering offline queues the watch and a lost result does not register it twice
+    given: {network: offline, server: {sessions: [{id: s1, title: Work}]}}
+    steps:
+      - user: {op: workflows.watch, input: {sessionId: s1, repo: owner/repo, pullRequest: 1, headSha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}
+      - user: {undo: last}
+      - expect: {undoResult: notUndoable, outbox: [{op: workflows.watch, status: queued}]}
+      - server: {dropResults: 1}
+      - network: online
+      - server: {cut: true}
+      - clock: {advance: 1000}
+      - expect: {server: {workflowWatches: {ww-1: watching}}, serverRan: [workflows.watch], undoOffered: 0}
+
+  - id: undo.workflows.cancel.online
+    title: Undo restores a cancelled workflow watch
+    given: {server: {sessions: [{id: s1, title: Work}]}}
+    steps:
+      - user: {op: workflows.watch, input: {sessionId: s1, repo: owner/repo, pullRequest: 1, headSha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}
+      - user: {op: workflows.cancel, input: {watchId: ww-1}}
+      - expect: {server: {workflowWatches: {ww-1: cancelled}}, undoOffered: 1}
+      - user: {undo: last}
+      - expect: {server: {workflowWatches: {ww-1: watching}}, undoResult: sent}
+
+  - id: undo.workflows.cancel.offline
+    title: Undo cancels an offline cancellation before it reaches the server
+    given: {server: {sessions: [{id: s1, title: Work}]}}
+    steps:
+      - user: {op: workflows.watch, input: {sessionId: s1, repo: owner/repo, pullRequest: 1, headSha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}
+      - network: offline
+      - user: {op: workflows.cancel, input: {watchId: ww-1}}
+      - user: {undo: last}
+      - expect: {undoResult: cancelled}
+      - network: online
+      - expect: {server: {workflowWatches: {ww-1: watching}}, serverRan: [workflows.watch]}

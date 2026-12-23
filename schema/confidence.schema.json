@@ -20,6 +20,57 @@
         "message"
       ]
     },
+    "WorkflowWatchState": {
+      "type": "string",
+      "enum": [
+        "watching",
+        "passed",
+        "failed",
+        "blocked",
+        "superseded",
+        "cancelled"
+      ]
+    },
+    "WorkflowWatch": {
+      "type": "object",
+      "description": "A persistent watch of the checks on one GitHub pull request commit.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "pullRequest": {
+          "type": "integer"
+        },
+        "headSha": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/WorkflowWatchState"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "repo",
+        "pullRequest",
+        "headSha",
+        "state",
+        "detail",
+        "createdAt"
+      ]
+    },
     "AgentConfig": {
       "type": "object",
       "description": "Agents always run without asking before edits and commands.",
@@ -3353,6 +3404,130 @@
         },
         "required": [
           "entries"
+        ]
+      }
+    },
+    "workflows.watch": {
+      "kind": "create",
+      "agent": "allow",
+      "removedBy": "workflows.cancel",
+      "description": "Watch a GitHub PR's checks persistently, including after this turn or a server restart. Use after opening or updating a PR, and again after a CI retry. Requires authenticated gh on the Confidence server. Supply owner/repo, PR number and the full latest head SHA. Confidence sends a follow-up message to this session on failure, stable completion, changed head, missing checks or blocked access. Registration is not a CI pass; report it as pending until the result is verified.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+          },
+          "pullRequest": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "headSha": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{40}$"
+          }
+        },
+        "required": [
+          "repo",
+          "pullRequest",
+          "headSha"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "watch": {
+            "$ref": "#/$defs/WorkflowWatch"
+          }
+        },
+        "required": [
+          "watch"
+        ]
+      }
+    },
+    "workflows.list": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "List workflow watches and their latest observed result for this session. Agents may access only their own session.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "watches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/WorkflowWatch"
+            }
+          }
+        },
+        "required": [
+          "watches"
+        ]
+      }
+    },
+    "workflows.cancel": {
+      "kind": "reversible",
+      "undo": "workflows.resume",
+      "agent": "allow",
+      "description": "Cancel a workflow watch. Agents may cancel only their own watches. This does not cancel GitHub's workflow runs.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "watchId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "watchId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "watch": {
+            "$ref": "#/$defs/WorkflowWatch"
+          }
+        },
+        "required": [
+          "watch"
+        ]
+      }
+    },
+    "workflows.resume": {
+      "kind": "change",
+      "agent": "deny",
+      "description": "Restore a cancelled workflow watch. Used by Undo.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "watchId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "watchId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "watch": {
+            "$ref": "#/$defs/WorkflowWatch"
+          }
+        },
+        "required": [
+          "watch"
         ]
       }
     }

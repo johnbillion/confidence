@@ -1,0 +1,198 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Client } from '../src/client.ts';
+import { CHECK_DISCOVERY_MS, parsePullRequestChecks, WATCH_POLL_MS, WATCH_TIMEOUT_MS, type PullRequestChecks } from '../src/workflow-watches.ts';
+import { newId } from '../src/util.ts';
+import { FakeClock, script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
+
+const SHA = 'a'.repeat(40);
+const input = { repo: 'example/repo', pullRequest: 1, headSha: SHA };
+const snapshot = (state: 'passed' | 'failed' | 'pending' = 'pending'): PullRequestChecks =>
+  ({ headSha: SHA, open: true, checks: [{ name: 'CI', state, url: 'https://github.com/example/repo/actions/runs/1' }] });
+
+async function setup() {
+  const clock = new FakeClock();
+  let data = snapshot();
+  let error = false;
+  const read = async () => { if (error) throw new Error('secret should not leak'); return data; };
+  const server = await startServer({ clock, workflowChecks: read });
+  await server.app.workflows.stop(); // Poll deterministically; other app timers still use the fake clock.
+  const phone = await server.device();
+  const sessionId = newId('s-');
+  await phone.run('sessions.create', { sessionId, prompt: 'ready' });
+  await waitForEvent(server.app, sessionId, turnEnded);
+  await waitUntil(() => server.app.store.getSession(sessionId)?.status === 'idle');
+  return { server, phone, sessionId, clock, read, set: (next: PullRequestChecks) => { data = next; }, fail: () => { error = true; } };
+}
+const notifications = (s: TestServer, id: string) => s.app.events.read(id, 0).filter(e => e.body.type === 'userMessage' && e.body.messageId.startsWith('workflow-'));
+
+test('a failed check wakes an idle agent once with a linked result for its commit', async () => {
+  const t = await setup();
+  try {
+    const { watch } = await t.phone.run('workflows.watch', { ...input, sessionId: t.sessionId });
+    t.set(snapshot('failed'));
+    await t.server.app.workflows.poll();
+    assert.equal(t.server.app.workflows.get(watch.id).state, 'failed');
+    assert.equal(notifications(t.server, t.sessionId).length, 1);
+    const body = notifications(t.server, t.sessionId)[0].body;
+    assert.ok(body.type === 'userMessage');
+    assert.match(body.text, /Result: failed/);
+    assert.match(body.text, new RegExp(SHA));
+    assert.match(body.text, /actions\/runs\/1/);
+    await t.server.app.workflows.poll();
+    assert.equal(notifications(t.server, t.sessionId).length, 1);
+  } finally { await t.server.close(); }
+});
+
+test('success waits for all checks and a second stable observation', async () => {
+  const t = await setup();
+  try {
+    const w = t.server.app.workflows.watch(t.sessionId, input);
+    t.set({ ...snapshot('passed'), checks: [...snapshot('passed').checks, { name: 'Mac', state: 'pending', url: '' }] });
+    await t.server.app.workflows.poll();
+    assert.equal(t.server.app.workflows.get(w.id).state, 'watching');
+    t.set(snapshot('passed'));
+    await t.server.app.workflows.poll();
+    assert.equal(notifications(t.server, t.sessionId).length, 0);
+    t.clock.advance(WATCH_POLL_MS);
+    await t.server.app.workflows.poll();
+    assert.equal(t.server.app.workflows.get(w.id).state, 'passed');
+    assert.equal(notifications(t.server, t.sessionId).length, 1);
+  } finally { await t.server.close(); }
+});
+
+test('missing checks, stale heads, API errors and timeouts never become a pass', async () => {
+  for (const scenario of ['missing', 'head', 'error', 'timeout'] as const) {
+    const t = await setup();
+    try {
+      const w = t.server.app.workflows.watch(t.sessionId, input);
+      if (scenario === 'missing') { t.set({ ...snapshot(), checks: [] }); t.clock.advance(CHECK_DISCOVERY_MS); }
+      if (scenario === 'head') t.set({ ...snapshot('passed'), headSha: 'b'.repeat(40) });
+      if (scenario === 'error') { t.fail(); await t.server.app.workflows.poll(); await t.server.app.workflows.poll(); }
+      if (scenario === 'timeout') t.clock.advance(WATCH_TIMEOUT_MS);
+      await t.server.app.workflows.poll();
+      assert.equal(t.server.app.workflows.get(w.id).state, scenario === 'head' ? 'superseded' : 'blocked', scenario);
+      assert.equal(notifications(t.server, t.sessionId).length, 1, scenario);
+      assert.ok(!JSON.stringify(notifications(t.server, t.sessionId)).includes('secret should not leak'));
+    } finally { await t.server.close(); }
+  }
+});
+
+test('a watch and an undelivered result survive restart while a turn is busy', async () => {
+  const t = await setup();
+  let current = t.server;
+  try {
+    const w = current.app.workflows.watch(t.sessionId, input);
+    await current.stopForRestart();
+    current = await startServer({ dir: t.server.dir, clock: t.clock, workflowChecks: t.read });
+    await current.app.workflows.stop();
+    assert.equal(current.app.workflows.get(w.id).state, 'watching');
+    const phone = await current.device();
+    await phone.run('sessions.send', { sessionId: t.sessionId, messageId: newId('m-'), text: script([{ hang: true }]) });
+    await waitUntil(() => current.app.runtime.isTurnActive(t.sessionId));
+    t.set(snapshot('failed'));
+    await current.app.workflows.poll();
+    assert.equal(current.app.workflows.get(w.id).state, 'failed');
+    assert.equal(notifications(current, t.sessionId).length, 0, 'does not rely on the runtime queue');
+    await current.stopForRestart();
+    current = await startServer({ dir: t.server.dir, clock: t.clock, workflowChecks: t.read });
+    t.clock.advance(0); // The restarted service drains its outbox without a manual poll.
+    await waitUntil(() => notifications(current, t.sessionId).length === 1);
+    await current.app.workflows.stop();
+    assert.equal(notifications(current, t.sessionId).length, 1);
+    await current.app.workflows.poll();
+    assert.equal(notifications(current, t.sessionId).length, 1);
+  } finally { await current.close(); }
+});
+
+test('cancellation and Undo work, and settled sessions are not reopened', async () => {
+  const t = await setup();
+  try {
+    const w = t.server.app.workflows.watch(t.sessionId, input);
+    const cancelled = await t.phone.command('workflows.cancel', { watchId: w.id });
+    assert.equal(t.server.app.workflows.get(w.id).state, 'cancelled');
+    await t.phone.run('undo.run', { undoId: cancelled.undo!.undoId });
+    assert.equal(t.server.app.workflows.get(w.id).state, 'watching');
+    await t.phone.run('sessions.settle', { sessionId: t.sessionId });
+    t.set(snapshot('failed'));
+    await t.server.app.workflows.poll();
+    assert.equal(t.server.app.workflows.get(w.id).state, 'cancelled');
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'settled');
+    assert.equal(notifications(t.server, t.sessionId).length, 0);
+  } finally { await t.server.close(); }
+});
+
+test('agent tools default to their own session and reject cross-session access', async () => {
+  const t = await setup();
+  try {
+    const launch = (t.server.app as unknown as { launch(s: unknown, c: unknown): { env: Record<string, string>; instructions: string } }).launch(t.server.app.store.getSession(t.sessionId), { agent: 'fake' });
+    assert.match(launch.instructions, /workflows_watch/);
+    for (const provider of ['claude', 'codex', 'acp:example']) {
+      const options = (t.server.app as unknown as { launch(s: unknown, c: unknown): { instructions: string } }).launch(t.server.app.store.getSession(t.sessionId), { agent: provider });
+      assert.match(options.instructions, /workflows_watch/, provider);
+    }
+    const agent = await Client.connect(t.server.url, { authorization: `Bearer ${launch.env.CONFIDENCE_TOKEN}` });
+    try {
+      const { watch } = await agent.run('workflows.watch', input);
+      assert.equal(watch.sessionId, t.sessionId);
+      assert.equal((await agent.run('workflows.list', {})).watches.length, 1);
+      const otherId = newId('s-');
+      await t.phone.run('sessions.create', { sessionId: otherId, prompt: 'ready' });
+      await waitForEvent(t.server.app, otherId, turnEnded);
+      const otherWatch = t.server.app.workflows.watch(otherId, input);
+      assert.equal((await agent.command('workflows.list', { sessionId: otherId })).error?.code, 'denied');
+      assert.equal((await agent.command('workflows.watch', { ...input, sessionId: otherId })).error?.code, 'denied');
+      assert.equal((await agent.command('workflows.cancel', { watchId: otherWatch.id })).error?.code, 'denied');
+      assert.equal((await agent.command('workflows.resume', { watchId: watch.id })).error?.code, 'denied');
+    } finally { agent.close(); }
+  } finally { await t.server.close(); }
+});
+
+
+test('GitHub check runs and legacy statuses retain pending, failure and skipped outcomes', () => {
+  const checks = parsePullRequestChecks({ headRefOid: SHA, state: 'OPEN', statusCheckRollup: [
+    { __typename: 'CheckRun', name: 'Build', status: 'IN_PROGRESS', conclusion: null, detailsUrl: 'https://example.com/build' },
+    { __typename: 'CheckRun', name: 'Optional', status: 'COMPLETED', conclusion: 'SKIPPED' },
+    { __typename: 'CheckRun', name: 'Cancelled', status: 'COMPLETED', conclusion: 'CANCELLED' },
+    { __typename: 'CheckRun', name: 'Timed out', status: 'COMPLETED', conclusion: 'TIMED_OUT' },
+    { __typename: 'StatusContext', context: 'Deploy', state: 'PENDING', targetUrl: 'https://example.com/deploy' },
+    { __typename: 'StatusContext', context: 'Lint', state: 'SUCCESS' },
+    { __typename: 'StatusContext', context: 'Test', state: 'ERROR' },
+  ] }).checks;
+  assert.deepEqual(checks.map(c => c.state), ['pending', 'passed', 'failed', 'failed', 'pending', 'passed', 'failed']);
+  assert.equal(checks[4].url, 'https://example.com/deploy');
+  assert.throws(() => parsePullRequestChecks({}), /Invalid GitHub response/);
+});
+
+test('cancelling an in-flight query cannot resurrect a watch', async () => {
+  const t = await setup();
+  try {
+    let release!: (s: PullRequestChecks) => void;
+    const { WorkflowWatches } = await import('../src/workflow-watches.ts');
+    const watcher = new WorkflowWatches(t.server.app, () => new Promise(r => { release = r; }));
+    const w = watcher.watch(t.sessionId, input);
+    const pending = watcher.poll();
+    watcher.cancel(w.id);
+    release(snapshot('failed'));
+    await pending;
+    assert.equal(watcher.get(w.id).state, 'cancelled');
+    assert.equal(notifications(t.server, t.sessionId).length, 0);
+  } finally { await t.server.close(); }
+});
+
+
+test('purging a session while a GitHub query is in flight does not recreate its watch', async () => {
+  const t = await setup();
+  try {
+    let release!: (s: PullRequestChecks) => void;
+    const { WorkflowWatches } = await import('../src/workflow-watches.ts');
+    const watcher = new WorkflowWatches(t.server.app, () => new Promise(r => { release = r; }));
+    watcher.watch(t.sessionId, input);
+    const pending = watcher.poll();
+    await t.phone.run('sessions.delete', { sessionId: t.sessionId });
+    await t.phone.run('sessions.purge', { sessionId: t.sessionId });
+    release(snapshot('failed'));
+    await pending;
+    assert.deepEqual(watcher.list(t.sessionId), []);
+  } finally { await t.server.close(); }
+});

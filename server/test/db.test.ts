@@ -10,14 +10,15 @@ test('opening an older database drops stored permission modes', () => {
   try {
     const path = join(dir, 'db.sqlite');
     let db = openDb(path);
-    const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
     db.prepare(
       `INSERT INTO sessions (id, title, status, config, next_config, created_at, last_activity_at) VALUES ('s-1', 't', 'idle', '{"agent":"claude","permissions":"ask"}', '{"agent":"codex","permissions":"full"}', 0, 0), ('s-2', 't', 'idle', '{"agent":"claude","permissions":"acceptEdits"}', NULL, 0, 0)`,
     ).run();
     db.prepare(`INSERT INTO settings (scope, key, value) VALUES ('server', 'defaults.permissions', '"full"'), ('server', 'defaults.agent', '"codex"')`).run();
     db.exec('ALTER TABLE sessions DROP COLUMN last_interacted_at');
     db.exec('ALTER TABLE sessions DROP COLUMN pinned');
-    db.exec(`PRAGMA user_version = ${version - 3}`);
+    db.exec('DROP TABLE workflow_watches');
+    // Migration 4 removes permissions; reconstruct the schema immediately before it.
+    db.exec('PRAGMA user_version = 3');
     db.close();
 
     db = openDb(path);

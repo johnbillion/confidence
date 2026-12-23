@@ -179,6 +179,35 @@ apply:
 - Agents can't change guard rail settings or answer approvals.
 - Everything an agent does is logged. See it with `confidence audit.list`.
 
+## Pull request workflow monitoring
+
+Agents receive Confidence's PR follow-through guidance in every project. After creating or
+updating a GitHub PR, they use `workflows_watch` to register the repository, PR number and full
+head SHA. The Confidence server polls GitHub every 30 seconds and persists watches and pending
+notifications in SQLite, so monitoring continues after a turn ends or the server restarts.
+This requires the GitHub CLI (`gh`) installed and authenticated on the server with access to
+the repository. The first version supports github.com.
+
+The agent gets a follow-up turn when a check fails, all reported checks pass or are explicitly
+neutral/skipped on two observations at least 30 seconds apart, or monitoring needs attention.
+A changed head supersedes the watch; the agent must watch the new commit. No checks after two
+minutes, three consecutive query errors, and a 24-hour timeout are reported as unverified,
+never as passing. The agent must inspect missing workflow triggers, failed job logs, and the
+latest head before reporting completion, and register a fresh watch after a fix or CI retry.
+Registration depends on the agent following the shared guidance; Confidence does not intercept
+arbitrary shell commands that create PRs.
+
+Results wait durably while the agent is busy or asking a question and start a follow-up turn
+when the session is free. Settling, trashing or deleting the session cancels monitoring.
+Use `workflows_list` and `workflows_cancel` to inspect or cancel watches; cancellation has Undo.
+The same operations are available through the CLI, with `--sessionId` for local callers:
+
+```sh
+confidence workflows.watch --sessionId s-1 --repo owner/repo --pullRequest 123 --headSha <full-head-sha>
+confidence workflows.list --sessionId s-1
+confidence workflows.cancel --watchId ww-…
+```
+
 ## "No project"
 
 Sessions without a project share one folder, `~/.confidence/home`. Changes made there can be
