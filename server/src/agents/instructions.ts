@@ -7,7 +7,8 @@ server restarts. Do not cancel a watch or settle the session simply because your
 keep monitoring until verified or the user asks to stop.
 Creating a PR and passing local tests do not verify CI. While checks are pending, tell the user
 that monitoring continues; do not describe the task as fully verified. Confidence will send a
-follow-up message when the checks fail, finish, disappear, or cannot be read. Inspect failed job
+follow-up message when the checks fail, finish, disappear, or cannot be read. A PR that is merged
+with passing checks, or closed without merging, ends its watch without a message. Inspect failed job
 logs, fix failures caused by your changes, and monitor the new commit or retry. Investigate
 repeated failures instead of retrying indefinitely. Missing checks require inspecting workflow
 triggers and path filters; they are not a pass. Before reporting completion, verify the latest

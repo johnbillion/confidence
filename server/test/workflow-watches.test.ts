@@ -8,7 +8,7 @@ import { FakeClock, script, startServer, turnEnded, waitForEvent, waitUntil, typ
 const SHA = 'a'.repeat(40);
 const input = { repo: 'example/repo', pullRequest: 1, headSha: SHA };
 const snapshot = (state: 'passed' | 'failed' | 'pending' = 'pending'): PullRequestChecks =>
-  ({ headSha: SHA, open: true, checks: [{ name: 'CI', state, url: 'https://github.com/example/repo/actions/runs/1' }] });
+  ({ headSha: SHA, state: 'open', checks: [{ name: 'CI', state, url: 'https://github.com/example/repo/actions/runs/1' }] });
 
 async function setup() {
   const clock = new FakeClock();
@@ -79,6 +79,48 @@ test('missing checks, stale heads, API errors and timeouts never become a pass',
       assert.ok(!JSON.stringify(notifications(t.server, t.sessionId)).includes('secret should not leak'));
     } finally { await t.server.close(); }
   }
+});
+
+test('a merged PR with passing checks ends the watch as passed at once without starting a turn', async () => {
+  const t = await setup();
+  try {
+    const w = t.server.app.workflows.watch(t.sessionId, input);
+    t.set({ ...snapshot('passed'), state: 'merged' });
+    await t.server.app.workflows.poll();
+    const done = t.server.app.workflows.get(w.id);
+    assert.equal(done.state, 'passed', 'no second observation needed once merged');
+    assert.match(done.detail, /merged/);
+    assert.equal(notifications(t.server, t.sessionId).length, 0);
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'idle');
+  } finally { await t.server.close(); }
+});
+
+test('a merged PR still reports failing checks and keeps watching running ones', async () => {
+  const t = await setup();
+  try {
+    const w = t.server.app.workflows.watch(t.sessionId, input);
+    t.set({ ...snapshot('pending'), state: 'merged' });
+    await t.server.app.workflows.poll();
+    assert.equal(t.server.app.workflows.get(w.id).state, 'watching');
+    t.set({ ...snapshot('failed'), state: 'merged' });
+    await t.server.app.workflows.poll();
+    assert.equal(t.server.app.workflows.get(w.id).state, 'failed');
+    const body = notifications(t.server, t.sessionId)[0]?.body;
+    assert.ok(body?.type === 'userMessage');
+    assert.match(body.text, /merged with failing checks/);
+  } finally { await t.server.close(); }
+});
+
+test('a PR closed without merging ends the watch without starting a turn', async () => {
+  const t = await setup();
+  try {
+    const w = t.server.app.workflows.watch(t.sessionId, input);
+    t.set({ ...snapshot('failed'), state: 'closed' });
+    await t.server.app.workflows.poll();
+    assert.equal(t.server.app.workflows.get(w.id).state, 'cancelled');
+    assert.equal(notifications(t.server, t.sessionId).length, 0);
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'idle');
+  } finally { await t.server.close(); }
 });
 
 test('a watch and an undelivered result survive restart while a turn is busy', async () => {
@@ -167,6 +209,9 @@ test('GitHub check runs and legacy statuses retain pending, failure and skipped 
   ] }).checks;
   assert.deepEqual(checks.map(c => c.state), ['pending', 'passed', 'failed', 'failed', 'pending', 'passed', 'failed']);
   assert.equal(checks[4].url, 'https://example.com/deploy');
+  for (const [state, expected] of [['OPEN', 'open'], ['MERGED', 'merged'], ['CLOSED', 'closed']]) {
+    assert.equal(parsePullRequestChecks({ headRefOid: SHA, state, statusCheckRollup: [] }).state, expected);
+  }
   assert.throws(() => parsePullRequestChecks({}), /Invalid GitHub response/);
 });
 

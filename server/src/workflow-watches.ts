@@ -18,7 +18,7 @@ export interface Check {
 }
 export interface PullRequestChecks {
   headSha: string;
-  open: boolean;
+  state: 'open' | 'merged' | 'closed';
   checks: Check[];
 }
 export type ReadPullRequestChecks = (repo: string, pullRequest: number) => Promise<PullRequestChecks>;
@@ -35,7 +35,7 @@ export function parsePullRequestChecks(data: any): PullRequestChecks {
   if (!data || typeof data.headRefOid !== 'string' || !Array.isArray(data.statusCheckRollup)) throw new Error('Invalid GitHub response');
   return {
     headSha: data.headRefOid,
-    open: data.state === 'OPEN',
+    state: data.state === 'MERGED' ? 'merged' : data.state === 'CLOSED' ? 'closed' : 'open',
     checks: data.statusCheckRollup.map((c: Record<string, string>): Check => {
       const completed = c.__typename === 'StatusContext' || c.status === 'COMPLETED';
       const outcome = c.__typename === 'StatusContext' ? c.state : c.conclusion;
@@ -164,9 +164,13 @@ export class WorkflowWatches {
           } else {
             const failed = snapshot.checks.filter(c => c.state === 'failed');
             const detail = [...failed, ...snapshot.checks.filter(c => c.state !== 'failed')].map(c => `${c.name}: ${c.state}${c.url ? ` (${c.url})` : ''}`).join('\n').slice(0, 16_000);
-            if (failed.length) this.finish(entry, 'failed', detail);
-            else if (!snapshot.open) this.finish(entry, 'blocked', 'The PR is closed. Check its final state before reporting a result.');
-            else if (now - entry.createdAt >= WATCH_TIMEOUT_MS) this.finish(entry, 'blocked', 'Checks did not complete within 24 hours. Investigate and register a new watch if needed.');
+            const merged = snapshot.state === 'merged';
+            // Nothing is left to verify or fix on a closed PR, so it ends the watch without starting a turn.
+            if (snapshot.state === 'closed') this.finish(entry, 'cancelled', 'The PR was closed without merging.', false);
+            else if (failed.length) this.finish(entry, 'failed', (merged ? 'The PR was merged with failing checks.\n' : '') + detail);
+            else if (merged && snapshot.checks.length && snapshot.checks.every(c => c.state === 'passed')) {
+              this.finish(entry, 'passed', 'The PR was merged and all reported checks passed.\n' + detail, false);
+            } else if (now - entry.createdAt >= WATCH_TIMEOUT_MS) this.finish(entry, 'blocked', 'Checks did not complete within 24 hours. Investigate and register a new watch if needed.');
             else if (!snapshot.checks.length) {
               delete entry.successAt;
               delete entry.signature;
@@ -201,10 +205,10 @@ export class WorkflowWatches {
       if (entry.notify) await this.deliver(entry);
     }
   }
-  private finish(watch: StoredWatch, state: WorkflowWatch['state'], detail: string): void {
+  private finish(watch: StoredWatch, state: WorkflowWatch['state'], detail: string, notify = true): void {
     watch.state = state;
     watch.detail = detail;
-    watch.notify = true;
+    watch.notify = notify;
   }
   private async deliver(entry: StoredWatch): Promise<void> {
     // Keep the notification in the durable outbox until it can start a turn. Runtime's queue
