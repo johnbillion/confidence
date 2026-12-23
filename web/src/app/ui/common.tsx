@@ -352,7 +352,7 @@ export function RenameDialog(props: { current: string; onDismiss: () => void; on
 }
 
 /** How long the connection can be down before the banner shows, so start-up and quick reconnects don't push the screen down. */
-export const CONNECTION_BANNER_DELAY_MS = 2_000;
+export const CONNECTION_BANNER_DELAY_MS = 5_000;
 
 /** Whether the current server has been down long enough to say so. Set at app level so changing screens doesn't restart the wait. */
 export const BannerDueContext = createContext(true);
