@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { Network } from '../src/core/platform.ts';
 import { operations, PROTOCOL_VERSION, type OperationName, type ScheduleInput } from '../src/core/protocol.ts';
 import { sessionLinkText } from '../src/core/links.ts';
+import { screenPath } from '../src/app/ui/context.ts';
+import { openLink } from '../src/app/native.ts';
 import { browserRouter } from '../src/app/ui/app.tsx';
 import { absent, allTestIds, byTestId, eventually, gone, run, settle, type, type Launched } from './ui.tsx';
 
@@ -84,6 +86,26 @@ await run('an unsent new session is kept as a draft', async (t) => {
   back();
   await eventually(() => screen.getByText(/Unsettled/));
   absent(screen.queryByText(/Draft/), 'Draft');
+  assert.equal(t.server.sessions.size, 1);
+});
+
+await run('shared text opens an unsent draft and can be edited before starting', async (t) => {
+  await home(t);
+  const text = 'Read https://example.com/?a=1&b=2\nThen explain + # details';
+  openLink(`confidence://new?text=${encodeURIComponent(text)}`, {
+    pair: () => {}, openSession: () => {},
+    newSession: (initialText) => t.router.open(screenPath({ name: 'newSession', draftId: 'share-draft', initialText })),
+  });
+  await eventually(() => assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, text));
+  assert.equal(t.server.sessions.size, 0);
+  await eventually(() => assert.equal(t.hub.state.servers[0]?.sessionDrafts.get('share-draft')?.text, text));
+  back();
+  await eventually(() => screen.getByText(/Read https:/));
+  fireEvent.click(screen.getByText(/Read https:/));
+  await eventually(() => assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, text));
+  type('message-input', 'Edited shared text');
+  fireEvent.click(byTestId('send'));
+  await said('Edited shared text');
   assert.equal(t.server.sessions.size, 1);
 });
 

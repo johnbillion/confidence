@@ -56,7 +56,7 @@ function useDraftSaver(save: () => void, deps: unknown[]) {
   useEffect(() => () => latest.current(), []);
 }
 
-export function NewSessionScreen({ projectId, draftId }: { projectId?: string; draftId?: string }) {
+export function NewSessionScreen({ projectId, draftId, initialText }: { projectId?: string; draftId?: string; initialText?: string }) {
   const state = useAppState();
   const hub = useHub();
   const actions = useActions();
@@ -75,7 +75,7 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
     home?.id;
   const wanted = projectId ?? saved?.projectId;
   const [picked, setPicked] = useState<string | undefined>(() => (wanted && projects.some((p) => p.id === wanted) ? wanted : lastUsed));
-  const [text, setText] = useState(saved?.text ?? '');
+  const [text, setText] = useState(saved?.text ?? initialText ?? '');
   const [files, setFiles] = useState<DraftAttachment[]>(saved?.attachments ?? []);
   const [patch, setPatch] = useState<AgentConfigPatch>(saved?.config ?? {});
   const [chosenSchedule, setSchedule] = useState<ScheduleChoice | null>(() => (saved?.schedule ? restoredChoice(saved.schedule) : null));

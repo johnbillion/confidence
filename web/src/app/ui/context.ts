@@ -23,7 +23,7 @@ export function useAppState(): AppState {
 
 export type Screen =
   | { name: 'home' }
-  | { name: 'newSession'; projectId?: string; draftId?: string }
+  | { name: 'newSession'; initialText?: string; projectId?: string; draftId?: string }
   | { name: 'session'; serverKey?: string; sessionId: string; activeOnBack?: boolean }
   | { name: 'project'; projectId: string }
   | { name: 'newProject' }
@@ -45,6 +45,7 @@ export function screenPath(s: Screen): string {
       const q = new URLSearchParams();
       if (s.projectId) q.set('project', s.projectId);
       if (s.draftId) q.set('draft', s.draftId);
+      if (s.initialText) q.set('text', s.initialText);
       const qs = q.toString();
       return `/new${qs ? `?${qs}` : ''}`;
     }
@@ -87,7 +88,7 @@ export function parsePath(address: string): Screen {
     case 'new': {
       const projectId = q.get('project');
       const draftId = q.get('draft');
-      return { name: 'newSession', ...(projectId ? { projectId } : {}), ...(draftId ? { draftId } : {}) };
+      return { name: 'newSession', ...(projectId ? { projectId } : {}), ...(draftId ? { draftId } : {}), ...(q.get('text') ? { initialText: q.get('text')! } : {}) };
     }
     case 'session':
       if (parts.length >= 3) return { name: 'session', serverKey: parts[1]!, sessionId: parts[2]! };

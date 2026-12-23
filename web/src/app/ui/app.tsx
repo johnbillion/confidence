@@ -299,7 +299,7 @@ function ScreenView({ screen: s }: { screen: Screen }) {
     case 'home':
       return <HomeScreen />;
     case 'newSession':
-      return <NewSessionScreen {...(s.projectId ? { projectId: s.projectId } : {})} {...(s.draftId ? { draftId: s.draftId } : {})} />;
+      return <NewSessionScreen initialText={s.initialText} {...(s.projectId ? { projectId: s.projectId } : {})} {...(s.draftId ? { draftId: s.draftId } : {})} />;
     case 'session':
       return <SessionScreen sessionId={s.sessionId} />;
     case 'project':
