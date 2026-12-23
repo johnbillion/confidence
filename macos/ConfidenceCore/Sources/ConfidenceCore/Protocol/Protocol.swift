@@ -28,25 +28,17 @@ public struct ErrorInfo: Codable, Hashable, Sendable {
     }
 }
 
-/// How much the agent may do without asking. `ask` asks before edits and commands, `acceptEdits` edits files freely but asks before commands, `full` never asks.
-public enum PermissionMode: String, Codable, Hashable, Sendable, CaseIterable {
-    case ask = "ask"
-    case acceptEdits = "acceptEdits"
-    case full = "full"
-}
-
+/// Agents always run without asking before edits and commands.
 public struct AgentConfig: Codable, Hashable, Sendable {
     /// Agent id, for example `claude`, `codex`, `acp:gemini` or `fake`.
     public var agent: String
     public var model: String?
     public var effort: String?
-    public var permissions: PermissionMode
 
-    public init(agent: String, model: String? = nil, effort: String? = nil, permissions: PermissionMode) {
+    public init(agent: String, model: String? = nil, effort: String? = nil) {
         self.agent = agent
         self.model = model
         self.effort = effort
-        self.permissions = permissions
     }
 
     public init(from decoder: any Decoder) throws {
@@ -54,7 +46,6 @@ public struct AgentConfig: Codable, Hashable, Sendable {
         agent = try c.decode(String.self, forKey: "agent")
         model = try c.decodeIfPresent(String.self, forKey: "model")
         effort = try c.decodeIfPresent(String.self, forKey: "effort")
-        permissions = try c.decode(PermissionMode.self, forKey: "permissions")
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -62,7 +53,6 @@ public struct AgentConfig: Codable, Hashable, Sendable {
         try c.encode(agent, forKey: "agent")
         try c.encodeIfPresent(model, forKey: "model")
         try c.encodeIfPresent(effort, forKey: "effort")
-        try c.encode(permissions, forKey: "permissions")
     }
 }
 
@@ -70,13 +60,11 @@ public struct AgentConfigPatch: Codable, Hashable, Sendable {
     public var agent: String?
     public var model: String?
     public var effort: String?
-    public var permissions: PermissionMode?
 
-    public init(agent: String? = nil, model: String? = nil, effort: String? = nil, permissions: PermissionMode? = nil) {
+    public init(agent: String? = nil, model: String? = nil, effort: String? = nil) {
         self.agent = agent
         self.model = model
         self.effort = effort
-        self.permissions = permissions
     }
 
     public init(from decoder: any Decoder) throws {
@@ -84,7 +72,6 @@ public struct AgentConfigPatch: Codable, Hashable, Sendable {
         agent = try c.decodeIfPresent(String.self, forKey: "agent")
         model = try c.decodeIfPresent(String.self, forKey: "model")
         effort = try c.decodeIfPresent(String.self, forKey: "effort")
-        permissions = try c.decodeIfPresent(PermissionMode.self, forKey: "permissions")
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -92,7 +79,6 @@ public struct AgentConfigPatch: Codable, Hashable, Sendable {
         try c.encodeIfPresent(agent, forKey: "agent")
         try c.encodeIfPresent(model, forKey: "model")
         try c.encodeIfPresent(effort, forKey: "effort")
-        try c.encodeIfPresent(permissions, forKey: "permissions")
     }
 }
 
@@ -3897,7 +3883,7 @@ public enum Operations {
         OperationSpec(name: "sessions.create", kind: .create, agent: .allow, setting: false, undo: nil, removedBy: "sessions.delete", confirm: nil, description: "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.", inputType: "SessionsCreateInput", outputType: "SessionsCreateOutput"),
         OperationSpec(name: "sessions.send", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", inputType: "SessionsSendInput", outputType: "SessionsSendOutput"),
         OperationSpec(name: "sessions.stop", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", inputType: "SessionsStopInput", outputType: "SessionsStopOutput"),
-        OperationSpec(name: "sessions.configure", kind: .reversible, agent: .ask, setting: true, undo: "sessions.configure", removedBy: nil, confirm: nil, description: "Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.", inputType: "SessionsConfigureInput", outputType: "SessionsConfigureOutput"),
+        OperationSpec(name: "sessions.configure", kind: .reversible, agent: .ask, setting: true, undo: "sessions.configure", removedBy: nil, confirm: nil, description: "Change agent, model or effort. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history.", inputType: "SessionsConfigureInput", outputType: "SessionsConfigureOutput"),
         OperationSpec(name: "sessions.rename", kind: .reversible, agent: .allow, setting: false, undo: "sessions.rename", removedBy: nil, confirm: nil, description: "Change a session's title.", inputType: "SessionsRenameInput", outputType: "SessionsRenameOutput"),
         OperationSpec(name: "sessions.schedule", kind: .reversible, agent: .ask, setting: false, undo: "sessions.schedule", removedBy: nil, confirm: nil, description: "Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.", inputType: "SessionsScheduleInput", outputType: "SessionsScheduleOutput"),
         OperationSpec(name: "sessions.settle", kind: .reversible, agent: .deny, setting: false, undo: "sessions.reopen", removedBy: nil, confirm: nil, description: "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.", inputType: "SessionsSettleInput", outputType: "SessionsSettleOutput"),
@@ -3927,7 +3913,6 @@ public enum Operations {
 public func reencodeNamedType(_ name: String, _ data: Data, decoder: JSONDecoder, encoder: JSONEncoder) throws -> Data? {
     switch name {
     case "ErrorInfo": return try encoder.encode(decoder.decode(ErrorInfo.self, from: data))
-    case "PermissionMode": return try encoder.encode(decoder.decode(PermissionMode.self, from: data))
     case "AgentConfig": return try encoder.encode(decoder.decode(AgentConfig.self, from: data))
     case "AgentConfigPatch": return try encoder.encode(decoder.decode(AgentConfigPatch.self, from: data))
     case "AgentModel": return try encoder.encode(decoder.decode(AgentModel.self, from: data))

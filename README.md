@@ -6,6 +6,9 @@ CONTRIBUTING.md).
 
 There is no sign-in. Only your own Tailscale devices can connect.
 
+Agents run without asking before they edit files or run commands. They still stop to ask you
+questions.
+
 <p>
   <img src="docs/screenshots/sessions.png" alt="The session list, with two sessions waiting for you" width="240">
   <img src="docs/screenshots/chat.png" alt="A session where the agent added a health check endpoint" width="240">
@@ -160,7 +163,7 @@ apply:
 - Reading and creating things happen without asking.
 - Changes that can be undone happen without asking, and the app shows an Undo button.
 - Changes that can't be undone, and changes to settings, ask you first in the app.
-- Agents can't change their own permissions or answer approvals.
+- Agents can't change guard rail settings or answer approvals.
 - Everything an agent does is logged. See it with `confidence audit.list`.
 
 ## "No project"

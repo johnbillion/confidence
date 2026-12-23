@@ -248,7 +248,7 @@ const contracts: Contracts = {
     {
       name: 'starts a session in a project with a chosen config',
       input: async (c) => ({ sessionId: newId('s-'), projectId: (await c.run('projects.add', { path: c.folder('proj-session') })).project.id, prompt: 'Go', config: { model: 'fake-large', effort: 'high' } }),
-      expect: (o) => assert.deepEqual(o.session.config, { agent: 'fake', permissions: 'ask', model: 'fake-large', effort: 'high' }),
+      expect: (o) => assert.deepEqual(o.session.config, { agent: 'fake', model: 'fake-large', effort: 'high' }),
     },
     { name: 'refuses an unknown agent', input: () => ({ sessionId: newId('s-'), prompt: 'x', config: { agent: 'nope' } }), error: 'invalid_input' },
     {
@@ -468,12 +468,12 @@ const contracts: Contracts = {
   ],
   'terminal.list': [{ name: 'lists terminals', input: async (c) => { const sessionId = await c.session(); await c.run('terminal.open', { sessionId }); return { sessionId }; }, expect: (o) => assert.equal(o.terminals.length, 1) }],
   'settings.list': [
-    { name: 'lists typed, self-describing settings', input: () => ({ scope: 'server' }), expect: (o) => assert.ok(o.settings.find((s) => s.key === 'defaults.permissions')?.changeableBy === 'user') },
+    { name: 'lists typed, self-describing settings', input: () => ({ scope: 'server' }), expect: (o) => assert.ok(o.settings.find((s) => s.key === 'defaults.agent')?.allowed?.includes('fake')) },
   ],
   'settings.set': [
     { name: 'changes a server setting', input: () => ({ key: 'push.enabled', scope: 'server', value: false }), expect: (o) => assert.equal(o.setting.value, false) },
     { name: 'checks the value type', input: () => ({ key: 'push.enabled', scope: 'server', value: 'yes' }), error: 'invalid_input' },
-    { name: 'checks allowed values', input: () => ({ key: 'defaults.permissions', scope: 'server', value: 'everything' }), error: 'invalid_input' },
+    { name: 'checks allowed values', input: () => ({ key: 'defaults.agent', scope: 'server', value: 'everything' }), error: 'invalid_input' },
   ],
   'devices.report': [
     {

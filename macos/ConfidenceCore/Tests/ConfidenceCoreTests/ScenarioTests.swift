@@ -140,7 +140,7 @@ private final class ScenarioRun: SyncListener {
             } ?? .idle
             server.sessions[sid] = Session(
                 id: sid, projectId: m["projectId"] as? String, title: m["title"] as? String ?? "", status: status,
-                config: AgentConfig(agent: "fake", permissions: .ask), createdAt: 0, lastActivityAt: 0, lastSequence: 0,
+                config: AgentConfig(agent: "fake"), createdAt: 0, lastActivityAt: 0, lastSequence: 0,
                 trashedAt: m["trashed"] as? Bool == true ? 0 : nil
             )
         }

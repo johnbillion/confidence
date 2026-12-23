@@ -269,12 +269,11 @@ public final class FakeServer: Transport {
         c.agent = patch.agent ?? base.agent
         if let m = patch.model { c.model = m.isEmpty ? nil : m }
         if let e = patch.effort { c.effort = e.isEmpty ? nil : e }
-        c.permissions = patch.permissions ?? base.permissions
         return c
     }
 
     private func configPatch(_ c: AgentConfig) -> AgentConfigPatch {
-        AgentConfigPatch(agent: c.agent, model: c.model ?? "", effort: c.effort ?? "", permissions: c.permissions)
+        AgentConfigPatch(agent: c.agent, model: c.model ?? "", effort: c.effort ?? "")
     }
 
     private func decode<T: Decodable>(_ type: T.Type, _ value: JSONValue?) throws -> T {
@@ -348,7 +347,7 @@ public final class FakeServer: Transport {
             let scheduled = try i["schedule"].map { try decode(ScheduleInput.self, $0) }
             sessions[id] = Session(
                 id: id, projectId: str("projectId"), title: String(firstLine.prefix(60)), status: scheduled != nil ? .scheduled : .running,
-                config: mergeConfig(AgentConfig(agent: "claude", permissions: .ask), patch), createdAt: now, lastActivityAt: now, lastSequence: 0,
+                config: mergeConfig(AgentConfig(agent: "claude"), patch), createdAt: now, lastActivityAt: now, lastSequence: 0,
                 schedule: scheduled.map { toSchedule($0, prompt, .newSession) }
             )
             if scheduled == nil { try turn(id, str("messageId") ?? id, prompt, i) }

@@ -118,7 +118,7 @@ class Runner {
         ...(x.projectId ? { projectId: x.projectId as string } : {}),
         title: x.title as string,
         status: ((x.status as SessionStatus | undefined) ?? 'idle'),
-        config: { agent: 'fake', permissions: 'ask' },
+        config: { agent: 'fake' },
         createdAt: 0,
         lastActivityAt: 0,
         lastSequence: 0,

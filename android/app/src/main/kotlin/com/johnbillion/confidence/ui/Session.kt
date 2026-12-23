@@ -113,7 +113,6 @@ import com.johnbillion.confidence.protocol.AgentConfig
 import com.johnbillion.confidence.protocol.AgentConfigPatch
 import com.johnbillion.confidence.protocol.ApprovalOptionKind
 import com.johnbillion.confidence.protocol.NoticeLevel
-import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.PlanStatus
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
@@ -151,7 +150,6 @@ fun defaultConfig(server: ServerState): AgentConfig {
             agent = v("defaults.agent") ?: "",
             model = v("defaults.model"),
             effort = v("defaults.effort"),
-            permissions = PermissionMode.entries.firstOrNull { it.wire == v("defaults.permissions") } ?: PermissionMode.Ask,
         )
     }
 }
@@ -277,7 +275,6 @@ private fun merge(a: AgentConfigPatch, b: AgentConfigPatch): AgentConfigPatch {
         agent = b.agent ?: a.agent,
         model = b.model ?: if (reset) null else a.model,
         effort = b.effort ?: if (reset) null else a.effort,
-        permissions = b.permissions ?: a.permissions,
     )
 }
 
