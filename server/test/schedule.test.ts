@@ -261,3 +261,34 @@ test('runs missed while the server was off run once when it starts', async () =>
     await second.close();
   }
 });
+
+test('usage-reset schedules resolve the selected agent once and run at the saved boundary', async () => {
+  const clock = new FakeClock();
+  const calls: unknown[] = [];
+  const at = clock.now() + HOUR;
+  const s = await startServer({ clock, usageReset: async (...args) => { calls.push(args); return at; } });
+  try {
+    const phone = await s.device();
+    const sessionId = newId('s-');
+    await phone.run('sessions.create', { sessionId, prompt: 'After reset', schedule: { afterUsageReset: 'weekly' } });
+    assert.deepEqual(calls, [['fake', 'weekly', clock.now()]]);
+    assert.equal(s.app.store.getSession(sessionId)!.schedule!.runAt, at);
+    clock.advance(HOUR - 1);
+    assert.equal(s.app.store.getSession(sessionId)!.status, 'scheduled');
+    clock.advance(1);
+    await waitForEvent(s.app, sessionId, turnEnded);
+    assert.equal(s.app.store.getSession(sessionId)!.schedule, undefined);
+    assert.equal(calls.length, 1);
+  } finally { await s.close(); }
+});
+
+test('usage reset lookup failure leaves no session and incompatible timing is rejected', async () => {
+  const s = await startServer({ usageReset: async () => { throw new Error('Reset unavailable'); } });
+  try {
+    const phone = await s.device();
+    const sessionId = newId('s-');
+    await assert.rejects(phone.run('sessions.create', { sessionId, prompt: 'Later', schedule: { afterUsageReset: 'periodic' } }), /Reset unavailable/);
+    assert.equal(s.app.store.getSession(sessionId), undefined);
+    await assert.rejects(phone.run('sessions.create', { sessionId, prompt: 'Later', schedule: { afterUsageReset: 'periodic', runAt: Date.now() } }), /no other timing/);
+  } finally { await s.close(); }
+});

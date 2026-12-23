@@ -783,3 +783,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 ## Open questions
 
 None at the moment.
+
+Usage reset scheduling: resolve Claude and Codex subscription periodic/weekly reset
+metadata into a persistent one-off start. Unknown boundaries fail explicitly;
+other exhausted windows delay the start. See [integration details](usage-reset-scheduling.md).

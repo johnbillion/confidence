@@ -47,7 +47,9 @@
     {"every": 2, "unit": "week", "weekdays": [1, 3, 5], "timeZone": "America/New_York"}
   ],
   "ScheduleRepeat": ["newSession", "sameSession"],
+  "UsagePeriod": ["periodic", "weekly"],
   "ScheduleInput": [
+    {"afterUsageReset": "periodic"},
     {},
     {"runAt": 1766214000000},
     {"runAt": 1766214000000, "recurrence": {"every": 6, "unit": "hour", "timeZone": "UTC"}, "repeat": "sameSession"},

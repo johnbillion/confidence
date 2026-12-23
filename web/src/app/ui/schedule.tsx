@@ -17,6 +17,7 @@ export interface ScheduleChoice {
   timeZone: string;
   startNow?: boolean;
   afterSettled?: string;
+  afterUsageReset?: 'periodic' | 'weekly';
 }
 
 /**
@@ -72,6 +73,7 @@ export function choiceRecurrence(c: ScheduleChoice): Recurrence | undefined {
 }
 
 export function choiceInput(c: ScheduleChoice): ScheduleInput {
+  if (c.afterUsageReset) return { afterUsageReset: c.afterUsageReset, repeat: c.repeat };
   if (c.afterSettled !== undefined) return { afterSettled: c.afterSettled, repeat: c.repeat };
   const recurrence = choiceRecurrence(c);
   // The server starts a schedule with no run time now.
@@ -83,7 +85,7 @@ export function choiceInput(c: ScheduleChoice): ScheduleInput {
  * passed starts now. Waiting for a session is kept here; New session drops it once that session can't be picked.
  */
 export function restoredChoice(c: ScheduleChoice, now = Date.now()): ScheduleChoice | null {
-  if (c.afterSettled !== undefined || startsNow(c) || c.runAt >= now) return c;
+  if (c.afterUsageReset || c.afterSettled !== undefined || startsNow(c) || c.runAt >= now) return c;
   return c.unit ? { ...c, startNow: true } : null;
 }
 
@@ -135,6 +137,7 @@ export function describeSchedule(s: Schedule, started: boolean, target: SettleTa
 
 /** The picker's label in New session. `target` is the session an `afterSettled` choice waits for. */
 export function describeChoice(c: ScheduleChoice, target: SettleTarget = 'gone'): string {
+  if (c.afterUsageReset) return `After the current ${c.afterUsageReset} usage limit resets`;
   if (c.afterSettled !== undefined) return target === 'gone' ? 'When a session is settled' : `When "${target.title}" is settled`;
   const r = choiceRecurrence(c);
   const t = describeTime(c.runAt);
@@ -178,7 +181,7 @@ export function ScheduleDialog(props: {
   const every = /^\d+$/.test(everyText) ? Number(everyText) : NaN;
   const everyOk = every >= 1 && every <= 1000;
   const now = startsNow(choice);
-  const when = waits ? props.candidates.some((s) => s.id === choice.afterSettled) : (now || runAt !== null) && (!choice.unit || everyOk);
+  const when = choice.afterUsageReset ? true : waits ? props.candidates.some((s) => s.id === choice.afterSettled) : (now || runAt !== null) && (!choice.unit || everyOk);
   const valid = when && (prompt === undefined || !!prompt.trim());
   const set = (p: Partial<ScheduleChoice>) => setChoice((c) => ({ ...c, ...p }));
   const toggleDay = (d: number) => set({ weekdays: choice.weekdays.includes(d) ? choice.weekdays.filter((x) => x !== d) : [...choice.weekdays, d] });
@@ -186,7 +189,7 @@ export function ScheduleDialog(props: {
   const save = () => {
     if (!valid) return;
     const { afterSettled, unit, startNow, ...rest } = choice;
-    const picked = waits
+    const picked = choice.afterUsageReset ? { ...rest, afterUsageReset: choice.afterUsageReset, every: 1 } : waits
       ? { ...rest, afterSettled: afterSettled!, every: 1 }
       : { ...rest, ...(unit ? { unit } : {}), ...(startNow ? { startNow } : {}), runAt: runAt ?? choice.runAt, every: unit ? every : 1 };
     props.onSave(picked, prompt?.trim());
@@ -224,9 +227,13 @@ export function ScheduleDialog(props: {
         )}
         <span class="label">When</span>
         <div class="chips">
-          {chip(!waits, 'At a set time', 'schedule-at-time', () => setWaits(false))}
-          {chip(waits, 'When a session is settled', 'schedule-after-settled', () => setWaits(true))}
+          {chip(!waits && !choice.afterUsageReset, 'At a set time', 'schedule-at-time', () => { setWaits(false); set({ afterUsageReset: undefined }); })}
+          {chip(waits, 'When a session is settled', 'schedule-after-settled', () => { setWaits(true); set({ afterUsageReset: undefined }); })}
         </div>
+        <div class="chips">
+          {(['periodic', 'weekly'] as const).map((period) => chip(choice.afterUsageReset === period, `After ${period} usage reset`, `schedule-reset-${period}`, () => { setWaits(false); set({ afterUsageReset: period, unit: undefined, startNow: false }); }))}
+        </div>
+        {choice.afterUsageReset && <small>Uses the selected agent’s reported reset time, including any other exhausted usage window. Saved as a single run at that time. Requires a Claude or Codex subscription with a known reset.</small>}
         {waits && (
           <>
             {props.candidates.length ? (
@@ -251,14 +258,14 @@ export function ScheduleDialog(props: {
             <small>Starts once, when the session you pick is settled.</small>
           </>
         )}
-        {!waits && choice.unit && <span class="label">Starts</span>}
-        {!waits && choice.unit && (
+        {!waits && !choice.afterUsageReset && choice.unit && <span class="label">Starts</span>}
+        {!waits && !choice.afterUsageReset && choice.unit && (
           <div class="chips">
             {chip(!!choice.startNow, 'Now', 'start-now', () => set({ startNow: true }))}
             {chip(!choice.startNow, 'At a time', 'start-at', () => set({ startNow: false }))}
           </div>
         )}
-        {!waits && !now && (
+        {!waits && !choice.afterUsageReset && !now && (
           <>
             <div class="schedule-when">
               <input type="date" class="text-field" data-testid="schedule-date" aria-label="Date" value={date} onInput={(e) => setDate(e.currentTarget.value)} />
@@ -267,7 +274,7 @@ export function ScheduleDialog(props: {
             {runAt !== null && runAt < Date.now() && <small class="error-text">That time has passed, so it runs now.</small>}
           </>
         )}
-        {!waits && (
+        {!waits && !choice.afterUsageReset && (
           <>
             <span class="label">Repeat</span>
             <div class="chips">
@@ -276,7 +283,7 @@ export function ScheduleDialog(props: {
             </div>
           </>
         )}
-        {!waits && choice.unit && (
+        {!waits && !choice.afterUsageReset && choice.unit && (
           <>
             <div class="schedule-every">
               Every

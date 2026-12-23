@@ -92,7 +92,11 @@ export type Recurrence = {
 /** `newSession` starts a new session for each run. `sameSession` sends the prompt to the same session each time. */
 export type ScheduleRepeat = "newSession" | "sameSession";
 
+export type UsagePeriod = "periodic" | "weekly";
+
 export type ScheduleInput = {
+  /** Resolve the current subscription usage reset for the selected agent and save a one-off runAt. Also waits for other exhausted windows. Requires a known future reset; mutually exclusive with runAt, afterSettled and recurrence. */
+  afterUsageReset?: UsagePeriod;
   /** When to send the prompt, in milliseconds since the epoch. Absent or in the past means now. */
   runAt?: number;
   /** Send the prompt when this session is settled, instead of at a time. It must be another session in the same project, not in the trash. Once only, so not with `runAt` or `recurrence`. A session that is already settled sends it now. */
@@ -1328,9 +1332,20 @@ export const schemaTypes: Record<string, unknown> = {
       "sameSession"
     ]
   },
+  "UsagePeriod": {
+    "type": "string",
+    "enum": [
+      "periodic",
+      "weekly"
+    ]
+  },
   "ScheduleInput": {
     "type": "object",
     "properties": {
+      "afterUsageReset": {
+        "$ref": "#/$defs/UsagePeriod",
+        "description": "Resolve the current subscription usage reset for the selected agent and save a one-off runAt. Also waits for other exhausted windows. Requires a known future reset; mutually exclusive with runAt, afterSettled and recurrence."
+      },
       "runAt": {
         "type": "integer",
         "description": "When to send the prompt, in milliseconds since the epoch. Absent or in the past means now."
