@@ -140,6 +140,8 @@ export class ClaudeAgent implements AgentAdapter {
   private waitingFor?: string;
   /** Live non-ambient background tasks, id to description. */
   private liveTasks = new Map<string, string>();
+  /** Tasks that were live and have ended, so a wait that arrives too late isn't an error. */
+  private endedTasks = new Set<string>();
   /** Tasks the agent said it is waiting on, and why. These and live subagents make the session `background`. */
   private awaited = new Map<string, WaitReason | undefined>();
   /** A background subagent always reports back and starts a new turn, so the agent is waiting on it without saying so. */
@@ -174,6 +176,7 @@ export class ClaudeAgent implements AgentAdapter {
     this.filesDir = o.sessionFilesDir;
     // The SDK sends the background task set only on change, never at process start.
     this.liveTasks.clear();
+    this.endedTasks.clear();
     this.awaited.clear();
     this.liveSubagents.clear();
     this.setBackground(false);
@@ -209,7 +212,7 @@ export class ClaudeAgent implements AgentAdapter {
       tools: [
         tool(
           'wait_for_tasks',
-          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as in the background instead of idle. Background subagents count by themselves and need no call. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Set reason to ci for tasks watching CI checks, usually on a pull request, test for a test run, or build for a build, so the user sees what you are waiting for. The reason applies to every task in the call, so make one call per reason. Waiting ends by itself when a task finishes or is stopped.',
+          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as in the background instead of idle. Call it only after the call that starts the task has returned its id, never in the same response as that call. Background subagents count by themselves and need no call. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Set reason to ci for tasks watching CI checks, usually on a pull request, test for a test run, or build for a build, so the user sees what you are waiting for. The reason applies to every task in the call, so make one call per reason. Waiting ends by itself when a task finishes or is stopped.',
           { taskIds: z.array(z.string()).min(1).describe('Ids of running background tasks, as given when each was started.'), reason: z.enum(WAIT_REASONS).optional().describe('ci when waiting for CI checks, usually on a pull request; test for a local test run, including one that builds first; build for a local build. Leave out for anything else.') },
           async ({ taskIds, reason }) => this.waitFor(taskIds, reason),
         ),
@@ -219,14 +222,21 @@ export class ClaudeAgent implements AgentAdapter {
 
   /** Exposed for tests; the agent reaches it through the `wait_for_tasks` tool. */
   waitFor(taskIds: string[], reason?: WaitReason) {
-    const unknown = taskIds.filter((id) => !this.liveTasks.has(id));
+    const running = taskIds.filter((id) => this.liveTasks.has(id));
+    const ended = taskIds.filter((id) => this.endedTasks.has(id));
+    const unknown = taskIds.filter((id) => !this.liveTasks.has(id) && !this.endedTasks.has(id));
+    const text: string[] = [];
+    if (running.length) {
+      for (const id of running) this.awaited.set(id, reason ?? this.awaited.get(id));
+      this.setBackground(true);
+      text.push(`Waiting on ${running.join(', ')}.`);
+    }
+    if (ended.length) text.push(`Already finished: ${ended.join(', ')}.`);
     if (unknown.length) {
       const live = [...this.liveTasks].map(([id, d]) => `${id} (${d})`).join(', ') || 'none';
-      return { isError: true, content: [{ type: 'text' as const, text: `Not running background tasks: ${unknown.join(', ')}. Running: ${live}.` }] };
+      text.push(`Not running background tasks: ${unknown.join(', ')}. Running: ${live}.`);
     }
-    for (const id of taskIds) this.awaited.set(id, reason ?? this.awaited.get(id));
-    this.setBackground(true);
-    return { content: [{ type: 'text' as const, text: `Waiting on ${taskIds.join(', ')}.` }] };
+    return { ...(unknown.length ? { isError: true } : {}), content: [{ type: 'text' as const, text: text.join(' ') }] };
   }
 
   private send(text: string, attachments?: Attachment[]) {
@@ -429,6 +439,9 @@ export class ClaudeAgent implements AgentAdapter {
         if (m.subtype === 'api_retry' && m.usage_limit) this.noteLimit(m.usage_limit.rate_limit_type, m.usage_limit.resets_at);
         if (m.subtype === 'background_tasks_changed') {
           const live = m.tasks.filter((t) => !t.ambient);
+          for (const id of this.liveTasks.keys()) this.endedTasks.add(id);
+          // A resumed task keeps its id, so one that ended can be live again.
+          for (const t of m.tasks) this.endedTasks.delete(t.task_id);
           this.liveTasks = new Map(live.map((t) => [t.task_id, t.description]));
           this.liveSubagents = new Set(live.filter((t) => t.task_type === 'local_agent').map((t) => t.task_id));
           for (const id of this.awaited.keys()) if (!this.liveTasks.has(id)) this.awaited.delete(id);

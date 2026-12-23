@@ -144,6 +144,50 @@ test('waiting on an ambient or unknown task is refused, listing the running ones
   assert.deepEqual(background, []);
 });
 
+test('waiting only on finished tasks says so, without an error or marking the session as waiting', () => {
+  const { host, background } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'build' }, { task_id: 'tests' }]));
+  feed(agent, tasksChanged([{ task_id: 'tests' }]));
+  feed(agent, tasksChanged([]));
+  const r = agent.waitFor(['build', 'tests']);
+  assert.equal(r.isError, undefined);
+  assert.equal(r.content[0].text, 'Already finished: build, tests.');
+  assert.deepEqual(background, []);
+});
+
+test('a wait on running and finished tasks waits on the running ones and reports the rest', () => {
+  const { host, background } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'build' }, { task_id: 'tests' }]));
+  feed(agent, tasksChanged([{ task_id: 'tests' }]));
+  const r = agent.waitFor(['build', 'tests']);
+  assert.equal(r.isError, undefined);
+  assert.equal(r.content[0].text, 'Waiting on tests. Already finished: build.');
+  feed(agent, tasksChanged([]));
+  assert.deepEqual(background, [true, false]);
+});
+
+test('an unknown task is still an error, but the running ones with it are waited on', () => {
+  const { host, background } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'tests' }]));
+  const r = agent.waitFor(['tests', 'nope']);
+  assert.equal(r.isError, true);
+  assert.equal(r.content[0].text, 'Waiting on tests. Not running background tasks: nope. Running: tests (tests).');
+  assert.deepEqual(background, [true]);
+});
+
+test('a finished task that is resumed can be waited on again', () => {
+  const { host, background } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'build' }]));
+  feed(agent, tasksChanged([]));
+  feed(agent, tasksChanged([{ task_id: 'build' }]));
+  assert.equal(agent.waitFor(['build']).content[0].text, 'Waiting on build.');
+  assert.deepEqual(background, [true]);
+});
+
 test("Claude's generated title is passed on once it appears, but not the prompt the summary falls back to", async () => {
   const { host, titles } = fakeHost();
   const agent = new ClaudeAgent(host);
