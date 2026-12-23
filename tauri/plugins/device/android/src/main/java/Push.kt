@@ -63,6 +63,16 @@ class PushService : FirebaseMessagingService() {
     }
 
     companion object {
+        fun sessionLink(server: String, session: String): String =
+            "confidence://session?server=${Uri.encode(server)}&id=${Uri.encode(session)}"
+
+        fun clear(context: Context, sessionOnScreen: String?) {
+            val parts = sessionOnScreen?.split("/", limit = 2) ?: return
+            if (parts.size != 2) return
+            context.getSystemService(NotificationManager::class.java)
+                .cancel(sessionLink(parts[0], parts[1]), 0)
+        }
+
         fun show(context: Context, data: Map<String, String>) {
             val title = data["title"] ?: return
             val nm = context.getSystemService(NotificationManager::class.java)
@@ -70,7 +80,7 @@ class PushService : FirebaseMessagingService() {
             DeviceState.ensureChannel(context)
             val server = data["serverId"]
             val session = data["sessionId"]
-            val link = if (server != null && session != null) "confidence://session?server=${Uri.encode(server)}&id=${Uri.encode(session)}" else null
+            val link = if (server != null && session != null) sessionLink(server, session) else null
             val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
             if (link != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))
             val tag = link ?: "push"

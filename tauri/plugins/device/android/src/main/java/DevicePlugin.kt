@@ -144,6 +144,7 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun onScreen(invoke: Invoke) {
         DeviceState.onScreen = invoke.getArgs().getString("session", null)
+        PushService.clear(context, DeviceState.onScreen)
         invoke.resolve()
     }
 
