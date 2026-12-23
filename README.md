@@ -2,7 +2,7 @@
 
 Run coding agents (Claude, Codex and others) on your own Ubuntu server and drive them from your
 Android phone, your Mac or a web browser over Tailscale. The Android and Mac apps are the web app
-in a [Tauri](https://tauri.app) shell, built from source (see CONTRIBUTING.md).
+in a [Tauri](https://tauri.app) shell.
 
 There is no sign-in. Only your own Tailscale devices can connect.
 
@@ -19,19 +19,19 @@ To build, test or change Confidence, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Install the server
 
-Requirements: Ubuntu with Node 24, git, Tailscale, and the `claude` and `codex` CLIs logged in.
+Requirements: Ubuntu 24.04 or later on x86_64 or arm64, with Node 24, git, Tailscale, and the
+`claude` and `codex` CLIs logged in.
+
+Download the server from the latest release and unpack it into `~/confidence`:
 
 ```sh
-git clone https://github.com/johnbillion/confidence.git
-cd confidence
-npm ci
-npm run build
-node server/bin/confidence.js install
+cd ~
+curl -fLO "https://github.com/johnbillion/confidence/releases/latest/download/confidence-server-linux-$(uname -m).tar.gz"
+tar -xzf confidence-server-linux-*.tar.gz && rm confidence-server-linux-*.tar.gz
+node confidence/server/bin/confidence.js install
 ```
 
-`npm run build` builds the web app, which the server serves.
-
-This sets the server up as a service and starts it. To keep it running while you are logged out:
+The `install` command sets the server up as a service and starts it. To keep it running while you are logged out:
 
 ```sh
 loginctl enable-linger "$USER"
@@ -48,21 +48,25 @@ If port 443 is already in use, pick another, for example `--https=7443`. To see 
 
 ### Update the server
 
+Download the new release, replace the old folder with it, and restart:
+
 ```sh
-git pull
-npm ci
-npm run build
+cd ~
+curl -fLO "https://github.com/johnbillion/confidence/releases/latest/download/confidence-server-linux-$(uname -m).tar.gz"
+rm -rf confidence && tar -xzf confidence-server-linux-*.tar.gz && rm confidence-server-linux-*.tar.gz
 systemctl --user restart confidence
 ```
 
-Pulling doesn't change the web app the server sends until it's rebuilt, and the server keeps
-running the old code until it restarts. After a rebuild, reload the web app in the browser.
+Your data is in `~/.confidence`, not in this folder, so replacing the folder keeps it. The server
+keeps running the old code until it restarts. After a restart, reload the web app in the browser.
 Sessions keep running through a restart.
+
+To run the server from a git checkout instead, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Pair your phone
 
 ```sh
-node server/bin/confidence.js pair
+node ~/confidence/server/bin/confidence.js pair
 ```
 
 This prints a QR code and a link. Scan the QR code in the app, or open the link on the phone. The
@@ -79,12 +83,19 @@ link holds nothing secret, so it's safe to share.
 ## Install the Android app
 
 The app needs Android 17 or later and the Tailscale app, signed in to the same tailnet as the
-server. Build it as CONTRIBUTING.md describes (Tauri app, Android), then connect the phone over USB
-or wireless debugging and install it:
+server.
 
-```sh
-adb install -r tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
-```
+On the phone, download `confidence-android.apk` from the
+[latest release](https://github.com/johnbillion/confidence/releases/latest) and open it. Android
+asks you to let your browser install apps the first time. To update, install the new release's APK
+the same way.
+
+The released app has no push notifications, because they go through a Firebase project you own. To
+get them, build the app yourself (see [Push notifications](#push-notifications)).
+
+If you installed a build from source before, uninstall it first: the release is signed with a
+different key, so Android won't install it over the top. Uninstalling clears the app's paired
+servers and anything it hasn't sent yet, so pair it again afterwards.
 
 On first start, scan the QR code from `confidence pair`, pick a screenshot of it, or paste the
 link. You can also paste the server's web app address, for example
@@ -93,25 +104,33 @@ Pair another device shows a server's link and QR code for your next device.
 
 The app works offline. What you do is sent to the server once it can be reached, while the app is
 running: if Android has closed it, anything waiting is sent the next time you open it.
+
 ### Push notifications
 
 Android notifications go through Firebase Cloud Messaging, using a Firebase project you own. Without
-one, the app and server work as normal but send no notifications.
+one, the app and server work as normal but send no notifications. The project is built into the
+app, so you build and install the app yourself from a git checkout (see
+[CONTRIBUTING.md](CONTRIBUTING.md#android)).
 
 1. In the [Firebase console](https://console.firebase.google.com/), create a project. Google
    Analytics isn't needed.
 2. Add an Android app to it with the package name `com.johnbillion.confidence`. Download its
    `google-services.json` and put it at `tauri/gen/android/app/google-services.json` (git ignores
    it). Skip the SDK steps; the build already has them.
-3. Rebuild and install the app and open it. It registers for push each time it connects to a
+3. If the released app is installed, uninstall it. Build the app, connect the phone over USB or
+   wireless debugging, install it and open it. It registers for push each time it connects to a
    server.
+
+   ```sh
+   adb install -r tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+   ```
 4. In Project settings → Cloud Messaging, check that "Firebase Cloud Messaging API (V1)" says
    Enabled.
 5. In Project settings → Service accounts, click "Generate new private key". Copy the file to the
    server and install it there:
 
    ```sh
-   node server/bin/confidence.js push-key ~/Downloads/your-project-firebase-adminsdk-*.json
+   node ~/confidence/server/bin/confidence.js push-key ~/Downloads/your-project-firebase-adminsdk-*.json
    ```
 
    This checks the file, installs it readable only by you, and sends a test notification to your
@@ -136,10 +155,14 @@ and either way the session shows as waiting for you until you reply.
 
 ## Install the Mac app
 
-The app needs macOS 26 and the Tailscale app on the same tailnet. Build it on the Mac as
-CONTRIBUTING.md describes (Tauri app), or a signed and notarized copy with
-`tauri/scripts/release-mac.sh`, and move `Confidence.app` to Applications. Open a `confidence://pair`
-link, or paste the link or its QR code on the first screen.
+The app needs macOS 26 and the Tailscale app on the same tailnet.
+
+Download `confidence-macos.zip` from the
+[latest release](https://github.com/johnbillion/confidence/releases/latest), unzip it, and move
+Confidence to Applications. It is signed and notarized by Apple, so it opens without a warning. To
+update, replace it with the new release's app the same way.
+
+Open a `confidence://pair` link, or paste the link or its QR code on the first screen.
 
 Closing the window leaves the app running in the Dock, so it keeps syncing and notifying you; quit
 it to stop. Its Dock menu has New Session and the sessions waiting for you or working. Return sends

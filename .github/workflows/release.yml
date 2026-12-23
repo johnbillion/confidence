@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      core: ${{ steps.version.outputs.core }}
       code: ${{ steps.version.outputs.code }}
     steps:
       - name: Read the version
@@ -31,9 +32,11 @@ jobs:
             echo "::error::The tag $TAG isn't a version like v1.2.3 or v1.2.3-beta.1"
             exit 1
           fi
-          # Android and macOS need a whole number that goes up with each release.
+          # The Mac's version allows only numbers, and its build number has to go up with each
+          # release. This is the same sum Tauri uses for the Android version code.
           code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "core=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
         env:
           TAG: ${{ github.ref_name }}
@@ -84,31 +87,39 @@ jobs:
     environment: release
     permissions:
       contents: read # Needed to clone the repo.
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: android
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      # No caches in this workflow, so a release never uses one written by another run.
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v4.0.4
-      # No cache, so a release never uses one written by another run.
       - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           cache-disabled: true
+      - run: npm ci
+      - name: Build the web app it bundles
+        run: npm run build -w web
+      - run: rustup target add aarch64-linux-android
+      # No google-services.json here, so the app builds without push. The runner image's NDK saves
+      # downloading one.
       - name: Build the signed APK
+        working-directory: tauri
         run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           base64 --decode <<< "$KEYSTORE_BASE64" > "$CONFIDENCE_KEYSTORE"
-          ./gradlew :app:assembleRelease -Pconfidence.versionName="$VERSION" -Pconfidence.versionCode="$CODE"
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/confidence-android.apk"
+          npx tauri android build --apk --target aarch64 --config "{\"version\":\"$VERSION\"}"
+          cp gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk "$RUNNER_TEMP/confidence-android.apk"
         env:
           VERSION: ${{ needs.version.outputs.version }}
-          CODE: ${{ needs.version.outputs.code }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           CONFIDENCE_KEYSTORE: ${{ runner.temp }}/release.jks
           CONFIDENCE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -133,6 +144,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      # The script builds the web app itself.
+      - run: npm ci
       - name: Set up a keychain with the signing certificate and notary credentials
         run: |
           keychain_password=$(uuidgen)
@@ -155,10 +172,10 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
       - name: Build, sign and notarize the app
         run: |
-          macos/scripts/release.sh
-          mv macos/build/release/Confidence.zip "$RUNNER_TEMP/confidence-macos.zip"
+          tauri/scripts/release-mac.sh
+          mv tauri/build/release/Confidence.zip "$RUNNER_TEMP/confidence-macos.zip"
         env:
-          CONFIDENCE_VERSION: ${{ needs.version.outputs.version }}
+          CONFIDENCE_VERSION: ${{ needs.version.outputs.core }}
           CONFIDENCE_BUILD: ${{ needs.version.outputs.code }}
           CONFIDENCE_NOTARY_KEYCHAIN: ${{ runner.temp }}/release.keychain-db
       - uses: actions/upload-artifact@v7.0.2
