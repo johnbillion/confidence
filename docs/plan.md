@@ -721,6 +721,36 @@ The web app has the same features and behaviour as the Android app. This section
 1. [ ] Menus as native popovers (`popover` with CSS anchor positioning), once the screen tests can run them
 1. [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
 
+## Tauri apps
+
+The Android and Mac apps are replaced by one Tauri app in `tauri/` that bundles the web app, so every client runs the same code. The Kotlin and Swift apps stay in `android/` and `macos/` for reference until the Tauri apps have everything they had. The Tauri app connects as the device's native app (no `client=web`), pairs from a link or QR code instead of with its own server, and adds what a browser can't do through a `device` plugin: Kotlin on Android, Rust on the Mac, with the same commands.
+
+One Android feature doesn't carry over, by the owner's decision: the outbox lives in the WebView's IndexedDB, so it is sent only while the app's process runs. Once Android kills the process, a queued message waits until the app is opened, and a push shows its notification without syncing.
+
+**Status**
+
+1. [x] Spike: Firebase push in a Tauri Android build. A Kotlin plugin got a Firebase installation ID, a push from the server's `FcmSender` reached the app with its process dead and showed a notification, and its `confidence://session` link opened the session in the web app. Checked on a phone
+1. [x] The Tauri app moves from `desktop/src-tauri` to `tauri/`, with the id `com.johnbillion.confidence`, and builds for Android from `tauri/gen/android` (checked in), with minSdk and targetSdk 37
+1. [ ] Web app: one native bridge (`web/src/app/native.ts`) for the Android and Mac apps, used only inside Tauri
+1. [ ] Android: Firebase token registered with each server on connect and when Firebase changes it; a push shows a notification per session that opens it, unless that session is on screen
+1. [ ] Android: device settings report the notification permission, the Sessions channel's importance and battery optimisation, with Open Android settings; the app asks for the notification permission
+1. [ ] Android and Mac: Tailscale down is told apart from no network and server down (no VPN or tunnel, or the server's name doesn't resolve), with an Open Tailscale button
+1. [ ] Android: launcher shortcuts (New session, then the sessions waiting for you and working)
+1. [ ] Android: base colours from the wallpaper (dynamic colour)
+1. [ ] Android: the splash screen stays up until local data has loaded; content sits clear of the system bars and the keyboard
+1. [ ] Pairing in the Tauri apps: an opened `confidence://pair` link asks "Pair with <name>?" first; on Android, scan the QR code with the camera (asked only on Scan) and pick a QR image from photos; typing an address is a hidden fallback in a menu
+1. [ ] Android: attachments from the file picker and by pasting. Inserting an image from the keyboard is dropped if the WebView can't take it (owner's decision)
+1. [ ] Mac: closing the window keeps the app running in the Dock, so the outbox flushes and notifications show; clicking the Dock icon opens it again
+1. [ ] Mac: notifications through `UNUserNotificationCenter`; clicking one opens its session; the alert style is reported as `notifications.alertStyle`
+1. [ ] Mac: launch at login (`SMAppService`) applied from the wanted value and reported back
+1. [ ] Mac: Dock menu with New Session and the sessions waiting for you or working
+1. [ ] Mac: menu bar and keys: Cmd-N new session, Cmd-, settings, Return sends and Shift-Return adds a line, Shift-Cmd-Return queues, Cmd-. stops the turn
+1. [ ] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link)
+1. [ ] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
+1. [ ] Mac: built and checked on a Mac; App Sandbox with network client and user-selected file access; a release script for Developer ID signing, notarization and stapling
+1. [ ] CI builds the Android and Mac Tauri apps
+1. [ ] README and CONTRIBUTING: install, build and test the Tauri apps
+
 ## Delivery
 
 **Status**
