@@ -457,6 +457,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
 1. [x] App: a settled session's menu has Unsettle (`sessions.reopen`) in place of Settle; in a session list, swipe a settled session left to right to unsettle it and right to left to delete it
 1. [x] App: an unsent message in an existing session is saved and put back in the message box
+1. [x] App: a message sent to a settled session, or sent in a fork, is no longer put back in the message box as a draft
 1. [x] App: a new session's agent, model and effort start from the server's `defaults.*` settings (not yet the project's last choice, as Start above says)
 1. [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
 1. [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths

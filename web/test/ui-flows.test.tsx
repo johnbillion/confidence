@@ -513,6 +513,30 @@ await run('the menu beside Send sends the message in a fork', async (t) => {
   assert.equal(t.server.sessions.size, 2);
 });
 
+for (const how of ['fork', 'settled'] as const) {
+  await run(`a sent message is not put back as a draft (${how})`, async (t) => {
+    await startSession('first');
+    await said('first');
+    const { id } = [...t.server.sessions.values()][0]!;
+    if (how === 'settled') {
+      t.hub.perform('sessions.settle', { sessionId: id });
+      await eventually(() => byTestId('settled-note'));
+    }
+    type('message-input', 'second');
+    const draft = () => t.hub.state.prefs.get(`messageDraft:fake:${id}`);
+    await eventually(() => assert.equal(draft(), 'second'));
+    if (how === 'fork') {
+      fireEvent.click(byTestId('send-more'));
+      fireEvent.click(byTestId('send-fork'));
+    } else {
+      fireEvent.click(byTestId('send'));
+    }
+    await said('second');
+    assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, '');
+    assert.equal(draft(), undefined);
+  });
+}
+
 await run('Ctrl-Enter sends', async (t) => {
   await startSession('keys');
   await said('keys');

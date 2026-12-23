@@ -7,11 +7,8 @@ import { buildSessionView, type ChatItem } from '../../core/session-view.ts';
 import {
   cachedAgents,
   currentServer,
-  decodeFiles,
   defaultConfig,
   isPreviewable,
-  messageDraftFilesKey,
-  messageDraftKey,
   toInput,
   type DraftAttachment,
   type ServerState,
@@ -49,7 +46,10 @@ const DRAFT_SAVE_DELAY_MS = 400;
 
 const newId = () => crypto.randomUUID();
 
-/** Saves `save()` a moment after `deps` change, and once more when the screen closes. */
+/**
+ * Saves `save()` a moment after `deps` change, and once more when the screen closes. Returns the
+ * save that closing runs, which can be replaced until the next render.
+ */
 function useDraftSaver(save: () => void, deps: unknown[]) {
   const latest = useRef(save);
   latest.current = save;
@@ -58,6 +58,7 @@ function useDraftSaver(save: () => void, deps: unknown[]) {
     return () => clearTimeout(t);
   }, deps);
   useEffect(() => () => latest.current(), []);
+  return latest;
 }
 
 export function NewSessionScreen({ projectId, draftId, initialText }: { projectId?: string; draftId?: string; initialText?: string }) {
@@ -397,9 +398,9 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
   const view = useMemo(() => buildSessionView(events ?? [], server.outbox, sessionId), [events, server.outbox, sessionId]);
   const entries = useMemo(() => groupActivity(view.items, view.turnRunning), [view]);
   const mediaChat = useMemo(() => ({ serverKey: server.key, sessionId }), [server.key, sessionId]);
-  const [text, setText] = useState(() => state.prefs.get(messageDraftKey(server.key, sessionId)) ?? '');
-  const [files, setFiles] = useState<DraftAttachment[]>(() => decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, sessionId))));
-  useDraftSaver(() => hub.saveMessageDraft(server.key, sessionId, text, files), [text, files]);
+  const [text, setText] = useState(() => hub.messageDraft(server.key, sessionId).text);
+  const [files, setFiles] = useState<DraftAttachment[]>(() => hub.messageDraft(server.key, sessionId).files);
+  const draftSave = useDraftSaver(() => hub.saveMessageDraft(server.key, sessionId, text, files), [text, files]);
   const [renaming, setRenaming] = useState(false);
   const settleConfirm = useSettleConfirm();
   // The dialog's prompt and whether it edits the current schedule rather than scheduling the typed message.
@@ -486,6 +487,9 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
 
   const hasMessage = !!text.trim() || files.length > 0;
   const clearMessage = () => {
+    // Navigating right after can close this screen before it renders again, and closing would save the old text.
+    draftSave.current = () => hub.saveMessageDraft(server.key, sessionId, '');
+    draftSave.current();
     setText('');
     setFiles(() => []);
   };
