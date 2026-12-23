@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { sessionLinkText } from '../../core/links.ts';
-import type { Session } from '../../core/protocol.ts';
+import type { Project, Session } from '../../core/protocol.ts';
 import { currentServer, type ServerState } from '../hub.ts';
 import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, SectionTitle, TopBar } from './common.tsx';
-import { useActions, useActionsState, useAppState, useHub, useNav, type RowMotion } from './context.ts';
+import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
 
@@ -57,38 +57,117 @@ export function StatusBlob({ s, draft, unsent }: { s: Session; draft: boolean; u
   );
 }
 
-export function HomeScreen() {
+const sortedProjects = (server: ServerState) =>
+  server.projects
+    .filter((p) => p.trashedAt === undefined)
+    .sort((a, b) => Number(a.kind !== 'home') - Number(b.kind !== 'home') || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+
+const projectSessionCount = (server: ServerState, p: Project) =>
+  server.sessions.filter((s) => s.trashedAt === undefined && (s.projectId === p.id || (p.kind === 'home' && !s.projectId))).length;
+
+/** "Confidence", or the server picker once there is more than one server. */
+function HomeTitle() {
   const state = useAppState();
   const hub = useHub();
+  const server = currentServer(state)!;
+  // Only with more than one server does the UI mention servers at all.
+  if (state.servers.length < 2) return <>Confidence</>;
+  return (
+    <Menu
+      align="left"
+      items={state.servers.map((s) => ({ label: s.name, selected: s.key === server.key, onClick: () => hub.setCurrentServer(s.key) }))}
+      trigger={(open) => (
+        <button type="button" class="text-button server-switch" data-testid="server-switch" onClick={open}>
+          {server.name}
+          <Icon name="dropDown" size={20} />
+        </button>
+      )}
+    />
+  );
+}
+
+/**
+ * Home for a wide window: sessions and projects in a column beside the open screen. Active and
+ * Settled switch in place, and projects are rows.
+ */
+export function Sidebar() {
+  const state = useAppState();
+  const nav = useNav();
+  const layout = useLayout();
+  const [showSettled, setShowSettled] = useState(false);
+  const server = currentServer(state);
+  if (!server) return null;
+  const active = activeSessions(server);
+  const settled = settledSessions(server);
+  const shown = showSettled ? settled : active;
+  const top = layout.top;
+  return (
+    <div class="sidebar-inner">
+      <header class="sidebar-head">
+        <h1 class="sidebar-title">
+          <HomeTitle />
+        </h1>
+        <IconButton icon="delete" label="Trash" testid="open-trash" class="tonal" onClick={() => nav.show({ name: 'trash' })} />
+        <IconButton icon="settings" label="Settings" testid="open-settings" class="tonal" onClick={() => nav.show({ name: 'settings' })} />
+      </header>
+      <button type="button" class="new-session-button" data-testid="new-session" onClick={() => nav.show({ name: 'newSession' })}>
+        <Icon name="add" />
+        New session
+      </button>
+      <ConnectionBanner server={server} />
+      <div class="sidebar-scroll">
+        <FailedActions server={server} />
+        <div class="segmented" role="tablist">
+          <button type="button" role="tab" aria-selected={!showSettled} class={showSettled ? '' : 'selected'} data-testid="show-active" onClick={() => setShowSettled(false)}>
+            Active · {active.length}
+          </button>
+          <button type="button" role="tab" aria-selected={showSettled} class={showSettled ? 'selected' : ''} data-testid="open-settled" onClick={() => setShowSettled(true)}>
+            Settled · {settled.length}
+          </button>
+        </div>
+        {shown.length === 0 && <p class="empty-card">{showSettled ? 'No settled sessions.' : 'Nothing running or waiting.'}</p>}
+        <div class="list cards">
+          {shown.map((s) => (
+            <SwipeableSessionRow key={s.id} s={s} server={server} playsRowMotion={!showSettled} selected={top.name === 'session' && top.sessionId === s.id} />
+          ))}
+        </div>
+        <div class="section-row">
+          <SectionTitle>Projects</SectionTitle>
+          <button type="button" class="text-button" data-testid="add-project" onClick={() => nav.show({ name: 'newProject' })}>
+            Add project
+          </button>
+        </div>
+        <div class="list project-rows">
+          {sortedProjects(server).map((p) => (
+            <button
+              type="button"
+              key={p.id}
+              class={`project-row${top.name === 'project' && top.projectId === p.id ? ' selected' : ''}`}
+              data-testid="project-row"
+              title={p.kind === 'home' ? 'Sessions without a project' : p.path}
+              onClick={() => nav.show({ name: 'project', projectId: p.id })}
+            >
+              <ProjectBadge project={p} size={28} />
+              <span class="ellipsis">{p.name}</span>
+              <span class="meta">{projectSessionCount(server, p)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function HomeScreen() {
+  const state = useAppState();
   const nav = useNav();
   const server = currentServer(state);
   if (!server) return null;
   const active = activeSessions(server);
-  const projects = server.projects
-    .filter((p) => p.trashedAt === undefined)
-    .sort((a, b) => Number(a.kind !== 'home') - Number(b.kind !== 'home') || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  const projects = sortedProjects(server);
   return (
     <div class="screen">
-      <TopBar
-        large
-        title={
-          // Only with more than one server does the UI mention servers at all.
-          state.servers.length > 1 ? (
-            <Menu
-              align="left"
-              items={state.servers.map((s) => ({ label: s.name, selected: s.key === server.key, onClick: () => hub.setCurrentServer(s.key) }))}
-              trigger={(open) => (
-                <button type="button" class="text-button server-switch" data-testid="server-switch" onClick={open}>
-                  {server.name}
-                  <Icon name="dropDown" size={20} />
-                </button>
-              )}
-            />
-          ) : (
-            'Confidence'
-          )
-        }
-      >
+      <TopBar large title={<HomeTitle />}>
         <IconButton icon="delete" label="Trash" testid="open-trash" class="tonal" onClick={() => nav.go({ name: 'trash' })} />
         <IconButton icon="settings" label="Settings" testid="open-settings" class="tonal" onClick={() => nav.go({ name: 'settings' })} />
       </TopBar>
@@ -115,7 +194,7 @@ export function HomeScreen() {
         </div>
         <div class="project-tiles">
           {projects.map((p) => {
-            const count = server.sessions.filter((s) => s.trashedAt === undefined && (s.projectId === p.id || (p.kind === 'home' && !s.projectId))).length;
+            const count = projectSessionCount(server, p);
             return (
               <button type="button" key={p.id} class="project-tile" data-testid="project-row" title={p.kind === 'home' ? 'Sessions without a project' : p.path} onClick={() => nav.go({ name: 'project', projectId: p.id })}>
                 <ProjectBadge project={p} size={34} />
@@ -202,8 +281,22 @@ function rowMenu(s: Session, server: ServerState, known: boolean, collapses: boo
   return items;
 }
 
-export function SessionRow({ s, server, showProject = true, collapses = false }: { s: Session; server: ServerState; showProject?: boolean; collapses?: boolean }) {
-  const nav = useNav();
+export function SessionRow({
+  s,
+  server,
+  showProject = true,
+  collapses = false,
+  selected = false,
+}: {
+  s: Session;
+  server: ServerState;
+  showProject?: boolean;
+  collapses?: boolean;
+  selected?: boolean;
+}) {
+  const navigation = useNav();
+  const inSidebar = useContext(SidebarContext);
+  const nav = { ...navigation, go: inSidebar ? navigation.show : navigation.go };
   const actions = useActions();
   const p = server.projects.find((x) => x.id === s.projectId);
   const draft = server.draftIds.has(s.id);
@@ -211,7 +304,7 @@ export function SessionRow({ s, server, showProject = true, collapses = false }:
   const known = s.trashedAt === undefined && !draft && !unsent;
   const open = () => nav.go(unsent ? { name: 'newSession', draftId: unsent.id, ...(unsent.projectId ? { projectId: unsent.projectId } : {}) } : { name: 'session', sessionId: s.id });
   return (
-    <div class={`session-row tone-${statusTone(s, draft, !!unsent)}`} data-testid="session-row">
+    <div class={`session-row tone-${statusTone(s, draft, !!unsent)}${selected ? ' selected' : ''}`} data-testid="session-row" aria-current={selected ? 'page' : undefined}>
       <button type="button" class="session-row-main" onClick={open}>
         <StatusBlob s={s} draft={draft} unsent={!!unsent} />
         <span class="list-item-text">
@@ -252,7 +345,14 @@ const COLLAPSE_MS = 250;
  * others a settle or unsettle swipe removes the row. `playsRowMotion` is for the Active list,
  * which plays the RowMotion the session menu leaves.
  */
-export function SwipeableSessionRow(props: { s: Session; server: ServerState; showProject?: boolean; keptOnStatusChange?: boolean; playsRowMotion?: boolean }) {
+export function SwipeableSessionRow(props: {
+  s: Session;
+  server: ServerState;
+  showProject?: boolean;
+  keptOnStatusChange?: boolean;
+  playsRowMotion?: boolean;
+  selected?: boolean;
+}) {
   const { s, server } = props;
   const actions = useActionsState();
   const ref = useRef<HTMLDivElement>(null);
@@ -413,7 +513,7 @@ export function SwipeableSessionRow(props: { s: Session; server: ServerState; sh
         </div>
       )}
       <div class={`swipe-fg${dragging ? ' dragging' : ''}`} style={{ transform: dx ? `translateX(${dx}px)` : undefined }}>
-        <SessionRow s={s} server={server} showProject={props.showProject ?? true} collapses={!!props.playsRowMotion} />
+        <SessionRow s={s} server={server} showProject={props.showProject ?? true} collapses={!!props.playsRowMotion} selected={!!props.selected} />
       </div>
     </div>
   );

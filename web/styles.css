@@ -558,6 +558,191 @@ button.filter-chip:hover {
   display: grid;
 }
 
+/* ------------------------------------------------------------------ wide window: sidebar and detail */
+
+.split {
+  display: flex;
+  height: 100%;
+}
+
+.sidebar {
+  flex: none;
+  width: clamp(320px, 30vw, 400px);
+  height: 100%;
+  border-right: 1px solid var(--outline-variant);
+  background: var(--surface-container-low);
+}
+
+.sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px 8px 18px;
+}
+
+.sidebar-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.new-session-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 14px 12px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+.new-session-button:hover {
+  background: color-mix(in srgb, var(--on-primary) 8%, var(--primary));
+}
+
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+
+.segmented {
+  display: flex;
+  margin: 0 14px 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.segmented > button {
+  flex: 1;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.segmented > button + button {
+  border-left: 1px solid var(--outline-variant);
+}
+
+.segmented > button.selected {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.segmented > button:not(.selected):hover {
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+}
+
+/* Smaller cards, as in the macOS sidebar. */
+.sidebar .swipe {
+  margin-bottom: 6px;
+  border-radius: 20px;
+}
+
+.sidebar .session-row,
+.sidebar .session-row-main {
+  border-radius: 20px;
+}
+
+.sidebar .session-row-main {
+  gap: 12px;
+  padding: 8px 2px 8px 10px;
+}
+
+.sidebar .status-blob {
+  width: 32px;
+  height: 32px;
+}
+
+.sidebar .status-blob .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.sidebar .shape-idle {
+  border-radius: 12px;
+}
+
+/* No room for the tag in a narrow card, but screen readers still read the status. */
+.sidebar .status-tag {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sidebar .row-menu {
+  width: 32px;
+  height: 32px;
+}
+
+.session-row.selected {
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+.project-rows {
+  padding: 0 8px;
+}
+
+.project-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+}
+
+.project-row > .ellipsis {
+  flex: 1;
+  min-width: 0;
+}
+
+.project-row:hover {
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+}
+
+.project-row.selected {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.detail {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.nothing-open {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--on-surface-variant);
+}
+
 /* ------------------------------------------------------------------ session cards */
 
 .list.cards {

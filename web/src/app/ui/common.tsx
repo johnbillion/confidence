@@ -3,7 +3,7 @@ import { createContext } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
-import { UNDO_TOAST_MS, useActionsState, useHub, useNav } from './context.ts';
+import { UNDO_TOAST_MS, useActionsState, useHub, useLayout, useNav } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 
 export function IconButton(props: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; testid?: string; disabled?: boolean; class?: string; size?: number }) {
@@ -35,9 +35,12 @@ export function TopBar(props: {
   children?: ComponentChildren;
 }) {
   const nav = useNav();
+  const layout = useLayout();
+  // Beside the sidebar, a screen opened from it has nothing to go back to but an empty pane.
+  const back = props.back && !(layout.wide && layout.depth <= 2);
   return (
     <header class={`top-bar${props.large ? ' top-bar-large' : ''}`}>
-      {props.back && <IconButton icon="arrowBack" label="Back" onClick={() => nav.back()} testid="back" class="tonal" />}
+      {back && <IconButton icon="arrowBack" label="Back" onClick={() => nav.back()} testid="back" class="tonal" />}
       <div class="top-bar-heading">
         <h1 class="top-bar-title">
           {props.icon}
