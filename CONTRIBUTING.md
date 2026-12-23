@@ -67,7 +67,9 @@ Web app ──────┘                                                   
   deletes or archives what it made), `reversible` (names its undo operation) or `permanent`
   (carries confirmation text). Creating a project or a session, or forking one, is a `create`: you
   remove the result by deleting it, not with Undo. The WebSocket API, the `confidence` CLI and the
-  MCP server are generated from it.
+  MCP server are generated from it. `POST /command` runs one command over plain HTTP, for
+  Android's notification answer buttons, which run without the WebView. It takes the
+  `approvals.answer` op only, from a device.
 - Guard rails for agent-run operations follow the kind: `read` and `create` run freely,
   `reversible` runs and shows Undo, `permanent` asks for confirmation. Settings marked
   `changeableBy: user` are guard rails and agents can never change them.
@@ -158,6 +160,9 @@ seconds to install, to try the Update button with.
 - `test/attachments.test.ts`: files sent with a message: where they are saved, what the agent is
   told, the limits, reading them back with `sessions.attachment`, and removing them when a session
   is deleted for good.
+- `test/native-content.test.ts`: attached files sent as each agent's own content types (Claude
+  content blocks, Codex input items, ACP prompt blocks by the agent's prompt capabilities), and
+  images from tool results, Codex image views and generated images saved and kept in the events.
 - `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
 - `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
   the QR code as terminal text and as a PNG, and the pairing message printed at start.
@@ -167,9 +172,10 @@ seconds to install, to try the Update button with.
 - `test/notifications.test.ts`: which device is notified (the one you are using, or every device
   after a delay when you are away), and when nothing is.
 - `test/push.test.ts`: the Firebase Cloud Messaging sender, with a fake `fetch`.
-- `test/questions.test.ts`: finding a question at the end of an agent's reply.
+- `test/questions.test.ts`: finding a question at the end of an agent's reply, and which questions
+  can be answered from a notification's buttons.
 - `test/web.test.ts`: allowed origins (including the Tauri app's), serving the web app, the
-  security headers, and `client=web` connections.
+  security headers, `client=web` connections, and answering a question with `POST /command`.
 
 ## Web app
 
@@ -199,7 +205,7 @@ npm run build -w web       # builds web/dist, which the server serves at /
 npm run typecheck -w web
 npm test -w web            # sync core, shared scenarios and the screens
 npx playwright install chromium
-npm run test:browser -w web  # real Chromium IndexedDB and popover menu checks
+npm run test:browser -w web  # real Chromium IndexedDB (including the media store) and popover menu checks
 ```
 
 The server serves `web/dist`. Rebuild after a change and reload the page. Every request has the
@@ -221,6 +227,9 @@ above serves it too.
   `test/ui-flows.test.tsx` covers the main flows except chat scrolling, which needs real layout.
   `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification permission.
   `test/ui-native.test.tsx` covers the app inside the Tauri shell, through a fake platform.
+  `test/ui-media.test.tsx` covers images and videos in the chat: sent files, files from other
+  devices, tool result images, Markdown links to the server's files, the full-screen view and
+  the offline cache.
 
 Run just some UI tests with `ONLY='<part of a name>'`, for example
 `cd web && npx tsc -p tsconfig.test.json && ONLY=swipe node --test build/test/web/test/ui-flows.test.js`.

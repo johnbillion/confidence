@@ -75,6 +75,7 @@ const contracts: Contracts = {
     return { watchId: watch.id };
   }, expect: o => assert.equal(o.watch.state, 'watching') }],
   'server.info': [{ name: 'describes the server', input: () => ({}), expect: (o) => assert.equal(o.user, 'me@example.com') }],
+  'server.storage': [{ name: 'reads the temporary folder', input: () => ({}), expect: (o) => assert.ok(o.temp.totalBytes > 0 && o.temp.usedBytes <= o.temp.totalBytes) }],
   'server.pair': [
     {
       name: 'links to the address tailscale serve publishes',
@@ -263,6 +264,43 @@ const contracts: Contracts = {
       error: 'not_found',
     },
     { name: 'reports a missing session', input: () => ({ sessionId: 'nope', attachmentId: 'f-1' }), error: 'not_found' },
+  ],
+  'sessions.file': [
+    {
+      name: 'returns an image the session links to',
+      input: async (c) => {
+        const sessionId = await c.session();
+        const path = join(c.server.dir, 'shot.png');
+        writeFileSync(path, PNG);
+        c.server.app.runtime.emit(sessionId, { type: 'message', itemId: newId('i-'), text: `Here it is: ![shot](${path})` });
+        return { sessionId, path };
+      },
+      expect: (o, c) => {
+        assert.deepEqual({ ...o, data: undefined }, { path: join(c.server.dir, 'shot.png'), name: 'shot.png', mimeType: 'image/png', size: PNG.length, data: undefined });
+        assert.deepEqual(Buffer.from(o.data, 'base64'), PNG);
+      },
+    },
+    {
+      name: 'refuses a path the session does not mention',
+      input: async (c) => {
+        const path = join(c.server.dir, 'unmentioned.png');
+        writeFileSync(path, PNG);
+        return { sessionId: await c.session(), path };
+      },
+      error: 'not_found',
+    },
+    {
+      name: 'refuses a file that is not an image or video',
+      input: async (c) => {
+        const sessionId = await c.session();
+        const path = join(c.server.dir, 'notes.txt');
+        writeFileSync(path, 'secret');
+        c.server.app.runtime.emit(sessionId, { type: 'message', itemId: newId('i-'), text: `See ${path}` });
+        return { sessionId, path };
+      },
+      error: 'not_found',
+    },
+    { name: 'reports a missing session', input: () => ({ sessionId: 'nope', path: '/tmp/a.png' }), error: 'not_found' },
   ],
   'sessions.create': [
     {

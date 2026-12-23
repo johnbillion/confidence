@@ -141,6 +141,32 @@ $defs:
         description: When the server read it, in milliseconds since the epoch.
     required: [windows, readAt]
 
+  StorageLimit:
+    type: string
+    description: "`quota` when the server user's disk quota is reached before the volume is full, else `volume`."
+    enum: [quota, volume]
+
+  StorageSpace:
+    type: object
+    description: Space used in a folder on the server, against whichever limit is reached first.
+    properties:
+      path:
+        type: string
+      usedBytes:
+        type: integer
+        minimum: 0
+        description: With a quota, what the server's user has stored on the volume. Otherwise what everyone has.
+      totalBytes:
+        type: integer
+        minimum: 0
+        description: The most that `usedBytes` can reach.
+      limit:
+        $ref: '#/$defs/StorageLimit'
+      readAt:
+        type: integer
+        description: When the server read it, in milliseconds since the epoch.
+    required: [path, usedBytes, totalBytes, limit, readAt]
+
   UsageLimitHit:
     type: object
     description: The turn failed because the agent's account ran out of usage.
@@ -628,6 +654,10 @@ $defs:
       searchResults:
         type: array
         items: {$ref: '#/$defs/SearchResult'}
+      images:
+        type: array
+        description: Images the tool returned or the agent made, saved in the session's attachments folder. Read them with `sessions.attachment`.
+        items: {$ref: '#/$defs/Attachment'}
       isError: {type: boolean}
     required: [type, itemId]
 
@@ -1091,6 +1121,19 @@ x-operations:
         home: {type: string}
       required: [serverId, serverName, version, user, home]
 
+  server.storage:
+    kind: read
+    agent: allow
+    description: Space used in the server's temporary folder, where agents keep command output. A full temporary folder makes every agent command fail.
+    input:
+      type: object
+      properties: {}
+    output:
+      type: object
+      properties:
+        temp: {$ref: '#/$defs/StorageSpace'}
+      required: [temp]
+
   server.pair:
     kind: read
     agent: allow
@@ -1365,7 +1408,7 @@ x-operations:
   sessions.attachment:
     kind: read
     agent: deny
-    description: Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.
+    description: Get a file attached to a message in this session (or to its schedule), or an image in one of its tool results, base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.
     input:
       type: object
       properties:
@@ -1383,6 +1426,30 @@ x-operations:
           description: Size in bytes.
         data: {type: string, description: The file's bytes, base64 encoded.}
       required: [attachmentId, name, mimeType, size, data]
+
+  sessions.file:
+    kind: read
+    agent: deny
+    description: Get an image or video file on the server that this session's events mention by path, such as one an agent's message links to, base64 encoded, so a client can show it inline. Only PNG, JPEG, GIF, WebP, SVG, MP4, WebM and MOV files up to 10 MB. Fails with not_found when the session's events don't mention the path, the file is gone, or it is not one of those types.
+    input:
+      type: object
+      properties:
+        sessionId: {type: string}
+        path:
+          type: string
+          description: An absolute path on the server.
+      required: [sessionId, path]
+    output:
+      type: object
+      properties:
+        path: {type: string}
+        name: {type: string}
+        mimeType: {type: string}
+        size:
+          type: integer
+          description: Size in bytes.
+        data: {type: string, description: The file's bytes, base64 encoded.}
+      required: [path, name, mimeType, size, data]
 
   sessions.create:
     kind: create

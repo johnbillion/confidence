@@ -1,4 +1,4 @@
-import type { AgentConfig, AgentInfo, ApprovalKind, ApprovalOption, EventBody, Question, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, ApprovalKind, Attachment, ApprovalOption, EventBody, Question, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
 
 export interface ApprovalRequest {
   kind: ApprovalKind;
@@ -50,15 +50,21 @@ export interface AgentStartOptions {
   instructions?: string;
   /** Where files attached to messages are saved, outside the working folder. */
   attachmentsDir?: string;
+  /** This session's own folder in `attachmentsDir`, where images the agent sees or makes are kept. */
+  sessionFilesDir?: string;
 }
 
 export interface AgentAdapter {
   readonly canSteer: boolean;
   start(options: AgentStartOptions): Promise<void>;
-  /** Start a turn with this message. The adapter calls host.turnEnded when it ends. */
-  startTurn(text: string, messageId: string): Promise<void>;
+  /**
+   * Start a turn with this message. The adapter calls host.turnEnded when it ends. `text` already
+   * lists the attached files' paths; adapters also send the files they can as the agent's own
+   * content types. `attachments` comes last so an agent host from an older server still gets the paths.
+   */
+  startTurn(text: string, messageId: string, attachments?: Attachment[]): Promise<void>;
   /** Add a message to the running turn. Only called when canSteer is true. */
-  steer(text: string, messageId: string): Promise<void>;
+  steer(text: string, messageId: string, attachments?: Attachment[]): Promise<void>;
   interrupt(): Promise<void>;
   /** Apply a config change in place. Returns false if the adapter must restart to apply it. */
   applyConfig(config: AgentConfig): Promise<boolean>;

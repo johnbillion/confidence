@@ -1,6 +1,7 @@
 // Decides which client shows a notification: the one you are using, or every one once you have been away.
 import type { NotificationKind, NotifyMessage, SessionStatus } from './generated/protocol.ts';
 import { InvalidTokenError, type PushSender } from './push.ts';
+import type { QuickReply } from './questions.ts';
 import type { Clock } from './util.ts';
 
 export interface Notice {
@@ -8,6 +9,8 @@ export interface Notice {
   title: string;
   body: string;
   kind: NotificationKind;
+  /** Only pushes carry it: Android shows a button per choice. */
+  reply?: QuickReply;
 }
 
 interface Presence {
@@ -147,7 +150,8 @@ export class Notifications {
           else console.error(`Push to device ${deviceId} failed: ${e instanceof Error ? e.message : String(e)}`);
         });
       } else if (connected.has(deviceId)) {
-        this.deps.sendTo(deviceId, { type: 'notify', ...notice });
+        const { reply: _, ...message } = notice;
+        this.deps.sendTo(deviceId, { type: 'notify', ...message });
       }
     }
   }

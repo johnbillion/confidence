@@ -1,15 +1,18 @@
 // Files attached to messages: saved under the data folder, recorded on the user's message event,
-// passed to the agent as paths, and removed when no session refers to them any more.
+// passed to the agent as paths and as the files themselves, and removed when no session refers
+// to them any more.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { newId } from '../src/util.ts';
 import type { Client } from '../src/client.ts';
 import type { UserMessageEvent } from '../src/generated/protocol.ts';
-import { MAX_ATTACHMENT_BYTES, promptWithAttachments, safeFileName } from '../src/attachments.ts';
+import { MAX_ATTACHMENT_BYTES, promptWithAttachments, safeFileName, saveAgentImage } from '../src/attachments.ts';
+import { fakeAgentLog } from '../src/agents/fake.ts';
 import { transcript } from '../src/protocol/compact.ts';
-import { script, startServer, turnEnded, waitForEvent, type TestServer } from './helpers.ts';
+import { script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
 
 let server: TestServer;
 let phone: Client;
@@ -57,6 +60,52 @@ test('a queued message keeps its attachments for the next turn', async () => {
   const r = await phone.run('sessions.send', { sessionId, messageId: 'm-q', text: 'later', attachments: [file('f-q', 'q.txt', 'q')] });
   assert.equal(r.delivery, 'queued');
   await waitForEvent(server.app, sessionId, (b) => b.type === 'message' && b.text.includes('q.txt'));
+});
+
+test('the agent gets the saved files with the message, started, steered or queued', async () => {
+  const sessionId = newId('s-');
+  await phone.run('sessions.create', { sessionId, prompt: 'first', attachments: [file('f-s1', 'one.png', 'one', 'image/png')], config: { agent: 'fake-steer' } });
+  await waitForEvent(server.app, sessionId, turnEnded);
+  const sent = (id: string) => fakeAgentLog.find((l) => l.attachments?.some((a) => a.id === id));
+  assert.deepEqual(sent('f-s1')!.attachments!.map((a) => [a.name, a.mimeType, readFileSync(a.path, 'utf8')]), [['one.png', 'image/png', 'one']]);
+
+  await phone.run('sessions.send', { sessionId, messageId: 'm-run', text: script([{ sleep: 150 }, { text: 'done' }]) });
+  const steered = await phone.run('sessions.send', { sessionId, messageId: 'm-s', text: 'now', attachments: [file('f-s2', 'two.txt', 'two')] });
+  const queued = await phone.run('sessions.send', { sessionId, messageId: 'm-q2', text: 'after', attachments: [file('f-s3', 'three.txt', 'three')], queue: true });
+  assert.deepEqual([steered.delivery, queued.delivery], ['steered', 'queued']);
+  assert.equal(sent('f-s2')!.steered, true);
+  await waitUntil(() => !!sent('f-s3'));
+  assert.ok(sent('f-s3')!.prompt.includes(sent('f-s3')!.attachments![0]!.path), 'the text still lists the path');
+});
+
+test('sessions.attachment reads an image the agent saw or made', async () => {
+  const sessionId = newId('s-');
+  await phone.run('sessions.create', { sessionId, prompt: 'p' });
+  await waitForEvent(server.app, sessionId, turnEnded);
+  const image = saveAgentImage(join(server.app.attachmentsPath, sessionId), Buffer.from('made'), 'image/png')!;
+  server.app.events.append(sessionId, { type: 'toolResult', itemId: 'gen-1', images: [image] });
+  const got = await phone.run('sessions.attachment', { sessionId, attachmentId: image.id });
+  assert.deepEqual([got.name, got.mimeType, Buffer.from(got.data, 'base64').toString()], ['image.png', 'image/png', 'made']);
+});
+
+test('sessions.file reads only images and videos the session mentions, by path or file URL', async () => {
+  const sessionId = newId('s-');
+  await phone.run('sessions.create', { sessionId, prompt: 'p' });
+  await waitForEvent(server.app, sessionId, turnEnded);
+  const clip = join(server.dir, 'my clip.mp4');
+  writeFileSync(clip, 'mp4');
+  const disguised = join(server.dir, 'disguised.png');
+  const secret = join(server.dir, 'secret.txt');
+  writeFileSync(secret, 'secret');
+  symlinkSync(secret, disguised);
+  const gone = join(server.dir, 'gone.png');
+  server.app.runtime.emit(sessionId, { type: 'message', itemId: 'i-1', text: `[clip](${pathToFileURL(clip).href}) ![x](${disguised}) ![y](${gone})` });
+
+  const got = await phone.run('sessions.file', { sessionId, path: clip });
+  assert.deepEqual([got.name, got.mimeType, Buffer.from(got.data, 'base64').toString()], ['my clip.mp4', 'video/mp4', 'mp4']);
+  await assert.rejects(phone.run('sessions.file', { sessionId, path: disguised }), /not an image or video/);
+  await assert.rejects(phone.run('sessions.file', { sessionId, path: gone }), /not an image or video/);
+  await assert.rejects(phone.run('sessions.file', { sessionId, path: 'shot.png' }), /doesn't mention/);
 });
 
 test('a resent command saves its files once', async () => {

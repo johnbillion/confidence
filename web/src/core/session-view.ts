@@ -3,6 +3,8 @@ import type { OutboxItem, OutboxStatus } from './stores.ts';
 
 /** A file shown on a message. `size` is unknown for a message still in the outbox. */
 export interface AttachedFile {
+  /** The attachment id, for fetching the file. */
+  id?: string;
   name: string;
   mimeType: string;
   size?: number;
@@ -13,7 +15,7 @@ export type ChatItem =
   | { kind: 'user'; key: string; sequence: number | null; text: string; status: OutboxStatus; delivery?: string; attachments: AttachedFile[]; error?: string }
   | { kind: 'assistant'; key: string; sequence: number; text: string; streaming: boolean }
   | { kind: 'reasoning'; key: string; sequence: number; text: string }
-  | { kind: 'tool'; key: string; sequence: number; name: string; title?: string; output?: string; searchMode?: string; searchResults?: SearchResult[]; isError: boolean; done: boolean }
+  | { kind: 'tool'; key: string; sequence: number; name: string; title?: string; output?: string; searchMode?: string; searchResults?: SearchResult[]; images?: AttachedFile[]; isError: boolean; done: boolean }
   | { kind: 'files'; key: string; sequence: number; changes: FileChange[] }
   | { kind: 'plan'; key: string; sequence: number; entries: PlanEntry[] }
   | {
@@ -76,7 +78,7 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
     switch (b.type) {
       case 'userMessage': {
         seenMessages.add(b.messageId);
-        const files = (b.attachments ?? []).map((a) => ({ name: a.name, mimeType: a.mimeType, size: a.size }));
+        const files = (b.attachments ?? []).map((a) => ({ id: a.id, name: a.name, mimeType: a.mimeType, size: a.size }));
         upsert({ kind: 'user', key: `u:${b.messageId}`, text: b.text, status: 'sent', sequence: seq, ...(b.delivery ? { delivery: b.delivery } : {}), attachments: files });
         settled = false;
         break;
@@ -110,6 +112,7 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
           ...(prev?.searchMode ? { searchMode: prev.searchMode } : {}),
           ...(b.searchResults !== undefined ? { searchResults: b.searchResults } : {}),
           ...(b.output !== undefined ? { output: b.output } : {}),
+          ...(b.images?.length ? { images: b.images.map((a) => ({ id: a.id, name: a.name, mimeType: a.mimeType, size: a.size })) } : {}),
           isError: b.isError === true,
           done: true,
           sequence: seq,
@@ -188,7 +191,8 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
     if (text === undefined) continue;
     const files = (Array.isArray(o.input.attachments) ? (o.input.attachments as Record<string, unknown>[]) : []).flatMap((a) => {
       const name = str(a, 'name');
-      return name ? [{ name, mimeType: str(a, 'mimeType') ?? 'application/octet-stream' }] : [];
+      const id = str(a, 'id');
+      return name ? [{ ...(id ? { id } : {}), name, mimeType: str(a, 'mimeType') ?? 'application/octet-stream' }] : [];
     });
     const error = o.status === 'failed' && o.error?.message.trim() ? o.error.message : undefined;
     const item: ChatItem = { kind: 'user', key: `u:${messageId}`, text, status: o.status, sequence: null, attachments: files, ...(error ? { error } : {}) };

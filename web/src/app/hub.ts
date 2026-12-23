@@ -13,16 +13,20 @@ import type {
   ResultMessage,
   ScheduleInput,
   ServerMessage,
+  ServerStorageOutput,
   Session,
+  SessionsAttachmentOutput,
+  SessionsFileOutput,
   SettingEntry,
   SettingsListOutput,
+  StorageSpace,
   StoredEvent,
   WelcomeMessage,
 } from '../core/protocol.ts';
 import { sessionShortcuts, type ShortcutItem } from '../core/shortcuts.ts';
 import type { OutboxItem } from '../core/stores.ts';
-import { RequestError, SyncEngine, type ConnectionState, type PendingConfirmation, type UndoOffer, type UndoResult } from '../core/sync-engine.ts';
-import { PersistentCache, PersistentOutbox, type Persistence, type ServerRow } from './persist.ts';
+import { fromBase64, RequestError, SyncEngine, type ConnectionState, type PendingConfirmation, type UndoOffer, type UndoResult } from '../core/sync-engine.ts';
+import { PersistentCache, PersistentOutbox, type MediaEntry, type Persistence, type ServerRow } from './persist.ts';
 import type { ScheduleChoice } from './ui/schedule.tsx';
 
 export interface ServerState {
@@ -83,6 +87,15 @@ export interface SessionDraft {
 export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
+/** Where an image or video in a chat comes from: a saved attachment, or a file an agent links to. */
+export type MediaSource = { attachmentId: string; mimeType: string } | { path: string };
+
+/** Images and videos show inline; the browser decides later whether it can play the format. */
+export const isPreviewable = (mimeType: string) => /^(image|video)\//i.test(mimeType);
+
+export const mediaKey = (serverKey: string, sessionId: string, source: MediaSource) =>
+  `${serverKey}\u0000${sessionId}\u0000${'attachmentId' in source ? `a:${source.attachmentId}` : `p:${source.path}`}`;
+
 /** How an attachment goes in a queued command: no bytes, which the sync engine adds when it sends. */
 export const toInput = (a: DraftAttachment) => ({ id: a.id, name: a.name, mimeType: a.mimeType });
 
@@ -138,6 +151,8 @@ export interface HubOptions {
   onScreen?: (session: string | null) => void;
   /** The current server's sessions waiting for you, then working, when they change. */
   shortcuts?: (items: ShortcutItem[]) => Promise<boolean>;
+  /** Each paired server's id and https address, when they change, for answering from a notification. */
+  servers?: (servers: { id: string; url: string }[]) => void;
   /** This device's settings, each time they are fetched, so the app can apply what it may change itself. */
   deviceSettings?: (serverKey: string, entries: SettingEntry[]) => void;
 }
@@ -196,6 +211,10 @@ export function parseJson<T>(raw: string | undefined): T | null {
 
 export function cachedAgents(state: AppState, serverKey: string): AgentInfo[] {
   return parseJson<AgentsListOutput>(state.prefs.get(`agents:${serverKey}`))?.agents ?? [];
+}
+
+export function cachedTempStorage(state: AppState, serverKey: string): StorageSpace | null {
+  return parseJson<StorageSpace>(state.prefs.get(`storage:${serverKey}`));
 }
 
 export function cachedSettings(state: AppState, serverKey: string): SettingEntry[] {
@@ -438,6 +457,12 @@ export class Hub {
     });
   }
 
+  refreshStorage(key: string) {
+    this.engines.get(key)?.request('server.storage', {}, (r) => {
+      if (r.ok && r.output) this.setPref(`storage:${key}`, JSON.stringify((r.output as ServerStorageOutput).temp));
+    });
+  }
+
   private welcomed(key: string, welcome: WelcomeMessage) {
     const row = this.rows.get(key);
     if (row && welcome.serverName !== row.name) {
@@ -552,6 +577,7 @@ export class Hub {
       pairOffer: this.pairOffer,
     };
     this.publishShortcuts(servers, this.state.currentKey);
+    this.publishServers(servers);
     for (const l of [...this.listeners]) l();
   }
 
@@ -569,6 +595,18 @@ export class Hub {
       if (k.startsWith(SESSION_DRAFT)) decodeDraft(v)?.attachments.forEach((a) => referenced.add(a.id));
       else if (k.startsWith(MESSAGE_DRAFT_FILES)) decodeFiles(v).forEach((a) => referenced.add(a.id));
     }
+    // A sent image or video stays on the device as the message's preview, so it isn't fetched back.
+    for (const o of items) {
+      if (o.status !== 'sent') continue;
+      const sessionId = str(o.input, 'newSessionId') ?? o.lane;
+      for (const a of attachmentsOf(o.input)) {
+        const mimeType = typeof a.mimeType === 'string' ? a.mimeType : '';
+        const bytes = typeof a.id === 'string' ? this.files.get(a.id) : undefined;
+        if (!bytes || !isPreviewable(mimeType) || this.keptMedia.has(a.id as string)) continue;
+        this.keptMedia.add(a.id as string);
+        this.o.persistence.put('media', mediaKey(o.serverKey, sessionId, { attachmentId: a.id as string, mimeType }), { mimeType, bytes } satisfies MediaEntry);
+      }
+    }
     for (const id of [...this.files.keys()]) {
       if (!referenced.has(id) && !this.pendingFiles.has(id)) {
         this.files.delete(id);
@@ -576,6 +614,9 @@ export class Hub {
       }
     }
   }
+
+  /** Sent files already copied to the media cache in this run. */
+  private readonly keptMedia = new Set<string>();
 
   private draftSession(item: OutboxItem): Session | null {
     const id = str(item.input, 'sessionId');
@@ -775,6 +816,48 @@ export class Hub {
     return this.files.get(id);
   }
 
+  private readonly mediaLoads = new Map<string, Promise<MediaEntry>>();
+
+  /**
+   * An image or video shown in a chat: a file sent with a message or kept from a tool result
+   * (`attachmentId`), or a file on the server an agent's message links to (`path`). Comes from the
+   * copy on this device when it sent the file, then the device's cache, then the server, and is
+   * cached for offline use. Keeps trying for a minute while there is no connection.
+   */
+  media(serverKey: string, sessionId: string, source: MediaSource): Promise<MediaEntry> {
+    const key = mediaKey(serverKey, sessionId, source);
+    let load = this.mediaLoads.get(key);
+    if (!load) {
+      load = this.loadMedia(serverKey, sessionId, source, key);
+      this.mediaLoads.set(key, load);
+      // A failure is tried again next time it is shown.
+      load.catch(() => this.mediaLoads.delete(key));
+    }
+    return load;
+  }
+
+  private async loadMedia(serverKey: string, sessionId: string, source: MediaSource, key: string): Promise<MediaEntry> {
+    if ('attachmentId' in source) {
+      const local = this.files.get(source.attachmentId);
+      if (local) return { mimeType: source.mimeType, bytes: local };
+    }
+    const cached = (await this.o.persistence.get('media', key)) as MediaEntry | undefined;
+    if (cached) return cached;
+    const [op, input] = 'attachmentId' in source ? ['sessions.attachment', { sessionId, attachmentId: source.attachmentId }] : ['sessions.file', { sessionId, path: source.path }];
+    for (let tries = 0; ; tries++) {
+      try {
+        const out = await this.read<SessionsAttachmentOutput | SessionsFileOutput>(op, input, serverKey);
+        const entry: MediaEntry = { mimeType: out.mimeType, bytes: fromBase64(out.data) };
+        this.o.persistence.put('media', key, entry);
+        return entry;
+      } catch (e) {
+        // A read made before the connection is up fails at once.
+        if (!(e instanceof RequestError && e.code === 'offline') || tries >= 30 || this.stopped) throw e;
+        await new Promise<void>((r) => this.o.clock.schedule(2_000, r));
+      }
+    }
+  }
+
   /** Returns the command id at once, so the UI can offer Undo before the command is even sent. */
   perform(op: string, input: Record<string, unknown>, server?: string | null): string {
     const id = this.idFactory();
@@ -892,6 +975,17 @@ export class Hub {
     void this.o.shortcuts(items).then((ok) => {
       if (!ok && this.shortcutsSent === text) this.shortcutsSent = undefined;
     });
+  }
+
+  private serversSent: string | undefined;
+
+  private publishServers(servers: ServerState[]) {
+    if (!this.o.servers) return;
+    const list = servers.map((s) => ({ id: s.key, url: s.url }));
+    const text = JSON.stringify(list);
+    if (text === this.serversSent) return;
+    this.serversSent = text;
+    this.o.servers(list);
   }
 
   private showNotification(serverKey: string, m: NotifyMessage) {

@@ -8,7 +8,7 @@ import { transcript, replayPrompt } from './protocol/compact.ts';
 import type { AgentAdapter, AgentFactory, AgentHost, AgentStartOptions, ApprovalAnswer, ApprovalRequest } from './agents/types.ts';
 import { type AgentHosts, RemoteAgent } from './agents/hosted.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
-import { approvalText, endingQuestion, lastReply } from './questions.ts';
+import { approvalText, endingQuestion, lastReply, quickReply, type QuickReply } from './questions.ts';
 
 export const FORCE_STOP_MS = 2000;
 
@@ -26,7 +26,7 @@ export interface RuntimeDeps {
   /** Server-side CI watches count even without a live agent process. */
   workflowPending(sessionId: string): boolean;
   /** `text` is what the notification says: the question when the agent asked one, or else the request's title. */
-  onApproval(session: Session, text: string): void;
+  onApproval(session: Session, text: string, reply?: QuickReply): void;
   /** `question` is the question the agent's reply ended with, when it asked one in plain text. */
   onTurnEnded(session: SessionRecord, outcome: TurnOutcome, question?: string): Promise<void> | void;
 }
@@ -48,7 +48,7 @@ class Run {
   stopTimer: unknown = null;
   /** The agent settled its own session; the agent stops once this turn ends. */
   settleAfterTurn = false;
-  queue: { text: string; messageId: string }[] = [];
+  queue: QueuedMessage[] = [];
   approvals = new Map<string, PendingApproval>();
   /** The native session id last written to the store, so each new one is saved once. */
   savedNative: string | undefined;
@@ -60,7 +60,14 @@ class Run {
 interface SavedRun {
   turnActive: boolean;
   turnId: string;
-  queue: { text: string; messageId: string }[];
+  queue: QueuedMessage[];
+}
+
+/** `text` lists the attached files' paths already. A server before attachments were kept here saved none. */
+interface QueuedMessage {
+  text: string;
+  messageId: string;
+  attachments?: Attachment[];
 }
 
 /** The turn left open at the end of a session's log, and its unanswered approvals. */
@@ -248,7 +255,7 @@ export class Runtime {
       ...(request.questions ? { questions: request.questions } : {}),
     });
     this.setStatus(sessionId, 'waiting');
-    this.deps.onApproval(this.session(sessionId), approvalText(request));
+    this.deps.onApproval(this.session(sessionId), approvalText(request), quickReply(requestId, request));
     return promise;
   }
 
@@ -287,6 +294,7 @@ export class Runtime {
     const run = this.run(sessionId);
     const files = attachments.length ? { attachments } : {};
     const prompt = promptWithAttachments(text, attachments);
+    const queued: QueuedMessage = { text: prompt, messageId, ...files };
     if (run.settleAfterTurn) {
       run.settleAfterTurn = false;
       this.emit(sessionId, { type: 'reopened' });
@@ -296,26 +304,26 @@ export class Runtime {
       if (!queue && run.adapter?.canSteer && !session.nextConfig) {
         this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered', ...files });
         try {
-          await run.adapter.steer(prompt, messageId);
+          await run.adapter.steer(prompt, messageId, attachments.length ? attachments : undefined);
           return 'steered';
         } catch (e) {
           this.emit(sessionId, { type: 'notice', level: 'error', text: `Couldn't steer the running turn: ${(e as Error).message}. The message is queued for when the turn ends.` });
-          run.queue.push({ text: prompt, messageId });
+          run.queue.push(queued);
           return 'queued';
         }
       }
       this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'queued', ...files });
-      run.queue.push({ text: prompt, messageId });
+      run.queue.push(queued);
       return 'queued';
     }
     this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'started', ...files });
     run.turnActive = true; // claimed now; the turn starts below
-    run.chain = run.chain.then(() => this.startTurn(sessionId, run, prompt, messageId)).catch(() => {});
+    run.chain = run.chain.then(() => this.startTurn(sessionId, run, queued)).catch(() => {});
     await run.chain;
     return 'started';
   }
 
-  private async startTurn(sessionId: string, run: Run, text: string, messageId: string): Promise<void> {
+  private async startTurn(sessionId: string, run: Run, { text, messageId, attachments }: QueuedMessage): Promise<void> {
     let session = this.session(sessionId);
     if (session.status === 'settled') this.emit(sessionId, { type: 'notice', level: 'info', text: 'Session reopened' });
     try {
@@ -344,7 +352,7 @@ export class Runtime {
       run.turnId = newId('turn-');
       this.emit(sessionId, { type: 'turnStarted', turnId: run.turnId });
       this.setStatus(sessionId, 'running');
-      await run.adapter!.startTurn(prompt, messageId);
+      await run.adapter!.startTurn(prompt, messageId, attachments?.length ? attachments : undefined);
     } catch (e) {
       const message = (e as Error).message;
       await run.adapter?.close().catch(() => {});
@@ -412,7 +420,7 @@ export class Runtime {
     const next = run.queue.shift();
     if (next && outcome !== 'interrupted') {
       run.turnActive = true;
-      run.chain = run.chain.then(() => this.startTurn(sessionId, run, next.text, next.messageId)).catch(() => {});
+      run.chain = run.chain.then(() => this.startTurn(sessionId, run, next)).catch(() => {});
     }
   }
 

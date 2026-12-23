@@ -7,7 +7,7 @@ import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, webAppU
 import { modelGroups } from '../src/core/model-groups.ts';
 import { Network } from '../src/core/platform.ts';
 import { PROTOCOL_VERSION, type AgentInfo, type AgentUsageWindow, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
-import { accountUsage, left, modelWindow, pace, paceName, resumePeriod, usageLevel, windowName } from '../src/core/usage.ts';
+import { accountUsage, left, modelWindow, pace, paceName, resumePeriod, timeUntil, usageLevel, windowName } from '../src/core/usage.ts';
 import { buildSessionView } from '../src/core/session-view.ts';
 import { openLink } from '../src/app/native.ts';
 import { InMemoryCache, InMemoryOutbox, type OutboxItem, type OutboxStatus } from '../src/core/stores.ts';
@@ -116,7 +116,7 @@ test('attachments: a file queued offline is read and sent when the server is rea
   // The outbox keeps only the reference, never the bytes.
   assert.ok(!('data' in (outbox.get(id)!.input.attachments as object[])[0]!));
   const [item] = buildSessionView([], outbox.all('s'), 's-1').items;
-  assert.deepEqual(item?.kind === 'user' && item.attachments, [{ name: 'f-1.txt', mimeType: 'text/plain' }]);
+  assert.deepEqual(item?.kind === 'user' && item.attachments, [{ id: 'f-1', name: 'f-1.txt', mimeType: 'text/plain' }]);
 
   e.onNetworkChanged(Network.online);
   clock.runDue();
@@ -146,7 +146,7 @@ test("attachments: sent files show on the message from the server's event", () =
   clock.runDue();
   const users = buildSessionView(e.cache.events('s', 's-3'), outbox.all('s'), 's-3').items.filter((i) => i.kind === 'user');
   assert.equal(users.length, 1);
-  assert.deepEqual(users[0]!.kind === 'user' && users[0]!.attachments, [{ name: 'f-3.txt', mimeType: 'text/plain', size: 42 }]);
+  assert.deepEqual(users[0]!.kind === 'user' && users[0]!.attachments, [{ id: 'f-3', name: 'f-3.txt', mimeType: 'text/plain', size: 42 }]);
 });
 
 test("new session: the agent's first reply shows on the screen that was open before the session existed", () => {
@@ -302,6 +302,18 @@ test('usage pace compares what is used with the time gone in the window', () => 
   assert.equal(pace({ period: 'weekly', percent: 10, durationMs: week }, 0), undefined);
   assert.equal(pace({ period: 'weekly', percent: 10, resetsAt: 1 }, 0), undefined);
   assert.equal(paceName('over'), 'Over pace');
+});
+
+test('usage reset times read as time from now', () => {
+  const m = 60_000;
+  assert.equal(timeUntil(-m, 0), 'in under a minute');
+  assert.equal(timeUntil(20_000, 0), 'in under a minute');
+  assert.equal(timeUntil(m, 0), 'in 1 minute');
+  assert.equal(timeUntil(40 * m, 0), 'in 40 minutes');
+  assert.equal(timeUntil(59.6 * m, 0), 'in 1 hour');
+  assert.equal(timeUntil(150 * m, 0), 'in 3 hours');
+  assert.equal(timeUntil(23.6 * 60 * m, 0), 'in 1 day');
+  assert.equal(timeUntil(80 * 60 * m, 0), 'in 3 days');
 });
 
 test('usage: account and model windows, and which reset to resume at', () => {

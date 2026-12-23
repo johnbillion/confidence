@@ -70,6 +70,10 @@ export class FakeServer implements Transport {
   readonly projects = new Map<string, Project>();
   /** Icon bytes, base64 encoded, by project id. */
   readonly iconData = new Map<string, string>();
+  /** Saved files, base64 encoded, by attachment id: those sent with messages, and any a test adds. */
+  readonly attachmentData = new Map<string, { name: string; mimeType: string; data: string }>();
+  /** Files on the "server" that `sessions.file` reads, base64 encoded, by path. */
+  readonly fileData = new Map<string, { mimeType: string; data: string }>();
   readonly sessions = new Map<string, Session>();
   readonly workflowWatches = new Map<string, WorkflowWatch>();
   private readonly beforeWorkflowWatch = new Map<string, Session['status']>();
@@ -92,6 +96,8 @@ export class FakeServer implements Transport {
   private respondFlag = true;
   /** The fake Codex account's weekly usage, which tests change to see the clients refresh it. */
   codexWeek = 5;
+  /** Bytes used in the temporary folder, against a 6 GiB quota. */
+  tempUsed = 3 * 1024 ** 3;
   /** A newer Codex the hourly check found. Tests end its update with `finishCodexUpdate`. */
   codexUpdate: AgentUpdate | undefined;
   readonly clock: Clock;
@@ -320,6 +326,7 @@ export class FakeServer implements Transport {
     const files = Array.isArray(input.attachments)
       ? (input.attachments as AttachmentInput[]).map((a) => ({ id: a.id, name: a.name, mimeType: a.mimeType, size: atob(a.data).length, path: `/attachments/${sessionId}/${a.id}/${a.name}` }))
       : undefined;
+    for (const a of (input.attachments as AttachmentInput[] | undefined) ?? []) this.attachmentData.set(a.id, { name: a.name, mimeType: a.mimeType, data: a.data });
     this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'started', ...(files ? { attachments: files } : {}) });
     this.emit(sessionId, { type: 'turnStarted', turnId: `turn-${messageId}` });
     if (text.startsWith('approve:')) {
@@ -430,6 +437,8 @@ export class FakeServer implements Transport {
       }
       case 'server.info':
         return [{ serverId: 'fake', serverName: 'fake', version: '0', user: 'me@example.com', home: '/home/me' }, null];
+      case 'server.storage':
+        return [{ temp: { path: '/tmp', usedBytes: this.tempUsed, totalBytes: 6 * 1024 ** 3, limit: 'quota', readAt: this.clock.now() } }, null];
       case 'projects.list':
         return [{ projects: [...this.projects.values()].filter((p) => i.includeTrashed === true || !p.trashedAt) }, null];
       case 'projects.create':
@@ -473,6 +482,19 @@ export class FakeServer implements Transport {
       case 'sessions.get': {
         const x = this.session(req('sessionId'));
         return [{ session: x, link: sessionLinkText({ serverId: 'fake', sessionId: x.id }) }, null];
+      }
+      case 'sessions.attachment': {
+        this.session(req('sessionId'));
+        const a = this.attachmentData.get(req('attachmentId'));
+        if (!a) throw new OpFail('not_found', 'No such attachment');
+        return [{ attachmentId: req('attachmentId'), name: a.name, mimeType: a.mimeType, size: atob(a.data).length, data: a.data }, null];
+      }
+      case 'sessions.file': {
+        this.session(req('sessionId'));
+        const path = req('path');
+        const f = this.fileData.get(path);
+        if (!f) throw new OpFail('not_found', `${path} is not an image or video on the server`);
+        return [{ path, name: path.split('/').pop() ?? path, mimeType: f.mimeType, size: atob(f.data).length, data: f.data }, null];
       }
       case 'sessions.events': {
         const id = req('sessionId');

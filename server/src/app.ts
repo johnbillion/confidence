@@ -26,6 +26,7 @@ import { acpFactory } from './agents/acp.ts';
 import { fakeFactory } from './agents/fake.ts';
 import { FcmSender, InvalidTokenError, keyProject, type PushSender } from './push.ts';
 import { Notifications, type NotificationTiming } from './notifications.ts';
+import type { QuickReply } from './questions.ts';
 import type { NotificationKind, NotifyMessage } from './generated/protocol.ts';import type { Tailscale } from './auth/tailscale.ts';
 import { ensureHome, commitAll } from './home.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
@@ -125,7 +126,7 @@ export class App {
       closeTerminals: (id) => {
         if (this.terminals.closeForSession(id)) this.changed('terminals');
       },
-      onApproval: (s, title) => void this.notify(s, title, 'approval'),
+      onApproval: (s, title, reply) => void this.notify(s, title, 'approval', { reply }),
       onTurnEnded: (s, outcome, question) => this.afterTurn(s, outcome, question),
     });
     this.scheduler = new Scheduler(this);
@@ -285,7 +286,7 @@ export class App {
     if (isHome && config.agent === 'claude' && existsSync(join(cwd, 'AGENTS.md'))) instructions += '\n' + readFileSync(join(cwd, 'AGENTS.md'), 'utf8');
     // Forks keep pointing at their parent's files, so the agent may read the whole folder.
     mkdirSync(this.attachmentsPath, { recursive: true });
-    return { cwd, config, env, mcp: { command: process.execPath, args: [cliPath, 'mcp'], env }, attachmentsDir: this.attachmentsPath, ...(instructions ? { instructions } : {}) };
+    return { cwd, config, env, mcp: { command: process.execPath, args: [cliPath, 'mcp'], env }, attachmentsDir: this.attachmentsPath, sessionFilesDir: join(this.attachmentsPath, s.id), ...(instructions ? { instructions } : {}) };
   }
 
   terminalEnv(): Record<string, string> {
@@ -336,7 +337,7 @@ export class App {
     if (!s.projectId) await commitAll(this.homeProjectPath, `After a turn in "${s.title}"`).catch(() => false);
     // A question asked in plain text, not through the agent's question tool, needs you too.
     if (question) await this.notify(s, question, 'question');
-    else await this.notify(s, outcome === 'completed' ? 'Finished' : `Turn ${outcome}`, 'turnEnded', outcome === 'failed');
+    else await this.notify(s, outcome === 'completed' ? 'Finished' : `Turn ${outcome}`, 'turnEnded', { needsYou: outcome === 'failed' });
   }
 
   /** A device opened the session. */
@@ -346,10 +347,10 @@ export class App {
     this.changed('sessions', sessionId);
   }
 
-  private async notify(s: Session,body: string, kind: NotificationKind, needsYou = kind !== 'turnEnded') {
+  private async notify(s: Session, body: string, kind: NotificationKind, { needsYou = kind !== 'turnEnded', reply }: { needsYou?: boolean; reply?: QuickReply } = {}) {
     if (!this.settings.get<boolean>('push.enabled')) return;
     if (!needsYou && this.settings.get<boolean>('push.onlyNeedsYou')) return;
-    await this.notifications.notify({ sessionId: s.id, title: s.title, body, kind });
+    await this.notifications.notify({ sessionId: s.id, title: s.title, body, kind, ...(reply ? { reply } : {}) });
   }
 
   async purgeSession(sessionId: string): Promise<void> {

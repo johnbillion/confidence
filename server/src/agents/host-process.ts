@@ -78,9 +78,9 @@ async function call(method: string, a: any[]): Promise<unknown> {
       return adapter.start(a[0]);
     case 'startTurn':
       busy = true;
-      return adapter.startTurn(a[0], a[1]);
+      return adapter.startTurn(a[0], a[1], a[2] ?? undefined);
     case 'steer':
-      return adapter.steer(a[0], a[1]);
+      return adapter.steer(a[0], a[1], a[2] ?? undefined);
     case 'interrupt':
       return adapter.interrupt();
     case 'applyConfig':

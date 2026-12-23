@@ -60,6 +60,16 @@ test('signs in with a signed JWT, then sends a high priority data message', asyn
   assert.equal(calls.length, 3, 'the access token is reused until it nearly expires');
 });
 
+test("a question's choices go in the data message as strings", async () => {
+  const { fn, calls } = fakeFetch(() => Response.json({}));
+  const reply = { requestId: 'a-1', optionId: 'answer', questionId: 'q1', choices: ['SQLite', 'Postgres'] };
+  await new FcmSender(keyFile(), fn).send('tok', { ...notification, kind: 'approval', body: 'Which database?', reply });
+  assert.deepEqual(JSON.parse(calls[1]!.init.body as string).message.data, {
+    kind: 'approval', title: 'Fix the bug', body: 'Which database?', sessionId: 's-1', serverId: 'srv-1',
+    requestId: 'a-1', optionId: 'answer', questionId: 'q1', choices: '["SQLite","Postgres"]',
+  });
+});
+
 test('an unregistered token is reported as invalid; other failures are errors', async () => {
   const unregistered = fakeFetch(() => Response.json({ error: { code: 404, message: 'Requested entity was not found.', details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode: 'UNREGISTERED' }] } }, { status: 404 }));
   await assert.rejects(new FcmSender(keyFile(), unregistered.fn).send('tok', notification), InvalidTokenError);

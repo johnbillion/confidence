@@ -2,6 +2,9 @@
   "ServerInfoInput": [{}],
   "ServerInfoOutput": [{"serverId": "srv-1", "serverName": "ralph", "version": "0.1.0", "user": "me@example.com", "home": "/home/me"}],
 
+  "ServerStorageInput": [{}],
+  "ServerStorageOutput": [{"temp": {"path": "/tmp", "usedBytes": 6012954214, "totalBytes": 6436368384, "limit": "quota", "readAt": 1}}, {"temp": {"path": "/tmp", "usedBytes": 14065664, "totalBytes": 8045461504, "limit": "volume", "readAt": 1}}],
+
   "ServerPairInput": [{}, {"url": "https://ralph.tail1234.ts.net:7443"}],
   "ServerPairOutput": [{"link": "confidence://pair?v=1&url=https%3A%2F%2Fralph.tail1234.ts.net&name=ralph&id=srv-1", "url": "https://ralph.tail1234.ts.net", "serverId": "srv-1", "serverName": "ralph", "qr": "█▀▀▀▀▀█\n█ ███ █\n"}],
 
@@ -46,6 +49,8 @@
   "SessionsEventsOutput": [{"events": [{"sessionId": "s-1", "sequence": 11, "at": 5, "body": {"type": "turnEnded", "turnId": "turn-1", "outcome": "completed"}}], "snapshot": false}],
   "SessionsAttachmentInput": [{"sessionId": "s-1", "attachmentId": "f-1"}],
   "SessionsAttachmentOutput": [{"attachmentId": "f-1", "name": "screenshot.png", "mimeType": "image/png", "size": 8, "data": "iVBORw0KGgo="}],
+  "SessionsFileInput": [{"sessionId": "s-1", "path": "/home/me/code/app/screenshots/home.png"}],
+  "SessionsFileOutput": [{"path": "/home/me/code/app/screenshots/home.png", "name": "home.png", "mimeType": "image/png", "size": 8, "data": "iVBORw0KGgo="}],
 
   "SessionsCreateInput": [
     {"sessionId": "s-9", "prompt": "Tidy my notes"},

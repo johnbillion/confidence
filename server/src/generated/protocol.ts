@@ -71,6 +71,21 @@ export type AgentUsage = {
   readAt: number;
 };
 
+/** `quota` when the server user's disk quota is reached before the volume is full, else `volume`. */
+export type StorageLimit = "quota" | "volume";
+
+/** Space used in a folder on the server, against whichever limit is reached first. */
+export type StorageSpace = {
+  path: string;
+  /** With a quota, what the server's user has stored on the volume. Otherwise what everyone has. */
+  usedBytes: number;
+  /** The most that `usedBytes` can reach. */
+  totalBytes: number;
+  limit: StorageLimit;
+  /** When the server read it, in milliseconds since the epoch. */
+  readAt: number;
+};
+
 /** The turn failed because the agent's account ran out of usage. */
 export type UsageLimitHit = {
   /** The window that ran out. Absent when the agent didn't say. */
@@ -361,6 +376,8 @@ export type ToolResultEvent = {
   itemId: string;
   output?: string;
   searchResults?: SearchResult[];
+  /** Images the tool returned or the agent made, saved in the session's attachments folder. Read them with `sessions.attachment`. */
+  images?: Attachment[];
   isError?: boolean;
 };
 
@@ -647,6 +664,12 @@ export type ServerInfoOutput = {
   home: string;
 };
 
+export type ServerStorageInput = Record<string, never>;
+
+export type ServerStorageOutput = {
+  temp: StorageSpace;
+};
+
 export type ServerPairInput = {
   /** The server's https address. Default is the address `tailscale serve` publishes for this server. */
   url?: string;
@@ -803,6 +826,22 @@ export type SessionsAttachmentInput = {
 
 export type SessionsAttachmentOutput = {
   attachmentId: string;
+  name: string;
+  mimeType: string;
+  /** Size in bytes. */
+  size: number;
+  /** The file's bytes */
+  data: string;
+};
+
+export type SessionsFileInput = {
+  sessionId: string;
+  /** An absolute path on the server. */
+  path: string;
+};
+
+export type SessionsFileOutput = {
+  path: string;
   name: string;
   mimeType: string;
   /** Size in bytes. */
@@ -1126,6 +1165,7 @@ export type AgentPolicy = "allow" | "ask" | "deny";
 
 export interface OperationMap {
   "server.info": { input: ServerInfoInput; output: ServerInfoOutput };
+  "server.storage": { input: ServerStorageInput; output: ServerStorageOutput };
   "server.pair": { input: ServerPairInput; output: ServerPairOutput };
   "agents.list": { input: AgentsListInput; output: AgentsListOutput };
   "agents.update": { input: AgentsUpdateInput; output: AgentsUpdateOutput };
@@ -1142,6 +1182,7 @@ export interface OperationMap {
   "sessions.get": { input: SessionsGetInput; output: SessionsGetOutput };
   "sessions.events": { input: SessionsEventsInput; output: SessionsEventsOutput };
   "sessions.attachment": { input: SessionsAttachmentInput; output: SessionsAttachmentOutput };
+  "sessions.file": { input: SessionsFileInput; output: SessionsFileOutput };
   "sessions.create": { input: SessionsCreateInput; output: SessionsCreateOutput };
   "sessions.send": { input: SessionsSendInput; output: SessionsSendOutput };
   "sessions.runNow": { input: SessionsRunNowInput; output: SessionsRunNowOutput };
@@ -1193,6 +1234,7 @@ export interface OperationSpec {
 
 export const operations: Record<OperationName, OperationSpec> = {
   "server.info": {"name":"server.info","kind":"read","agent":"allow","setting":false,"description":"Server name, version and the signed-in Tailscale user.","inputType":"ServerInfoInput","outputType":"ServerInfoOutput"},
+  "server.storage": {"name":"server.storage","kind":"read","agent":"allow","setting":false,"description":"Space used in the server's temporary folder, where agents keep command output. A full temporary folder makes every agent command fail.","inputType":"ServerStorageInput","outputType":"ServerStorageOutput"},
   "server.pair": {"name":"server.pair","kind":"read","agent":"allow","setting":false,"description":"The link a phone opens or scans to pair with this server, and its QR code. The link is not secret; Tailscale still checks every connection.","inputType":"ServerPairInput","outputType":"ServerPairOutput"},
   "agents.list": {"name":"agents.list","kind":"read","agent":"allow","setting":false,"description":"Agents this server can run, with their models and effort levels.","inputType":"AgentsListInput","outputType":"AgentsListOutput"},
   "agents.update": {"name":"agents.update","kind":"change","agent":"ask","setting":false,"description":"Install the newer version of an agent with the agent's own updater (`claude update`, `codex update`). Returns at once; the update runs on the server and clients get a `changed` message for `agents` when it ends. Running sessions keep their version until their agent restarts.","inputType":"AgentsUpdateInput","outputType":"AgentsUpdateOutput"},
@@ -1208,7 +1250,8 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest user interaction first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
   "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session, with a link that opens it in the app.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
-  "sessions.attachment": {"name":"sessions.attachment","kind":"read","agent":"deny","setting":false,"description":"Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.","inputType":"SessionsAttachmentInput","outputType":"SessionsAttachmentOutput"},
+  "sessions.attachment": {"name":"sessions.attachment","kind":"read","agent":"deny","setting":false,"description":"Get a file attached to a message in this session (or to its schedule), or an image in one of its tool results, base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.","inputType":"SessionsAttachmentInput","outputType":"SessionsAttachmentOutput"},
+  "sessions.file": {"name":"sessions.file","kind":"read","agent":"deny","setting":false,"description":"Get an image or video file on the server that this session's events mention by path, such as one an agent's message links to, base64 encoded, so a client can show it inline. Only PNG, JPEG, GIF, WebP, SVG, MP4, WebM and MOV files up to 10 MB. Fails with not_found when the session's events don't mention the path, the file is gone, or it is not one of those types.","inputType":"SessionsFileInput","outputType":"SessionsFileOutput"},
   "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt`, or until the `afterSettled` session is settled (the session is `scheduled` until then), and may repeat.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
   "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
   "sessions.runNow": {"name":"sessions.runNow","kind":"change","agent":"deny","setting":false,"description":"Send a session's scheduled prompt now. A one-off schedule is consumed. A repeat runs once extra and keeps its existing next run time and recurrence, in a new scheduled session when repeat is newSession.","inputType":"SessionsRunNowInput","outputType":"SessionsRunNowOutput"},
@@ -1436,6 +1479,47 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "windows",
+      "readAt"
+    ]
+  },
+  "StorageLimit": {
+    "type": "string",
+    "description": "`quota` when the server user's disk quota is reached before the volume is full, else `volume`.",
+    "enum": [
+      "quota",
+      "volume"
+    ]
+  },
+  "StorageSpace": {
+    "type": "object",
+    "description": "Space used in a folder on the server, against whichever limit is reached first.",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "usedBytes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "With a quota, what the server's user has stored on the volume. Otherwise what everyone has."
+      },
+      "totalBytes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "The most that `usedBytes` can reach."
+      },
+      "limit": {
+        "$ref": "#/$defs/StorageLimit"
+      },
+      "readAt": {
+        "type": "integer",
+        "description": "When the server read it, in milliseconds since the epoch."
+      }
+    },
+    "required": [
+      "path",
+      "usedBytes",
+      "totalBytes",
+      "limit",
       "readAt"
     ]
   },
@@ -2288,6 +2372,13 @@ export const schemaTypes: Record<string, unknown> = {
         "type": "array",
         "items": {
           "$ref": "#/$defs/SearchResult"
+        }
+      },
+      "images": {
+        "type": "array",
+        "description": "Images the tool returned or the agent made, saved in the session's attachments folder. Read them with `sessions.attachment`.",
+        "items": {
+          "$ref": "#/$defs/Attachment"
         }
       },
       "isError": {
@@ -3286,6 +3377,21 @@ export const schemaTypes: Record<string, unknown> = {
       "home"
     ]
   },
+  "ServerStorageInput": {
+    "type": "object",
+    "properties": {}
+  },
+  "ServerStorageOutput": {
+    "type": "object",
+    "properties": {
+      "temp": {
+        "$ref": "#/$defs/StorageSpace"
+      }
+    },
+    "required": [
+      "temp"
+    ]
+  },
   "ServerPairInput": {
     "type": "object",
     "properties": {
@@ -3741,6 +3847,52 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "attachmentId",
+      "name",
+      "mimeType",
+      "size",
+      "data"
+    ]
+  },
+  "SessionsFileInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string",
+        "description": "An absolute path on the server."
+      }
+    },
+    "required": [
+      "sessionId",
+      "path"
+    ]
+  },
+  "SessionsFileOutput": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      },
+      "size": {
+        "type": "integer",
+        "description": "Size in bytes."
+      },
+      "data": {
+        "type": "string",
+        "description": "The file's bytes",
+        "base64 encoded.": null
+      }
+    },
+    "required": [
+      "path",
       "name",
       "mimeType",
       "size",

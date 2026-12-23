@@ -160,16 +160,23 @@ export class EventLog {
     return row?.native_ref;
   }
 
-  /** Files attached to the session's user messages, newest first. */
+  /** Files attached to the session's user messages and images in its tool results, newest first. */
   attachments(sessionId: string): Attachment[] {
     this.sync(sessionId);
     const rows = this.db
-      .prepare(`SELECT body FROM events WHERE session_id = ? AND instr(body, '"attachments"') > 0 ORDER BY sequence DESC`)
+      .prepare(`SELECT body FROM events WHERE session_id = ? AND (instr(body, '"attachments"') > 0 OR instr(body, '"images"') > 0) ORDER BY sequence DESC`)
       .all(sessionId) as { body: string }[];
     return rows.flatMap((r) => {
       const body = JSON.parse(r.body) as EventBody;
-      return body.type === 'userMessage' ? (body.attachments ?? []) : [];
+      return body.type === 'userMessage' ? (body.attachments ?? []) : body.type === 'toolResult' ? (body.images ?? []) : [];
     });
+  }
+
+  /** True when one of the session's events contains the text, as it is written in their JSON. */
+  sessionMentions(sessionId: string, text: string): boolean {
+    this.sync(sessionId);
+    const inJson = JSON.stringify(text).slice(1, -1);
+    return !!this.db.prepare('SELECT 1 FROM events WHERE session_id = ? AND instr(body, ?) > 0 LIMIT 1').get(sessionId, inJson);
   }
 
   /** True when any stored event's body contains the text. Scans the whole log. */
