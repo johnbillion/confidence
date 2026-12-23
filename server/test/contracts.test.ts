@@ -333,6 +333,20 @@ const contracts: Contracts = {
     },
   ],
   'sessions.rename': [{ name: 'renames', input: async (c) => ({ sessionId: await c.session(), title: 'New title' }), expect: (o) => assert.equal(o.session.title, 'New title') }],
+  'sessions.runNow': [
+    { name: 'runs a scheduled prompt immediately', input: async c => {
+      const sessionId = newId('s-');
+      await c.run('sessions.create', { sessionId, prompt: 'Run early', schedule: { runAt: c.server.app.clock.now() + 60_000 } });
+      return { sessionId };
+    }, expect: o => { assert.notEqual(o.session.status, 'scheduled'); assert.equal(o.session.schedule, undefined); } },
+    { name: 'refuses a session with no schedule', input: async c => ({ sessionId: await c.session() }), error: 'invalid_input' },
+    { name: 'refuses a trashed schedule', input: async c => {
+      const sessionId = newId('s-');
+      await c.run('sessions.create', { sessionId, prompt: 'Later', schedule: { runAt: c.server.app.clock.now() + 60_000 } });
+      await c.run('sessions.delete', { sessionId });
+      return { sessionId };
+    }, error: 'invalid_input' },
+  ],
   'sessions.schedule': [
     {
       name: 'repeats a prompt in a session that has started',

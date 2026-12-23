@@ -601,6 +601,8 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       </div>
       {session.schedule && (
         <ScheduleCard
+          onRunNow={() => actions.run('sessions.runNow', { sessionId }, undefined, server.key)}
+          runningNow={server.outbox.some(o => o.op === 'sessions.runNow' && o.input.sessionId === sessionId && (o.status === 'queued' || o.status === 'sending'))}
           schedule={session.schedule}
           started={!pending}
           {...(session.schedule.afterSettled !== undefined

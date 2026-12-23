@@ -295,3 +295,5 @@ Each fenced code block has a keyboard-accessible Copy button above its contents.
 Markdown tables have a Maximise table button. It opens the table in a full-window modal with horizontal and vertical scrolling, a Close button, and Escape and backdrop dismissal.
 
 Unsent session rows show Draft in place of a date and offer Discard with confirmation in their menu. Existing sessions with unsent text or attachments show Draft beside their date, preserving the session’s status tag.
+
+Schedule cards offer Run now beside Edit and Cancel/Stop repeating. It runs the scheduled prompt immediately; repeats retain their next planned occurrence. The button is disabled while that request is queued or sending.

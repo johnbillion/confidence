@@ -1,0 +1,25 @@
+scenarios:
+  - id: schedule.run-now.offline
+    title: Run now waits offline and runs its scheduled message once after a lost result
+    steps:
+      - user:
+          op: sessions.create
+          input:
+            sessionId: early
+            config: {agent: fake}
+            prompt: Scheduled report
+            schedule: {runAt: 3600000}
+      - network: offline
+      - user: {op: sessions.runNow, input: {sessionId: early}}
+      - expect:
+          outbox:
+            - {op: sessions.create, status: sent}
+            - {op: sessions.runNow, status: queued}
+          server: {sessions: {early: {status: scheduled, runAt: 3600000}}}
+      - server: {dropResults: 1}
+      - network: online
+      - server: {cut: true}
+      - clock: {advance: 1000}
+      - expect:
+          serverRan: [sessions.create, sessions.runNow]
+          server: {sessions: {early: {status: idle, runAt: null}}}
