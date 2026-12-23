@@ -54,6 +54,18 @@ test('a phone you are using gets a push, with the server id', async () => {
   assert.equal(t.push.sent[0]!.notification.serverId, 'srv-1');
 });
 
+test("a question's choices go only in a push, not in a socket message", async () => {
+  const t = setup();
+  const reply = { requestId: 'a-1', optionId: 'answer', questionId: 'q1', choices: ['Yes', 'No'] };
+  t.n.setPresence('phone', true);
+  await t.n.notify({ ...notice(), reply });
+  assert.deepEqual(t.push.sent[0]!.notification.reply, reply);
+  t.clock.t += 1000;
+  t.n.setPresence('mac', true);
+  await t.n.notify({ ...notice('s-2'), reply });
+  assert.deepEqual(t.socket[0]!.message, { type: 'notify', sessionId: 's-2', title: 'Fix the bug', body: 'deploy', kind: 'approval' });
+});
+
 test('the device that became active last is the one you are using', async () => {
   const t = setup();
   t.n.setPresence('mac', true);

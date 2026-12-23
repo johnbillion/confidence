@@ -15,6 +15,7 @@ Every command: the plugin only serves the app's own bundled web app.
 - `allow-open-tailscale`
 - `allow-open-url`
 - `allow-shortcuts`
+- `allow-servers`
 - `allow-colors`
 - `allow-register-listener`
 - `allow-remove-listener`
@@ -365,6 +366,32 @@ Enables the resolve command without any pre-configured scope.
 <td>
 
 Denies the resolve command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:allow-servers`
+
+</td>
+<td>
+
+Enables the servers command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:deny-servers`
+
+</td>
+<td>
+
+Denies the servers command without any pre-configured scope.
 
 </td>
 </tr>

@@ -4,7 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '../src/client.ts';
 import { originAllowed } from '../src/web.ts';
-import { deviceHeaders, PHONE_ID, startServer } from './helpers.ts';
+import { newId } from '../src/util.ts';
+import { deviceHeaders, PHONE_ID, script, startServer, waitForEvent, waitUntil } from './helpers.ts';
 
 const own = 'https://box.tail1234.ts.net';
 
@@ -72,6 +73,39 @@ test('the server serves the web app to tailnet devices only', async () => {
     assert.equal((await get(`${base}/`, { 'tailscale-user-login': 'someone-else@example.com', 'x-forwarded-for': '100.64.0.9' })).status, 403);
     assert.equal((await get(`${base}/`, { ...deviceHeaders, origin: 'https://evil.example.com' })).status, 403);
     assert.equal((await get(`${base}/healthz`)).status, 200);
+  } finally {
+    await server.close();
+  }
+});
+
+test("a question's push carries its choices, and a device answers it with one HTTP command", async () => {
+  const server = await startServer({ notificationTiming: { delayMs: 0 } });
+  try {
+    const base = server.url.replace('ws://', 'http://').replace(/\/ws$/, '');
+    server.app.store.putPushToken(PHONE_ID, 'push-token', 'android', 1);
+    const local = await server.local();
+    const id = newId('s-');
+    await local.run('sessions.create', { sessionId: id, prompt: script([{ question: 'Which database?', choices: ['SQLite', 'Postgres'] }]) });
+    await waitUntil(() => server.push.sent.length > 0);
+    const reply = server.push.sent[0]!.notification.reply!;
+    assert.deepEqual({ ...reply, requestId: '' }, { requestId: '', optionId: 'answer', questionId: 'q1', choices: ['SQLite', 'Postgres'] });
+
+    const command = (op = 'approvals.answer') => JSON.stringify({ type: 'command', commandId: 'c-1', op, input: { sessionId: id, requestId: reply.requestId, optionId: reply.optionId, answers: { [reply.questionId]: 'Postgres' } } });
+    const post = (body: string, headers: Record<string, string> = deviceHeaders) => fetch(`${base}/command`, { method: 'POST', headers, body });
+
+    const first = await post(command());
+    assert.equal(first.status, 200);
+    assert.deepEqual(((await first.json()) as { output: unknown }).output, { resolved: true });
+    await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'Answer: Postgres');
+    const again = await post(command());
+    assert.equal(((await again.json()) as { ok: boolean }).ok, true, 'a resent command runs once and returns the same result');
+
+    assert.equal((await post(command('sessions.delete'))).status, 403);
+    assert.equal((await post('nope')).status, 400);
+    assert.equal((await fetch(`${base}/command`, { headers: deviceHeaders })).status, 405);
+    assert.equal((await post(command(), {})).status, 401);
+    assert.equal((await post(command(), { ...deviceHeaders, origin: 'https://evil.example.com' })).status, 403);
+    assert.equal((await post(command(), { authorization: `Bearer ${server.app.localToken}` })).status, 403);
   } finally {
     await server.close();
   }

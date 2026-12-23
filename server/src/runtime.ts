@@ -8,7 +8,7 @@ import { transcript, replayPrompt } from './protocol/compact.ts';
 import type { AgentAdapter, AgentFactory, AgentHost, AgentStartOptions, ApprovalAnswer, ApprovalRequest } from './agents/types.ts';
 import { type AgentHosts, RemoteAgent } from './agents/hosted.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
-import { approvalText, endingQuestion, lastReply } from './questions.ts';
+import { approvalText, endingQuestion, lastReply, quickReply, type QuickReply } from './questions.ts';
 
 export const FORCE_STOP_MS = 2000;
 
@@ -26,7 +26,7 @@ export interface RuntimeDeps {
   /** Server-side CI watches count even without a live agent process. */
   workflowPending(sessionId: string): boolean;
   /** `text` is what the notification says: the question when the agent asked one, or else the request's title. */
-  onApproval(session: Session, text: string): void;
+  onApproval(session: Session, text: string, reply?: QuickReply): void;
   /** `question` is the question the agent's reply ended with, when it asked one in plain text. */
   onTurnEnded(session: SessionRecord, outcome: TurnOutcome, question?: string): Promise<void> | void;
 }
@@ -255,7 +255,7 @@ export class Runtime {
       ...(request.questions ? { questions: request.questions } : {}),
     });
     this.setStatus(sessionId, 'waiting');
-    this.deps.onApproval(this.session(sessionId), approvalText(request));
+    this.deps.onApproval(this.session(sessionId), approvalText(request), quickReply(requestId, request));
     return promise;
   }
 

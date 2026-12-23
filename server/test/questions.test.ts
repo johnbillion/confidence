@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalText, endingQuestion, lastReply } from '../src/questions.ts';
+import { approvalText, endingQuestion, lastReply, quickReply } from '../src/questions.ts';
 import type { EventBody, StoredEvent } from '../src/generated/protocol.ts';
 
 test('a reply that ends with a question', () => {
@@ -41,7 +41,23 @@ test("an approval's notification text is the question the agent asked with its t
   assert.ok(long.endsWith('… (and 1 more)'));
 });
 
-const event = (sequence: number, body: EventBody): StoredEvent => ({ sessionId: 's-1', sequence, at: sequence, body });
+test('a question with one pick from at most three short choices can be answered from its notification', () => {
+  const options = [{ id: 'answer', label: 'Send', kind: 'allow' }, { id: 'skip', label: 'Skip', kind: 'deny' }];
+  const q = (more: object = {}) => ({ id: 'q1', prompt: 'Which database?', choices: ['SQLite', 'Postgres'], ...more });
+  assert.deepEqual(quickReply('a-1', { options, questions: [q()] }), { requestId: 'a-1', optionId: 'answer', questionId: 'q1', choices: ['SQLite', 'Postgres'] });
+  assert.ok(quickReply('a-1', { options, questions: [q({ choices: ['A', 'B', 'C'] })] }));
+  assert.ok(quickReply('a-1', { options, questions: [q({ choices: ['x'.repeat(20)] })] }));
+  assert.equal(quickReply('a-1', { options, questions: [q({ choices: ['A', 'B', 'C', 'D'] })] }), undefined, 'more than three choices');
+  assert.equal(quickReply('a-1', { options, questions: [q({ choices: ['A', 'x'.repeat(21)] })] }), undefined, 'a choice too long for its button');
+  assert.equal(quickReply('a-1', { options, questions: [q({ multiSelect: true })] }), undefined, 'more than one choice');
+  assert.equal(quickReply('a-1', { options, questions: [q(), q({ id: 'q2' })] }), undefined, 'several questions');
+  assert.equal(quickReply('a-1', { options, questions: [q({ choices: [] })] }), undefined, 'a typed answer');
+  assert.equal(quickReply('a-1', { options, questions: [q({ choices: undefined })] }), undefined, 'a typed answer');
+  assert.equal(quickReply('a-1', { options }), undefined, 'a permission request');
+  assert.equal(quickReply('a-1', { options: [options[1]!], questions: [q()] }), undefined, 'no option sends the answer');
+});
+
+const event = (sequence: number, body: EventBody): StoredEvent =>({ sessionId: 's-1', sequence, at: sequence, body });
 
 test('the last reply is the final message of the latest turn', () => {
   const events = [

@@ -227,6 +227,13 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(JSObject().put("ok", ok))
     }
 
+    @Command
+    fun servers(invoke: Invoke) {
+        val list = invoke.getArgs().getJSONArray("servers")
+        ServerUrls.save(context, (0 until list.length()).associate { i -> list.getJSONObject(i).let { it.getString("id") to it.getString("url") } })
+        invoke.resolve()
+    }
+
     /** The wallpaper-based Material colour roles the web app uses as CSS custom properties. */
     @Command
     fun colors(invoke: Invoke) {

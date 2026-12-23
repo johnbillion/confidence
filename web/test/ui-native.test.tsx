@@ -247,6 +247,18 @@ await run(
   { native: { pushToken: async () => ({ token: 'fid-1', platform: 'android' }) } },
 );
 
+const servers: { id: string; url: string }[][] = [];
+await run(
+  'the paired servers are handed to the native side, once per change, for answering from a notification',
+  async (t) => {
+    await eventually(() => assert.deepEqual(servers.at(-1), []));
+    await pairWithLink(t);
+    await eventually(() => assert.deepEqual(servers.at(-1), [{ id: 'srv-test', url: 'https://ralph.tail1234.ts.net:7443' }]));
+    assert.equal(servers.length, 2, 'unchanged servers are not sent again');
+  },
+  { native: { servers: (list) => servers.push(list) } },
+);
+
 const shortcuts: ShortcutItem[][] = [];
 const onScreen: (string | null)[] = [];
 await run(

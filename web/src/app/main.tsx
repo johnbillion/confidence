@@ -37,6 +37,7 @@ const hub = new Hub({
         resolveHost: (host: string) => native.resolves(host),
         onScreen: (session: string | null) => native.onScreen(session),
         shortcuts: (items) => native.shortcuts(items),
+        servers: (servers) => native.servers(servers),
         deviceSettings: (serverKey, entries) => {
           const wanted = entries.find((e) => e.key === 'app.launchAtLogin');
           if (native.kind !== 'macos' || typeof wanted?.value !== 'boolean' || appliedLaunchAtLogin.get(serverKey) === wanted.value) return;

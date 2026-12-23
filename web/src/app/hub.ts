@@ -140,6 +140,8 @@ export interface HubOptions {
   onScreen?: (session: string | null) => void;
   /** The current server's sessions waiting for you, then working, when they change. */
   shortcuts?: (items: ShortcutItem[]) => Promise<boolean>;
+  /** Each paired server's id and https address, when they change, for answering from a notification. */
+  servers?: (servers: { id: string; url: string }[]) => void;
   /** This device's settings, each time they are fetched, so the app can apply what it may change itself. */
   deviceSettings?: (serverKey: string, entries: SettingEntry[]) => void;
 }
@@ -550,6 +552,7 @@ export class Hub {
       pairOffer: this.pairOffer,
     };
     this.publishShortcuts(servers, this.state.currentKey);
+    this.publishServers(servers);
     for (const l of [...this.listeners]) l();
   }
 
@@ -890,6 +893,17 @@ export class Hub {
     void this.o.shortcuts(items).then((ok) => {
       if (!ok && this.shortcutsSent === text) this.shortcutsSent = undefined;
     });
+  }
+
+  private serversSent: string | undefined;
+
+  private publishServers(servers: ServerState[]) {
+    if (!this.o.servers) return;
+    const list = servers.map((s) => ({ id: s.key, url: s.url }));
+    const text = JSON.stringify(list);
+    if (text === this.serversSent) return;
+    this.serversSent = text;
+    this.o.servers(list);
   }
 
   private showNotification(serverKey: string, m: NotifyMessage) {
