@@ -1,10 +1,9 @@
 # Client scenarios
 
-Scenarios describe how a Confidence client behaves, as steps and expected results. Each client
-plays the same files against its own sync core with a fake clock, a fake network and a fake
-server. The Android runner is `android/core/src/test/kotlin/com/johnbillion/confidence/scenarios/ScenarioTest.kt`
-and the macOS runner is `macos/ConfidenceCore/Tests/ConfidenceCoreTests/ScenarioTests.swift`. Other
-clients' runners read the same files and follow the rules below.
+Scenarios describe how a Confidence client behaves, as steps and expected results. The web app's
+runner (`web/test/scenarios.test.ts`) plays them against its sync core with a fake clock, a fake
+network and a fake server. Every client runs the web app, so that is the only runner that has to
+pass. The frozen Kotlin and Swift apps have runners too, which CI no longer runs.
 
 Every `*.yaml` file here has a top-level `scenarios:` list. Each scenario has:
 
