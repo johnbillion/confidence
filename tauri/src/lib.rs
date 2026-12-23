@@ -1,7 +1,10 @@
-// The web app in a native window. All the app logic is in web/; this adds what a browser tab
-// can't do: open confidence:// links, show system notifications and, on Android, receive pushes.
+// The web app in a native window. All the app logic is in web/; the device plugin adds what a
+// browser tab can't do (push, notifications, device settings, the network, shortcuts and menus),
+// and this opens confidence:// links.
 
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
+#[cfg(desktop)]
+use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -18,11 +21,8 @@ pub fn run() {
             }
         }));
     }
-    #[cfg(target_os = "android")]
-    {
-        builder = builder.plugin(tauri_plugin_device::init());
-    }
-    builder
+    let app = builder
+        .plugin(tauri_plugin_device::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
@@ -38,12 +38,36 @@ pub fn run() {
                 let _ = handle.emit("open-urls", urls);
                 #[cfg(desktop)]
                 if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.show();
                     let _ = w.unminimize();
                     let _ = w.set_focus();
                 }
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Confidence");
+        // On a Mac, closing the window leaves the app running in the Dock, so the outbox keeps
+        // flushing and notifications still show. Quit stops it.
+        .on_window_event(|window, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (window, event);
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Confidence");
+    app.run(|app, event| {
+        // Clicking the Dock icon brings the window back.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, event);
+    });
 }

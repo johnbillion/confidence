@@ -1,9 +1,10 @@
 // The app's side of the platform when the web app runs inside the Tauri shell in tauri/, as the
 // Android or Mac app. Everything native goes through the `device` plugin: Kotlin on Android, Rust
 // on the desktop, with the same command names.
-import { parsePairingLink, parseSessionLink } from '../core/links.ts';
+import { parsePairingLink, parseSessionLink, sessionLinkText } from '../core/links.ts';
 import { Network, type NetworkState } from '../core/platform.ts';
 import type { ShortcutItem } from '../core/shortcuts.ts';
+import { browserNotifier } from './browser.ts';
 import type { NetworkSource, Notifier } from './hub.ts';
 
 interface TauriGlobal {
@@ -143,9 +144,13 @@ export class NativeApp {
     return this.call<void>('set_launch_at_login', { enabled }).catch(() => {});
   }
 
-  /** Mac notifications, which open their session when clicked. On Android, pushes notify instead. */
+  /**
+   * Mac notifications, which open their session when clicked. On Android, pushes notify instead.
+   * Elsewhere (Linux, for development) Tauri's notification plugin stands in for the browser's.
+   */
   notifier(): Notifier | undefined {
     if (this.kind === 'android') return undefined;
+    if (this.kind === 'desktop') return browserNotifier;
     let allowed = false;
     const refresh = () => void this.state().then((s) => (allowed = s['notifications.enabled'] === true));
     refresh();
@@ -153,7 +158,10 @@ export class NativeApp {
       allowed: () => allowed,
       show: (title, body, tag) => {
         refresh();
-        void this.call('notify', { title, body, tag }).catch(() => {});
+        // The hub's tag is `<serverKey>/<sessionId>`.
+        const slash = tag.indexOf('/');
+        const link = sessionLinkText({ serverId: tag.slice(0, slash), sessionId: tag.slice(slash + 1) });
+        void this.call('notify', { title, body, link }).catch(() => {});
       },
     };
   }

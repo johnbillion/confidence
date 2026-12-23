@@ -17,6 +17,8 @@ Every command: the plugin only serves the app's own bundled web app.
 - `allow-colors`
 - `allow-register-listener`
 - `allow-remove-listener`
+- `allow-notify`
+- `allow-set-launch-at-login`
 
 ## Permission Table
 
@@ -75,6 +77,32 @@ Enables the network command without any pre-configured scope.
 <td>
 
 Denies the network command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:allow-notify`
+
+</td>
+<td>
+
+Enables the notify command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:deny-notify`
+
+</td>
+<td>
+
+Denies the notify command without any pre-configured scope.
 
 </td>
 </tr>
@@ -283,6 +311,32 @@ Enables the resolve command without any pre-configured scope.
 <td>
 
 Denies the resolve command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:allow-set-launch-at-login`
+
+</td>
+<td>
+
+Enables the set_launch_at_login command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:deny-set-launch-at-login`
+
+</td>
+<td>
+
+Denies the set_launch_at_login command without any pre-configured scope.
 
 </td>
 </tr>

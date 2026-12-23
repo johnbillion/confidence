@@ -1,19 +1,43 @@
-// The Android side of the app: push, device state, network and launcher shortcuts. All of it is in
-// the Kotlin plugin; `plugin:device|<command>` from the web app goes straight to DevicePlugin,
-// since no Rust command has those names.
+// What a browser tab can't do, for the web app inside the Tauri shell. On Android it is all in the
+// Kotlin plugin: `plugin:device|<command>` goes straight to DevicePlugin, since no Rust command is
+// registered there. On the desktop the same commands are the Rust functions in desktop.rs.
 
 use tauri::{
     plugin::{Builder, TauriPlugin},
     Runtime,
 };
 
+#[cfg(desktop)]
+mod desktop;
+#[cfg(target_os = "macos")]
+mod macos;
+
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new("device")
-        .setup(|_app, api| {
+    let builder = Builder::new("device");
+    #[cfg(desktop)]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        desktop::state,
+        desktop::network,
+        desktop::resolve,
+        desktop::request_notifications,
+        desktop::notify,
+        desktop::open_screen,
+        desktop::open_tailscale,
+        desktop::shortcuts,
+        desktop::set_launch_at_login,
+    ]);
+    builder
+        .setup(|app, api| {
             #[cfg(target_os = "android")]
-            api.register_android_plugin("com.johnbillion.confidence.device", "DevicePlugin")?;
-            #[cfg(not(target_os = "android"))]
-            let _ = api;
+            {
+                let _ = app;
+                api.register_android_plugin("com.johnbillion.confidence.device", "DevicePlugin")?;
+            }
+            #[cfg(desktop)]
+            {
+                let _ = api;
+                desktop::setup(app)?;
+            }
             Ok(())
         })
         .build()

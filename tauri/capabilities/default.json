@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "What the bundled web app may call. Remote pages get nothing.",
   "windows": ["main"],
-  "permissions": ["core:event:default", "deep-link:default", "notification:default"]
+  "permissions": ["core:event:default", "deep-link:default", "notification:default", "device:default"]
 }

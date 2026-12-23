@@ -319,6 +319,18 @@
           "markdownDescription": "Denies the network command without any pre-configured scope."
         },
         {
+          "description": "Enables the notify command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-notify",
+          "markdownDescription": "Enables the notify command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the notify command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-notify",
+          "markdownDescription": "Denies the notify command without any pre-configured scope."
+        },
+        {
           "description": "Enables the on_screen command without any pre-configured scope.",
           "type": "string",
           "const": "allow-on-screen",
@@ -415,6 +427,18 @@
           "markdownDescription": "Denies the resolve command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_launch_at_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-launch-at-login",
+          "markdownDescription": "Enables the set_launch_at_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_launch_at_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-launch-at-login",
+          "markdownDescription": "Denies the set_launch_at_login command without any pre-configured scope."
+        },
+        {
           "description": "Enables the shortcuts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-shortcuts",
@@ -451,10 +475,10 @@
           "markdownDescription": "Denies the token command without any pre-configured scope."
         },
         {
-          "description": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-shortcuts`\n- `allow-colors`\n- `allow-register-listener`\n- `allow-remove-listener`",
+          "description": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-shortcuts`\n- `allow-colors`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-shortcuts`\n- `allow-colors`\n- `allow-register-listener`\n- `allow-remove-listener`"
+          "markdownDescription": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-shortcuts`\n- `allow-colors`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`"
         }
       ]
     }

@@ -12,6 +12,9 @@ const COMMANDS: &[&str] = &[
     "colors",
     "register_listener",
     "remove_listener",
+    // Desktop only.
+    "notify",
+    "set_launch_at_login",
 ];
 
 fn main() {

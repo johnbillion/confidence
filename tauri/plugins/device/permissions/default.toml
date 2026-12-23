@@ -14,4 +14,6 @@ permissions = [
   "allow-colors",
   "allow-register-listener",
   "allow-remove-listener",
+  "allow-notify",
+  "allow-set-launch-at-login",
 ]
