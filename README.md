@@ -1,8 +1,8 @@
 # Confidence
 
 Run coding agents (Claude, Codex and others) on your own Ubuntu server and drive them from your
-Android phone, your Mac or a web browser over Tailscale. The Android and Mac apps are the web app
-in a [Tauri](https://tauri.app) shell, built from source (see CONTRIBUTING.md).
+Android phone, your Mac or a web browser over Tailscale. The Android and Mac apps are built from
+source (see CONTRIBUTING.md).
 
 There is no sign-in. Only your own Tailscale devices can connect.
 
@@ -29,8 +29,6 @@ npm run build
 node server/bin/confidence.js install
 ```
 
-`npm run build` builds the web app, which the server serves.
-
 This sets the server up as a service and starts it. To keep it running while you are logged out:
 
 ```sh
@@ -55,17 +53,14 @@ npm run build
 systemctl --user restart confidence
 ```
 
-Pulling doesn't change the web app the server sends until it's rebuilt, and the server keeps
-running the old code until it restarts. After a rebuild, reload the web app in the browser.
-Sessions keep running through a restart.
+Then reload the web app in the browser. Sessions keep running through a restart.
 
 ### Update the agents
 
 The server checks every hour for newer versions of the `claude` and `codex` CLIs. When there is
 one, the apps show an Update button above the usage at the bottom of the session list. It runs
 `claude update` or `codex update` on the server. New sessions use the new version; running ones
-keep theirs until their agent restarts. Claude sessions use the installed `claude` when it is at
-least as new as the copy that comes with the Agent SDK, and that copy otherwise.
+keep theirs until their agent restarts.
 
 ### Pair your phone
 
@@ -101,6 +96,7 @@ Pair another device shows a server's link and QR code for your next device.
 
 The app works offline. What you do is sent to the server once it can be reached, while the app is
 running: if Android has closed it, anything waiting is sent the next time you open it.
+
 ### Push notifications
 
 Android notifications go through Firebase Cloud Messaging, using a Firebase project you own. Without
@@ -124,8 +120,7 @@ one, the app and server work as normal but send no notifications.
 
    This checks the file, installs it readable only by you, and sends a test notification to your
    phone. No restart is needed. Then delete the downloaded file. The key is like a password: it can
-   send messages to every device registered in the project. It is only ever set on the server,
-   never from an app, so it doesn't pass through an app's outbox or the undo history.
+   send messages to every device registered in the project.
 
 Settings in every app say under the notifications setting whether push is set up on the server.
 
@@ -189,37 +184,14 @@ apply:
 
 ## Pull request workflow monitoring
 
-Agents receive Confidence's PR follow-through guidance in every project. After creating or
-updating a GitHub PR, they use `workflows_watch` to register the repository, PR number and full
-head SHA. The Confidence server polls GitHub every 30 seconds and persists watches and pending
-notifications in SQLite, so monitoring continues after a turn ends or the server restarts.
-While a registered watch is pending and the session is at rest, the app shows **Waiting for CI**,
-including after a server restart and for Codex and ACP sessions. Running turns and requests
-for your input keep their usual status. Cancelling or completing the last watch restores
-the session's remaining background status or idle state.
+After an agent opens or updates a GitHub pull request, Confidence watches its checks. The session
+shows **Waiting for CI** while they run, and the agent gets a follow-up turn when a check fails,
+the checks pass, or they can't be read. This keeps going after the turn ends and through a server
+restart. Settling, trashing or deleting the session stops it.
 
-This requires the GitHub CLI (`gh`) installed and authenticated on the server with access to
-the repository. The first version supports github.com.
-
-The agent gets a follow-up turn when a check fails, all reported checks pass or are explicitly
-neutral/skipped on two observations at least 30 seconds apart, or monitoring needs attention.
-A changed head supersedes the watch; the agent must watch the new commit. No checks after two
-minutes, three consecutive query errors, and a 24-hour timeout are reported as unverified,
-never as passing. The agent must inspect missing workflow triggers, failed job logs, and the
-latest head before reporting completion, and register a fresh watch after a fix or CI retry.
-Registration depends on the agent following the shared guidance; Confidence does not intercept
-arbitrary shell commands that create PRs.
-
-Results wait durably while the agent is busy or asking a question and start a follow-up turn
-when the session is free. Settling, trashing or deleting the session cancels monitoring.
-Use `workflows_list` and `workflows_cancel` to inspect or cancel watches; cancellation has Undo.
-The same operations are available through the CLI, with `--sessionId` for local callers:
-
-```sh
-confidence workflows.watch --sessionId s-1 --repo owner/repo --pullRequest 123 --headSha <full-head-sha>
-confidence workflows.list --sessionId s-1
-confidence workflows.cancel --watchId ww-…
-```
+This needs the GitHub CLI (`gh`) installed and logged in on the server, with access to the
+repository. Only github.com is supported. To see or cancel watches, use
+`confidence workflows.list` and `confidence workflows.cancel`.
 
 ## "No project"
 
