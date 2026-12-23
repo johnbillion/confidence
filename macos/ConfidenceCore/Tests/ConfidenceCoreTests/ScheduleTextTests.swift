@@ -92,7 +92,7 @@ final class ScheduleTextTests: XCTestCase {
 
     private func session(_ id: String, title: String = "", projectId: String? = nil, status: SessionStatus = .idle, trashed: Bool = false) -> Session {
         Session(
-            id: id, projectId: projectId, title: title.isEmpty ? id : title, status: status, config: AgentConfig(agent: "fake", permissions: .ask),
+            id: id, projectId: projectId, title: title.isEmpty ? id : title, status: status, config: AgentConfig(agent: "fake"),
             createdAt: 0, lastActivityAt: 0, lastSequence: 0, trashedAt: trashed ? 1 : nil
         )
     }

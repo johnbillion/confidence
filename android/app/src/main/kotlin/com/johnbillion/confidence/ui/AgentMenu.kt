@@ -23,7 +23,6 @@ import com.johnbillion.confidence.protocol.AgentConfig
 import com.johnbillion.confidence.protocol.AgentConfigPatch
 import com.johnbillion.confidence.protocol.AgentInfo
 import com.johnbillion.confidence.protocol.AgentsListOutput
-import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.ProtocolJson
 
 /** Agents this server can run, cached from the last connection so they can be picked offline. */
@@ -34,12 +33,6 @@ fun agents(serverKey: String): List<AgentInfo> {
     return remember(raw) { runCatching { ProtocolJson.decodeFromString(AgentsListOutput.serializer(), raw).agents }.getOrDefault(emptyList()) }
 }
 
-fun permissionLabel(p: PermissionMode) = when (p) {
-    PermissionMode.Ask -> "Ask before edits and commands"
-    PermissionMode.AcceptEdits -> "Edit freely, ask before commands"
-    PermissionMode.Full -> "Never ask"
-}
-
 fun configSummary(c: AgentConfig, agents: List<AgentInfo>): String {
     val a = agents.firstOrNull { it.id == c.agent }
     val model = c.model?.let { m -> a?.models?.firstOrNull { it.id == m }?.name ?: m }
@@ -47,7 +40,7 @@ fun configSummary(c: AgentConfig, agents: List<AgentInfo>): String {
 }
 
 /**
- * The one small dropdown for agent, model, effort and permissions. It lives in the toolbar, never
+ * The one small dropdown for agent, model and effort. It lives in the toolbar, never
  * in the message box. Each pick is sent as a patch; for a running session it applies from the next turn.
  */
 @Composable
@@ -75,9 +68,6 @@ fun AgentMenu(config: AgentConfig, pending: Boolean, agents: List<AgentInfo>, on
                 Choice("Default", config.effort == null) { onPatch(AgentConfigPatch(effort = "")) }
                 for (e in current.efforts) Choice(e, e == config.effort) { onPatch(AgentConfigPatch(effort = e)) }
             }
-            HorizontalDivider()
-            Header("Permissions")
-            for (p in PermissionMode.entries) Choice(permissionLabel(p), p == config.permissions) { onPatch(AgentConfigPatch(permissions = p)) }
         }
     }
 }
@@ -102,6 +92,5 @@ fun AgentConfig.apply(p: AgentConfigPatch): AgentConfig {
     if (p.agent != null && p.agent != agent) c = c.copy(agent = p.agent!!, model = null, effort = null)
     if (p.model != null) c = c.copy(model = p.model!!.ifEmpty { null })
     if (p.effort != null) c = c.copy(effort = p.effort!!.ifEmpty { null })
-    if (p.permissions != null) c = c.copy(permissions = p.permissions!!)
     return c
 }

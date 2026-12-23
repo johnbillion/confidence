@@ -47,7 +47,7 @@ test('after the first turn a side thread on a small model writes the title, save
       }
     },
   };
-  Object.assign(agent, { rpc, threadId: 'main', cwd: '/code/x', config: { agent: 'codex', permissions: 'ask' } });
+  Object.assign(agent, { rpc, threadId: 'main', cwd: '/code/x', config: { agent: 'codex' } });
 
   await agent.startTurn('the login form fails', 'm-1');
   notify('item/completed', { threadId: 'main', turnId: 't-1', item: { type: 'agentMessage', id: 'i-1', text: 'Fixed the form.' } });

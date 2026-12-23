@@ -1,7 +1,6 @@
 package com.johnbillion.confidence
 
 import com.johnbillion.confidence.protocol.AgentConfig
-import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.ProtocolJson
 import com.johnbillion.confidence.protocol.Recurrence
 import com.johnbillion.confidence.protocol.RecurrenceUnit
@@ -114,7 +113,7 @@ class ScheduleTextTest {
     @Test
     fun findsSessionsToWaitFor() {
         fun session(id: String, projectId: String? = "p1", status: SessionStatus = SessionStatus.Idle, trashedAt: Long? = null) =
-            Session(id = id, projectId = projectId, title = "T $id", status = status, config = AgentConfig(agent = "claude", permissions = PermissionMode.Ask), createdAt = 0, lastActivityAt = 0, lastSequence = 0, trashedAt = trashedAt)
+            Session(id = id, projectId = projectId, title = "T $id", status = status, config = AgentConfig(agent = "claude"), createdAt = 0, lastActivityAt = 0, lastSequence = 0, trashedAt = trashedAt)
         val sessions = listOf(
             session("ok"),
             session("running", status = SessionStatus.Running),

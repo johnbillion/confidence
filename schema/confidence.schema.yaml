@@ -38,13 +38,9 @@ $defs:
         type: string
     required: [code, message]
 
-  PermissionMode:
-    type: string
-    description: How much the agent may do without asking. `ask` asks before edits and commands, `acceptEdits` edits files freely but asks before commands, `full` never asks.
-    enum: [ask, acceptEdits, full]
-
   AgentConfig:
     type: object
+    description: Agents always run without asking before edits and commands.
     properties:
       agent:
         type: string
@@ -53,9 +49,7 @@ $defs:
         type: string
       effort:
         type: string
-      permissions:
-        $ref: '#/$defs/PermissionMode'
-    required: [agent, permissions]
+    required: [agent]
 
   AgentConfigPatch:
     type: object
@@ -66,8 +60,6 @@ $defs:
         type: string
       effort:
         type: string
-      permissions:
-        $ref: '#/$defs/PermissionMode'
 
   AgentModel:
     type: object
@@ -1294,7 +1286,7 @@ x-operations:
     undo: sessions.configure
     agent: ask
     setting: true
-    description: Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.
+    description: Change agent, model or effort. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history.
     input:
       type: object
       properties:

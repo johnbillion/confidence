@@ -35,10 +35,10 @@
   "ProjectsRestoreOutput": [{"project": {"id": "p-5", "name": "Renamed", "path": "/home/me/code/existing", "kind": "project", "createdAt": 1}}],
 
   "SessionsListInput": [{"view": "active"}, {"view": "all", "projectId": "p-1"}, {"view": "all", "noProject": true}],
-  "SessionsListOutput": [{"sessions": [{"id": "s-1", "projectId": "p-1", "title": "Hello", "status": "waiting", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}]}],
+  "SessionsListOutput": [{"sessions": [{"id": "s-1", "projectId": "p-1", "title": "Hello", "status": "waiting", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}]}],
 
   "SessionsGetInput": [{"sessionId": "s-1"}],
-  "SessionsGetOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}, "link": "confidence://session?server=srv-abc&id=s-1"}],
+  "SessionsGetOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}, "link": "confidence://session?server=srv-abc&id=s-1"}],
 
   "SessionsEventsInput": [{"sessionId": "s-1", "afterSequence": 0}, {"sessionId": "s-1", "afterSequence": 10, "limit": 100}],
   "SessionsEventsOutput": [{"events": [{"sessionId": "s-1", "sequence": 11, "at": 5, "body": {"type": "turnEnded", "turnId": "turn-1", "outcome": "completed"}}], "snapshot": false}],
@@ -53,8 +53,8 @@
     {"sessionId": "s-13", "projectId": "p-1", "prompt": "Review the changes", "schedule": {"afterSettled": "s-10"}}
   ],
   "SessionsCreateOutput": [
-    {"session": {"id": "s-9", "title": "Tidy my notes", "status": "running", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 1, "lastSequence": 2}},
-    {"session": {"id": "s-12", "projectId": "p-1", "title": "Update the dependencies", "status": "scheduled", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 1, "lastSequence": 0, "schedule": {"runAt": 1766214000000, "prompt": "Update the dependencies", "recurrence": {"every": 1, "unit": "week", "weekdays": [1, 4], "timeZone": "Europe/London"}, "repeat": "newSession"}}}
+    {"session": {"id": "s-9", "title": "Tidy my notes", "status": "running", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 1, "lastSequence": 2}},
+    {"session": {"id": "s-12", "projectId": "p-1", "title": "Update the dependencies", "status": "scheduled", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 1, "lastSequence": 0, "schedule": {"runAt": 1766214000000, "prompt": "Update the dependencies", "recurrence": {"every": 1, "unit": "week", "weekdays": [1, 4], "timeZone": "Europe/London"}, "repeat": "newSession"}}}
   ],
 
   "SessionsSendInput": [
@@ -67,10 +67,10 @@
   "SessionsStopOutput": [{"forced": false}],
 
   "SessionsConfigureInput": [{"sessionId": "s-1", "config": {"agent": "codex"}}],
-  "SessionsConfigureOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "nextConfig": {"agent": "codex", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}}],
+  "SessionsConfigureOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude"}, "nextConfig": {"agent": "codex"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}}],
 
   "SessionsRenameInput": [{"sessionId": "s-1", "title": "Better title"}],
-  "SessionsRenameOutput": [{"session": {"id": "s-1", "title": "Better title", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}}],
+  "SessionsRenameOutput": [{"session": {"id": "s-1", "title": "Better title", "status": "idle", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3}}],
 
   "SessionsScheduleInput": [
     {"sessionId": "s-1", "schedule": {"runAt": 1766214000000, "recurrence": {"every": 1, "unit": "day", "timeZone": "Europe/London"}, "repeat": "sameSession"}, "prompt": "Check the overnight build"},
@@ -78,25 +78,25 @@
     {"sessionId": "s-13", "schedule": {"afterSettled": "s-10"}},
     {"sessionId": "s-1"}
   ],
-  "SessionsScheduleOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3, "schedule": {"runAt": 1766214000000, "prompt": "Check the overnight build", "recurrence": {"every": 1, "unit": "day", "timeZone": "Europe/London"}, "repeat": "sameSession", "lastRunAt": 1766127600000}}}],
+  "SessionsScheduleOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3, "schedule": {"runAt": 1766214000000, "prompt": "Check the overnight build", "recurrence": {"every": 1, "unit": "day", "timeZone": "Europe/London"}, "repeat": "sameSession", "lastRunAt": 1766127600000}}}],
 
   "SessionsSettleInput": [{"sessionId": "s-1"}],
-  "SessionsSettleOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4}}],
+  "SessionsSettleOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4}}],
 
   "SessionsReopenInput": [{"sessionId": "s-1"}],
-  "SessionsReopenOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 5}}],
+  "SessionsReopenOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 5}}],
 
   "SessionsDeleteInput": [{"sessionId": "s-1"}],
-  "SessionsDeleteOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4, "trashedAt": 5, "purgeAt": 6}}],
+  "SessionsDeleteOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4, "trashedAt": 5, "purgeAt": 6}}],
 
   "SessionsRestoreInput": [{"sessionId": "s-1"}],
-  "SessionsRestoreOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4}}],
+  "SessionsRestoreOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "settled", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 4}}],
 
   "SessionsPurgeInput": [{"sessionId": "s-1"}],
   "SessionsPurgeOutput": [{"sessionId": "s-1"}],
 
   "SessionsForkInput": [{"sessionId": "s-1", "atSequence": 12, "newSessionId": "s-11"}],
-  "SessionsForkOutput": [{"session": {"id": "s-11", "projectId": "p-1", "title": "Hello (fork)", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 7, "lastActivityAt": 7, "lastSequence": 1, "forkedFrom": {"sessionId": "s-1", "sequence": 12, "method": "native"}}}],
+  "SessionsForkOutput": [{"session": {"id": "s-11", "projectId": "p-1", "title": "Hello (fork)", "status": "idle", "config": {"agent": "claude"}, "createdAt": 7, "lastActivityAt": 7, "lastSequence": 1, "forkedFrom": {"sessionId": "s-1", "sequence": 12, "method": "native"}}}],
 
   "ApprovalsAnswerInput": [{"sessionId": "s-1", "requestId": "a-1", "optionId": "allow"}, {"sessionId": "s-1", "requestId": "a-2", "optionId": "answer", "answers": {"q1": "SQLite"}}],
   "ApprovalsAnswerOutput": [{"resolved": true}],
@@ -111,7 +111,7 @@
   "TerminalListOutput": [{"terminals": [{"terminalId": "t-1", "sessionId": "s-1", "running": true}]}],
 
   "SettingsListInput": [{}, {"scope": "server"}],
-  "SettingsListOutput": [{"settings": [{"key": "defaults.permissions", "scope": "server", "type": "enum", "allowed": ["ask", "acceptEdits", "full"], "description": "Permissions for new sessions", "changeableBy": "user", "value": "ask"}]}],
+  "SettingsListOutput": [{"settings": [{"key": "defaults.agent", "scope": "server", "type": "enum", "allowed": ["claude", "codex"], "description": "Agent used for new sessions.", "changeableBy": "userOrAgent", "value": "claude"}]}],
 
   "SettingsSetInput": [{"key": "defaults.agent", "scope": "server", "value": "codex"}, {"key": "notifications.enabled", "scope": "device:n1", "value": true}],
   "SettingsSetOutput": [{"setting": {"key": "defaults.agent", "scope": "server", "type": "enum", "allowed": ["claude", "codex"], "description": "Agent for new sessions", "changeableBy": "userOrAgent", "value": "codex"}}],

@@ -136,7 +136,7 @@ struct NewSessionScreen: View {
     /// A new agent resets model and effort, as on the server.
     private func merge(_ a: AgentConfigPatch, _ b: AgentConfigPatch) -> AgentConfigPatch {
         let reset = b.agent != nil && b.agent != a.agent
-        return AgentConfigPatch(agent: b.agent ?? a.agent, model: b.model ?? (reset ? nil : a.model), effort: b.effort ?? (reset ? nil : a.effort), permissions: b.permissions ?? a.permissions)
+        return AgentConfigPatch(agent: b.agent ?? a.agent, model: b.model ?? (reset ? nil : a.model), effort: b.effort ?? (reset ? nil : a.effort))
     }
 }
 

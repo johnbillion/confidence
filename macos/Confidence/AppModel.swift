@@ -318,7 +318,7 @@ final class AppModel {
                     projectId: projects.first { $0.id == d.projectId && $0.kind == .project }?.id,
                     title: Self.sessionTitle(d.text, files: d.attachments.map(\.name)),
                     status: .idle,
-                    config: AgentConfig(agent: "", permissions: .ask),
+                    config: AgentConfig(agent: ""),
                     createdAt: d.updatedAt, lastActivityAt: d.updatedAt, lastSequence: 0
                 )
             }
@@ -415,7 +415,7 @@ final class AppModel {
         return Session(
             id: id, projectId: item.input["projectId"]?.stringValue,
             title: Self.sessionTitle(prompt, files: files),
-            status: scheduled != nil ? .scheduled : .idle, config: AgentConfig(agent: "", permissions: .ask),
+            status: scheduled != nil ? .scheduled : .idle, config: AgentConfig(agent: ""),
             createdAt: item.createdAt, lastActivityAt: item.createdAt, lastSequence: 0,
             schedule: scheduled.map { Schedule(runAt: $0.runAt ?? item.createdAt, afterSettled: $0.afterSettled, prompt: prompt, recurrence: $0.recurrence, repeat: $0.repeat ?? .newSession) }
         )
@@ -614,8 +614,7 @@ final class AppModel {
             guard let value = s.first(where: { $0.key == k && $0.scope == "server" })?.value.stringValue, !value.isEmpty else { return nil }
             return value
         }
-        return AgentConfig(agent: v("defaults.agent") ?? "", model: v("defaults.model"), effort: v("defaults.effort"),
-                           permissions: v("defaults.permissions").flatMap(PermissionMode.init(rawValue:)) ?? .ask)
+        return AgentConfig(agent: v("defaults.agent") ?? "", model: v("defaults.model"), effort: v("defaults.effort"))
     }
 
     // MARK: Links

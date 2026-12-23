@@ -13,7 +13,6 @@ import com.johnbillion.confidence.protocol.ClientMessage
 import com.johnbillion.confidence.protocol.NotifyMessage
 import com.johnbillion.confidence.protocol.PresenceMessage
 import com.johnbillion.confidence.protocol.PairingLink
-import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.Project
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.ProtocolJson
@@ -267,7 +266,7 @@ class Hub(
                     projectId = projects.firstOrNull { it.id == d.projectId && it.kind == ProjectKind.Project }?.id,
                     title = sessionTitle(d.text, d.attachments.map { it.name }),
                     status = SessionStatus.Idle,
-                    config = AgentConfig(agent = "", permissions = PermissionMode.Ask),
+                    config = AgentConfig(agent = ""),
                     createdAt = d.updatedAt,
                     lastActivityAt = d.updatedAt,
                     lastSequence = 0,
@@ -323,7 +322,7 @@ class Hub(
             title = sessionTitle(prompt, attachmentInputs(item.input).mapNotNull { it.stringField("name") }),
             status = if (scheduled != null) SessionStatus.Scheduled else SessionStatus.Idle,
             schedule = scheduled?.let { Schedule(runAt = it.runAt ?: item.createdAt, afterSettled = it.afterSettled, prompt = prompt, recurrence = it.recurrence, repeat = it.repeat ?: ScheduleRepeat.NewSession) },
-            config = AgentConfig(agent = "", permissions = PermissionMode.Ask),
+            config = AgentConfig(agent = ""),
             createdAt = item.createdAt,
             lastActivityAt = item.createdAt,
             lastSequence = 0,
