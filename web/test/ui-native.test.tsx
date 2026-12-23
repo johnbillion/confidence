@@ -214,7 +214,7 @@ await run(
   "with no VPN, the banner says Tailscale is off and opens the Tailscale app",
   async (t, platform) => {
     t.hub.pairText(LINK);
-    await eventually(() => byTestId('open-tailscale'), 6_000);
+    await eventually(() => byTestId('open-tailscale'), 10_000);
     fireEvent.click(byTestId('open-tailscale'));
     assert.equal(platform.tailscaleOpened, 1);
   },
@@ -234,7 +234,7 @@ await run(
   'in a browser, the Tailscale banner has no button',
   async (t) => {
     t.hub.pairText(LINK);
-    await eventually(() => byTestId('connection-banner'), 6_000);
+    await eventually(() => byTestId('connection-banner'), 10_000);
     absent(queryTestId('open-tailscale'), 'Open Tailscale button');
   },
   { network: Network.noVpn, selfUrl: null, platform: undefined },

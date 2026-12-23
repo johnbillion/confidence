@@ -146,7 +146,7 @@ The client tells these apart and shows each plainly:
 1. [x] Show internet up but Tailscale down (no VPN transport, or MagicDNS name does not resolve), with a button to open the Tailscale app
 1. [x] Show server unreachable
 1. [x] Show agent stopped
-1. [x] Less layout shift: the connection banner shows only after the connection has been down for 2 s (no flash of "Connecting…" or "No network" at start-up or on a quick reconnect) and slides in and out; the system splash stays up until local data has loaded; a session opens at its end without scrolling; the fork and status notes scroll with the chat instead of sitting above it; Fork shows on a message while it streams; a tool card keeps its height when its spinner turns into a tick; Force stop is an icon the same size as Stop
+1. [x] Less layout shift: the connection banner shows only after the connection has been down for 5 s (no flash of "Connecting…" or "No network" at start-up or on a quick reconnect) and slides in and out; the system splash stays up until local data has loaded; a session opens at its end without scrolling; the fork and status notes scroll with the chat instead of sitting above it; Fork shows on a message while it streams; a tool card keeps its height when its spinner turns into a tick; Force stop is an icon the same size as Stop
 1. [x] Tailscale down: no retry loop; retry on network or VPN change plus a slow probe every 60 s
 1. [x] Heartbeats
 1. [x] Jittered backoff 1 s to 30 s in the foreground, longer in the background
@@ -671,7 +671,7 @@ The native Swift app, replaced by the Tauri app (see Tauri apps) and removed fro
 1. [x] Shift-Return no longer crashes the app: the new line is added to a copy of the text, since the field's text read back straight after a change can still be the old one
 1. [x] Opening a session this Mac hasn't seen loads it in one go: incoming messages are handed over in batches, and the chat shows "Loading the conversation…" until it reaches the session's last sequence (or 10 s pass), instead of redrawing for every replayed event
 1. [x] Storage behind the core's store protocols (JSON files, written atomically); local cache readable offline
-1. [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 2 s banner delay
+1. [x] Network monitor: no network, Tailscale down, server unreachable, agent stopped, with the 5 s banner delay
 1. [x] Main window: sidebar with Active and Settled sessions and projects, chat in the detail pane
 1. [x] Send menu beside Send: Queue and Fork, with "Making the fork…"
 1. [x] Attachments from the file picker, paste and drag and drop
@@ -731,7 +731,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
 1. [x] Coverage test for reversible, create and permanent operations (`web/test/scenario-coverage.test.ts`)
 1. Tracked in [Test persistence against IndexedDB itself](https://github.com/johnbillion/confidence/issues/104).
-1. [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
+1. [x] Connection banner: no network, server unreachable, agent stopped, with the 5 s delay
 1. [x] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
 1. [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
 1. [x] Home: Active sessions, Settled sessions, projects
