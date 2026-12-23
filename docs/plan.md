@@ -587,6 +587,7 @@ To be added from the owner’s list.
 1. [ ] Web: detect when an open tab isn't running the latest build the server serves, and reload itself to pick it up
 1. [ ] A draft session's row in the session list shows "Draft" instead of a date
 1. [ ] A draft session's context menu has a Discard option and no New session option
+1. [ ] An existing session with an unsent draft message shows that it has a draft in its row in the session list
 
 ## macOS app
 
