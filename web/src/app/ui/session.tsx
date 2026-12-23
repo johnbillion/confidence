@@ -1,7 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { sessionLinkText } from '../../core/links.ts';
-import type { AgentConfigPatch, Question } from '../../core/protocol.ts';
+import { groupActivity, type ActivityGroup, type ActivityItem, type ChatEntry } from '../../core/activity.ts';
+import type { AgentConfigPatch, NoticeLevel, Question } from '../../core/protocol.ts';
 import { buildSessionView, type ChatItem } from '../../core/session-view.ts';
 import {
   cachedAgents,
@@ -17,7 +18,7 @@ import {
 } from '../hub.ts';
 import { AgentMenu, applyPatch, mergePatch } from './agent-menu.tsx';
 import { DraftAttachmentRow, FileIcon, useAttachmentPicker } from './attachments.tsx';
-import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameDialog, statusLabel, ToolName, TopBar, useSettleConfirm } from './common.tsx';
+import { ConnectionBanner, copyText, formatSize, IconButton, Menu, RenameDialog, statusLabel, ToolName, TopBar, useSettleConfirm } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { SearchResults } from './search-results.tsx';
@@ -396,6 +397,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
   const draft = server.draftIds.has(sessionId);
   const events = server.events.get(sessionId);
   const view = useMemo(() => buildSessionView(events ?? [], server.outbox, sessionId), [events, server.outbox, sessionId]);
+  const entries = useMemo(() => groupActivity(view.items, view.turnRunning), [view]);
   const mediaChat = useMemo(() => ({ serverKey: server.key, sessionId }), [server.key, sessionId]);
   const [text, setText] = useState(() => state.prefs.get(messageDraftKey(server.key, sessionId)) ?? '');
   const [files, setFiles] = useState<DraftAttachment[]>(() => decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, sessionId))));
@@ -632,13 +634,13 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
           onLoadedMetadataCapture={scroll.onMediaLoad}
           tabIndex={-1}
         >
-          {forkNote && <Note text={forkNote} />}
+          {forkNote && <ChatStatus text={forkNote} />}
           <MediaContext.Provider value={mediaChat}>
-            {view.items.map((item) => (
+            {entries.map((item) => (
               <ChatRow key={item.key} item={item} sessionId={sessionId} server={server} />
             ))}
           </MediaContext.Provider>
-          {statusNote && <Note text={statusNote[0]} testid={statusNote[1]} />}
+          {statusNote && <ChatStatus text={statusNote[0]} testid={statusNote[1]} />}
         </div>
         {!scroll.atBottom && (
           <button type="button" class="jump" aria-label="Jump to bottom" data-testid="jump-to-bottom" onClick={scroll.jumpToBottom}>
@@ -754,13 +756,14 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: string; server: ServerState }) {
+function ChatRow({ item, sessionId, server }: { item: ChatEntry;sessionId: string; server: ServerState }) {
   const hub = useHub();
   switch (item.kind) {
     case 'user': {
       const outboxItem = server.outbox.find((o) => o.lane === sessionId && o.input.messageId === item.key.slice(2));
       return (
         <div class="row row-user" data-key={item.key}>
+          <span class="sr-only">You:</span>
           {item.text.trim() && (
             <>
               <div class="bubble" data-testid="user-message">
@@ -804,84 +807,136 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
     }
     case 'assistant':
       return (
-        <div class="row row-assistant" data-key={item.key}>
-          <Markdown text={item.text} testid="assistant-message" />
+        <div class="row row-agent" data-key={item.key}>
+          <span class="sr-only">Agent:</span>
+          <div class="agent-bubble">
+            <Markdown text={item.text} testid="assistant-message" />
+          </div>
           <CopyButton text={item.text} />
         </div>
       );
+    case 'activity':
+      return <Activity group={item} />;
+    case 'approval':
+      return <ApprovalCard item={item} sessionId={sessionId} server={server} />;
+    case 'notice':
+      return <ChatStatus text={item.text} level={item.level} itemKey={item.key} />;
+  }
+}
+
+/** An error or a session status change. It is centred, because it comes from neither you nor the agent. */
+function ChatStatus({ text, level = 'info', testid, itemKey }: { text: string; level?: NoticeLevel; testid?: string | undefined; itemKey?: string }) {
+  return (
+    <div class={`row chat-status${level === 'error' ? ' error-text' : ''}`} data-key={itemKey} data-testid={testid}>
+      {level === 'error' && <Icon name="error" size={16} label="Error" />}
+      <span>{linked(text)}</span>
+    </div>
+  );
+}
+
+/** A fixed-size slot, so the title stays put when the work finishes. */
+function ToolState({ working, search = false, isError = false }: { working: boolean; search?: boolean; isError?: boolean }) {
+  return (
+    <span class="tool-state">
+      {working ? search ? <Icon name="search" size={16} class="search-waiting" /> : <span class="spinner" /> : isError ? <Icon name="error" size={16} label="Failed" /> : <span class="tool-dot" />}
+    </span>
+  );
+}
+
+const isWebSearch = (name: string) => name.toLowerCase() === 'websearch';
+
+function Activity({ group }: { group: ActivityGroup }) {
+  const { working, plan } = group;
+  return (
+    <div class="row row-agent" data-key={group.key}>
+      <details class="activity" data-testid="activity">
+        <summary class="tool-head" data-testid="activity-summary">
+          <span class="sr-only">Agent activity:</span>
+          <ToolState working={!!working} search={typeof working === 'object' && isWebSearch(working.name)} />
+          <span class="ellipsis" data-testid="activity-text">
+            {working === 'thinking' ? 'Thinking…' : working ? <ToolName name={working.name} title={working.title} /> : group.summary}
+          </span>
+          {plan && (
+            <span class="activity-count" data-testid="activity-plan">
+              <span class="sr-only">Plan: </span>
+              {plan.done} of {plan.total}
+            </span>
+          )}
+          {group.failed > 0 && (
+            <span class="activity-count error-text" data-testid="activity-failed">
+              {group.failed} failed
+            </span>
+          )}
+          <Icon name="dropDown" size={16} class="activity-arrow" />
+        </summary>
+        <div class="activity-items">
+          {group.items.map((item) => (
+            <ActivityEntry key={item.key} item={item} />
+          ))}
+        </div>
+      </details>
+      {group.media.map((f) => (
+        <MediaPreview key={f.id} source={{ attachmentId: f.id!, mimeType: f.mimeType }} name={f.name} mimeType={f.mimeType} fallback={null} />
+      ))}
+    </div>
+  );
+}
+
+function ActivityEntry({ item }: { item: ActivityItem }) {
+  switch (item.kind) {
     case 'reasoning':
       return (
-        <details class="row reasoning" data-key={item.key}>
-          <summary>Thinking…</summary>
-          {linked(item.text)}
+        <details class="tool reasoning" data-testid="reasoning">
+          <summary class="tool-head">Thinking</summary>
+          <div class="reasoning-text">{linked(item.text)}</div>
         </details>
       );
     case 'tool':
-      if (item.searchResults !== undefined) return <div class="row" data-key={item.key}>
-        <details class={`tool search-card${item.isError ? ' tool-error' : ''}`} data-testid="tool">
-          <summary class="tool-head"><span class="ellipsis"><ToolName name={item.name} title={item.title} /></span></summary>
-          <SearchResults results={item.searchResults} summary={item.output ?? ''} mode={item.searchMode} />
-        </details>
-      </div>;
       return (
-        <div class="row" data-key={item.key}>
-          <details class={`tool${item.isError ? ' tool-error' : ''}`} data-testid="tool">
-            <summary class="tool-head">
-              {/* A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes. */}
-              <span class="tool-state">{!item.done ? (item.name === 'WebSearch' || item.name === 'webSearch' ? <Icon name="search" size={16} class="search-waiting" /> : <span class="spinner" />) : item.isError ? <Icon name="error" size={16} /> : <span class="tool-dot" />}</span>
-              <span class="ellipsis">
-                <ToolName name={item.name} title={item.title} />
-              </span>
-            </summary>
-            {item.output !== undefined && <pre class="tool-output">{linked(item.output.slice(0, 4000))}</pre>}
-          </details>
-          {item.images?.map((f) => (
-            <MediaPreview key={f.id} source={{ attachmentId: f.id!, mimeType: f.mimeType }} name={f.name} mimeType={f.mimeType} fallback={null} />
-          ))}
-        </div>
+        <details class={`tool${item.isError ? ' tool-error' : ''}`} data-testid="tool">
+          <summary class="tool-head">
+            <ToolState working={!item.done} search={isWebSearch(item.name)} isError={item.isError} />
+            <span class="ellipsis">
+              <ToolName name={item.name} title={item.title} />
+            </span>
+          </summary>
+          {item.searchResults !== undefined ? (
+            <SearchResults results={item.searchResults} summary={item.output ?? ''} mode={item.searchMode} />
+          ) : (
+            item.output !== undefined && <pre class="tool-output">{linked(item.output.slice(0, 4000))}</pre>
+          )}
+        </details>
       );
     case 'files':
       return (
-        <div class="row" data-key={item.key}>
-          <div class="file-changes">
-            <div class="file-changes-title">{item.changes.length === 1 ? 'Changed 1 file' : `Changed ${item.changes.length} files`}</div>
-            {item.changes.map((c) => (
-              <div class="mono">
-                {c.kind} {c.path}
-              </div>
-            ))}
-          </div>
-        </div>
+        <details class="tool" data-testid="file-changes">
+          <summary class="tool-head">{item.changes.length === 1 ? 'Changed 1 file' : `Changed ${item.changes.length} files`}</summary>
+          {item.changes.map((c) => (
+            <div class="mono file-change">
+              {c.kind} {c.path}
+            </div>
+          ))}
+        </details>
       );
     case 'plan': {
       const done = item.entries.filter((e) => e.status === 'completed').length;
       return (
-        <div class="row" data-key={item.key}>
-          <div class="plan-card">
-            <div class="plan-head">
-              <strong>Plan</strong>
-              <span class="meta">
-                {done} of {item.entries.length}
-              </span>
-            </div>
-            <progress class="progress" max={item.entries.length || 1} value={done} />
-            {item.entries.map((e) => (
-              <div class={`plan-entry plan-${e.status}`}>
-                {e.status === 'completed' ? '✓' : e.status === 'inProgress' ? '▸' : '○'} {linked(e.text)}
-              </div>
-            ))}
+        <div class="plan-card" data-testid="plan">
+          <div class="plan-head">
+            <strong>Plan</strong>
+            <span class="meta">
+              {done} of {item.entries.length}
+            </span>
           </div>
+          <progress class="progress" max={item.entries.length || 1} value={done} />
+          {item.entries.map((e) => (
+            <div class={`plan-entry plan-${e.status}`}>
+              {e.status === 'completed' ? '✓' : e.status === 'inProgress' ? '▸' : '○'} {linked(e.text)}
+            </div>
+          ))}
         </div>
       );
     }
-    case 'approval':
-      return <ApprovalCard item={item} sessionId={sessionId} server={server} />;
-    case 'notice':
-      return (
-        <div class={`row notice${item.level === 'error' ? ' error-text' : ''}`} data-key={item.key}>
-          {linked(item.text)}
-        </div>
-      );
   }
 }
 
@@ -926,7 +981,8 @@ function ApprovalCard({ item, sessionId, server }: { item: Extract<ChatItem, { k
   }
 
   return (
-    <div class="row" data-key={item.key}>
+    <div class="row row-agent" data-key={item.key}>
+      <span class="sr-only">Agent:</span>
       <div class={`approval tone-${answered === undefined ? 'waiting' : 'neutral'}`} data-testid="approval">
         {answered === undefined && <span class="approval-label">Needs your answer</span>}
         <strong class="card-title">{item.title}</strong>

@@ -222,6 +222,7 @@ above serves it too.
   `undo.<op>.offline` scenario, a create operation has no `create.<op>.online` and
   `create.<op>.offline` scenario, or a permanent operation has no `permanent.<op>.cancel.online` and
   `.cancel.offline` scenario.
+- `test/activity.test.ts`: grouping the agent's activity between messages, and its summary line.
 - `test/core.test.ts`, `test/reconnect.test.ts`, `test/shortcuts.test.ts`, `test/helpers.test.ts`:
   the session view, backoff, links, reconnecting on `online` and when the tab is shown, launcher and
   Dock shortcuts, autolinks and the build's import rewriting.

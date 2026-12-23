@@ -9,7 +9,7 @@ import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost,
 export type FakeStep =
   | { text: string; chunks?: number }
   | { reasoning: string }
-  | { tool: string; input?: unknown; output?: string; isError?: boolean }
+  | { tool: string; title?: string; input?: unknown; output?: string; isError?: boolean }
   /** A result for a tool call with this item id, for example one from an earlier turn. */
   | { toolResult: string; output?: string }
   /** Steering fails with this message from now on. */
@@ -124,7 +124,7 @@ export class FakeAgent implements AgentAdapter {
           this.host.emit({ type: 'reasoning', itemId: newId('r-'), text: step.reasoning });
         } else if ('tool' in step) {
           const itemId = newId('tool-');
-          this.host.emit({ type: 'toolCall', itemId, name: step.tool, ...(step.input !== undefined ? { input: step.input } : {}) });
+          this.host.emit({ type: 'toolCall', itemId, name: step.tool, ...(step.title ? { title: step.title } : {}), ...(step.input !== undefined ? { input: step.input } : {}) });
           await sleep(delay);
           this.host.emit({ type: 'toolResult', itemId, ...(step.output !== undefined ? { output: step.output } : {}), ...(step.isError ? { isError: true } : {}) });
         } else if ('toolResult' in step) {
