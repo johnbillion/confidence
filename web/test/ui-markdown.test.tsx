@@ -39,5 +39,12 @@ test('maximising a table opens only that table in a dismissible modal', async ()
     const reopened = await screen.findByTestId('expanded-table');
     fireEvent(reopened, new Event('cancel', { bubbles: false, cancelable: true }));
     await waitFor(() => assert.equal(screen.queryAllByTestId('expanded-table').length, 0));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Maximise table' })[0]!);
+    const again = await screen.findByTestId('expanded-table');
+    fireEvent.click(again.querySelector('td')!);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(screen.queryAllByTestId('expanded-table').length, 1);
+    fireEvent.click(again);
+    await waitFor(() => assert.equal(screen.queryAllByTestId('expanded-table').length, 0));
   } finally { cleanup(); }
 });
