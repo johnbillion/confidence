@@ -679,6 +679,7 @@ The web app has the same features and behaviour as the Android app. This section
 | Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
 | Chat scrolling | Same as Android. |
 | Attachments | Same limits as Android (10 files, 10 MB): file picker, paste, and drag and drop. |
+| Native elements | Native HTML elements where one exists, rather than a `div` with ARIA roles: `<dialog>` with `showModal()` for every dialog, `<progress>` for progress bars. Menus stay a `div` for now: the popover API would need CSS anchor positioning to sit beside the button, and happy-dom, which runs the screen tests, has no popover support. Tabs have no native element. |
 | Tests | Node's test runner. The sync core plays every file in `scenarios/`; the screens are tested with happy-dom and `@testing-library/preact`, covering the same flows as `FlowsTest` and `PairingTest`. All of it runs in CI. |
 
 **Status**
@@ -712,6 +713,8 @@ The web app has the same features and behaviour as the Android app. This section
 1. [x] Warning when the server's API version is newer
 1. [x] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows (chat scrolling needs real layout, so it is checked by hand)
 1. [x] README and CONTRIBUTING: use, build and test the web app
+1. [x] Native HTML elements where one exists: every dialog is a `<dialog>` opened with `showModal()`, and the plan card's progress bar is a `<progress>`
+1. [ ] Menus as native popovers (`popover` with CSS anchor positioning), once the screen tests can run them
 1. [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
 
 ## Delivery

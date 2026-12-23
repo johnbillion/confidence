@@ -282,6 +282,9 @@ Connection and version banners run full width under the top bar, as today:
   least 900 wide has a sidebar (`surfaceContainerLow`, 320 to 400 wide) beside the open screen,
   laid out like the macOS sidebar: Active and Settled as a segmented control, the smaller session
   cards without the status tag, and projects as rows. The New session button sits in the sidebar
-  header.
+  header. Use native HTML elements where one exists, styled with these tokens, rather than a
+  `div` with ARIA roles: `<dialog>` opened with `showModal()` for dialogs (focus, Escape and
+  inert background come from the browser), `<progress>` for progress bars, and form controls
+  for switches and inputs.
 
 The reference mockups are in `docs/mockups/modern-design.html`, option A.

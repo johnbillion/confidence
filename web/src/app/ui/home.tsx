@@ -513,7 +513,7 @@ export function SwipeableSessionRow(props: {
   const start = useRef<{ x: number; y: number; id: number; horizontal: boolean | null } | null>(null);
   const onPointerDown = (e: PointerEvent) => {
     if (pending || e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('.row-menu, .menu, .scrim')) return;
+    if ((e.target as HTMLElement).closest('.row-menu, .menu, dialog')) return;
     start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, horizontal: null };
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -548,8 +548,8 @@ export function SwipeableSessionRow(props: {
   // A sideways trackpad scroll moves the row; when it stops, it settles like a released drag.
   const wheel = useRef<{ total: number; timer?: ReturnType<typeof setTimeout> }>({ total: 0 });
   const onWheel = (e: WheelEvent) => {
-    if (pending || settleConfirm.dialog || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-    if ((e.target as HTMLElement).closest('.scrim')) return;
+    // A dialog shows in the top layer, but its events still bubble through the row it belongs to.
+    if (pending || (e.target as HTMLElement).closest('dialog') || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     e.preventDefault();
     const w = wheel.current;
     w.total -= e.deltaX;

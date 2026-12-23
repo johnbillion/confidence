@@ -122,23 +122,31 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
 }
 
 export function Dialog(props: { title: ComponentChildren; children?: ComponentChildren; actions: ComponentChildren; onDismiss: () => void; testid?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') props.onDismiss();
-    };
-    document.addEventListener('keydown', onKey);
-    ref.current?.querySelector<HTMLElement>('input, textarea, button')?.focus();
-    return () => document.removeEventListener('keydown', onKey);
+    const d = ref.current;
+    d?.showModal();
+    return () => d?.close();
   }, []);
   return (
-    <div class="scrim" onClick={(e) => e.target === e.currentTarget && props.onDismiss()}>
-      <div class="dialog" role="dialog" aria-modal="true" data-testid={props.testid} ref={ref}>
+    <dialog
+      class="dialog"
+      data-testid={props.testid}
+      ref={ref}
+      // The caller decides whether it closes, by unmounting it.
+      onCancel={(e) => {
+        e.preventDefault();
+        props.onDismiss();
+      }}
+      // The content fills the dialog, so only a click on the backdrop lands on the dialog itself.
+      onClick={(e) => e.target === e.currentTarget && props.onDismiss()}
+    >
+      <div class="dialog-content">
         <h2>{props.title}</h2>
         <div class="dialog-body">{props.children}</div>
         <div class="dialog-actions">{props.actions}</div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
