@@ -278,7 +278,10 @@ export class Hub {
     this.cache = new PersistentCache(this.o.persistence, s);
     for (const [k, v] of s.prefs) this.prefs.set(k, v);
     for (const [k, v] of s.files) this.files.set(k, v);
-    for (const row of s.servers.sort((a, b) => a.position - b.position)) this.addEngine(row);
+    for (const row of s.servers.sort((a, b) => a.position - b.position)) {
+      this.addEngine(row);
+      if (this.o.selfUrl && serverUrl(row.url) === serverUrl(this.o.selfUrl)) this.setPrefNow('servingServerId', row.key);
+    }
     this.o.network.subscribe((n) => {
       for (const e of this.engines.values()) this.networkChanged(e, n);
       if (this.pairingSelf) this.pairWithSelf();
@@ -598,6 +601,7 @@ export class Hub {
    */
   pair(link: PairingLink) {
     this.removePrefNow(`disconnected:${link.serverId}`);
+    if (this.o.selfUrl && serverUrl(link.url) === serverUrl(this.o.selfUrl)) this.setPrefNow('servingServerId', link.serverId);
     const existing = this.rows.get(link.serverId);
     const row: ServerRow = { key: link.serverId, url: link.url, name: link.name, position: existing?.position ?? this.rows.size };
     if (!existing || existing.url !== row.url) {
@@ -645,7 +649,7 @@ export class Hub {
   /** The browser's serving origin stays paired; native clients can disconnect their last server. */
   canUnpair(key: string): boolean {
     const row = this.rows.get(key);
-    return !!row && (!this.o.selfUrl || serverUrl(row.url) !== serverUrl(this.o.selfUrl));
+    return !!row && (!this.o.selfUrl || (this.prefs.get('servingServerId') !== key && serverUrl(row.url) !== serverUrl(this.o.selfUrl)));
   }
 
   disconnectedServers(): ServerRow[] {

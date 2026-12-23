@@ -190,6 +190,8 @@ await run('a web client cannot disconnect its serving origin but can disconnect 
   gone('disconnect-server');
   const self = t.hub.state.servers[0]!.key;
   assert.equal(t.hub.unpair(self), false);
+  t.hub.pair({ serverId: self, name: 'Same server, alternate address', url: 'https://alias.tail1234.ts.net' });
+  assert.equal(t.hub.unpair(self), false);
   t.network.set({ hasNetwork: false, hasVpn: false, serverResolves: false });
   t.hub.pair({ serverId: 'another', name: 'Another', url: 'https://another.tail1234.ts.net' });
   await eventually(() => byTestId('disconnect-server'));
