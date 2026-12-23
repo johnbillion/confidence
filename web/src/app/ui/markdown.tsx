@@ -10,7 +10,7 @@ function CodeBlock({ text }: { text: string }) {
   return <div class="md-code-block">
     <button type="button" class="text-button md-code-copy" aria-label="Copy code" onClick={async () => setResult(await copyText(text) ? 'Copied' : 'Could not copy')}>Copy</button>
     <span class="sr-only" role="status">{result}</span>
-    <pre class="md-code"><code>{text}</code></pre>
+    <pre class="md-code"><code>{linked(text)}</code></pre>
   </div>;
 }
 
@@ -40,6 +40,11 @@ export function autolinks(text: string): [string, string | null][] {
 }
 
 const count = (s: string, c: string) => s.split(c).length - 1;
+
+/** Plain text with its bare URLs as links. */
+export function linked(text: string): ComponentChildren[] {
+  return autolinks(text).map(([t, url]) => (url ? <A href={url}>{t}</A> : t));
+}
 
 /** Only web and mail links are followed. */
 function safeHref(url: string): string | null {
@@ -79,7 +84,7 @@ function inline(text: string, inLink = false): ComponentChildren[] {
   const flush = () => {
     if (!buf) return;
     if (inLink) out.push(buf);
-    else for (const [t, url] of autolinks(buf)) out.push(url ? <A href={url}>{t}</A> : t);
+    else out.push(...linked(buf));
     buf = '';
   };
   let i = 0;
@@ -103,7 +108,8 @@ function inline(text: string, inLink = false): ComponentChildren[] {
       const end = text.indexOf(run, i + run.length);
       if (end !== -1) {
         flush();
-        out.push(<code>{text.slice(i + run.length, end).replace(/^ (.+) $/, '$1')}</code>);
+        const code = text.slice(i + run.length, end).replace(/^ (.+) $/, '$1');
+        out.push(<code>{inLink ? code : linked(code)}</code>);
         i = end + run.length;
         continue;
       }

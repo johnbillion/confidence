@@ -590,6 +590,7 @@ To be added from the owner’s list.
 1. Tracked in [Add note files linked to sessions or projects](https://github.com/johnbillion/confidence/issues/92).
 1. [x] Markdown rendering of chat messages
 1. [x] Markdown: plain URLs (`https://…`, `http://…`, `www.…`) become links, leaving out trailing punctuation as GFM does
+1. [x] Plain URLs are links everywhere in the chat, not only in agent Markdown: your messages, inline code and code blocks, thinking, tool output, plan entries, notices, and approval details and question prompts
 1. Tracked in [Allow Markdown tables to open full screen](https://github.com/johnbillion/confidence/issues/93).
 1. [x] Pressing the Up key in an empty message box fills it with the previous message sent in that session, on the web and Android with a hardware keyboard. Built: only in a started session's message box (not New session), only when it has no text and no attached files, and not with a modifier key held or (on the web) during an IME composition. The previous message is the latest user message in the session view with text, so one still queued in the outbox counts. The cursor goes to the end, and the text is saved as the draft like anything typed. Android picks the message with `previousMessage()` in the core and handles the key in `onPreviewKeyEvent`
 1. Tracked in [Offer agent suggested next prompts in the composer](https://github.com/johnbillion/confidence/issues/94).

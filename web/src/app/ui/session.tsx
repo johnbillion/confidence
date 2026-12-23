@@ -21,7 +21,7 @@ import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameD
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { SearchResults } from './search-results.tsx';
-import { Markdown } from './markdown.tsx';
+import { linked, Markdown } from './markdown.tsx';
 import { MediaContext, MediaPreview } from './media.tsx';
 import { usePlatform } from './platform.ts';
 import { sessionStatusPhrase, statusTone } from './home.tsx';
@@ -754,7 +754,7 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
           {item.text.trim() && (
             <>
               <div class="bubble" data-testid="user-message">
-                {item.text}
+                {linked(item.text)}
               </div>
               <CopyButton text={item.text} />
             </>
@@ -803,7 +803,7 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
       return (
         <details class="row reasoning" data-key={item.key}>
           <summary>Thinking…</summary>
-          {item.text}
+          {linked(item.text)}
         </details>
       );
     case 'tool':
@@ -823,7 +823,7 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
                 <ToolName name={item.name} title={item.title} />
               </span>
             </summary>
-            {item.output !== undefined && <pre class="tool-output">{item.output.slice(0, 4000)}</pre>}
+            {item.output !== undefined && <pre class="tool-output">{linked(item.output.slice(0, 4000))}</pre>}
           </details>
           {item.images?.map((f) => (
             <MediaPreview key={f.id} source={{ attachmentId: f.id!, mimeType: f.mimeType }} name={f.name} mimeType={f.mimeType} fallback={null} />
@@ -857,7 +857,7 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
             <progress class="progress" max={item.entries.length || 1} value={done} />
             {item.entries.map((e) => (
               <div class={`plan-entry plan-${e.status}`}>
-                {e.status === 'completed' ? '✓' : e.status === 'inProgress' ? '▸' : '○'} {e.text}
+                {e.status === 'completed' ? '✓' : e.status === 'inProgress' ? '▸' : '○'} {linked(e.text)}
               </div>
             ))}
           </div>
@@ -869,7 +869,7 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
     case 'notice':
       return (
         <div class={`row notice${item.level === 'error' ? ' error-text' : ''}`} data-key={item.key}>
-          {item.text}
+          {linked(item.text)}
         </div>
       );
   }
@@ -920,7 +920,7 @@ function ApprovalCard({ item, sessionId, server }: { item: Extract<ChatItem, { k
       <div class={`approval tone-${answered === undefined ? 'waiting' : 'neutral'}`} data-testid="approval">
         {answered === undefined && <span class="approval-label">Needs your answer</span>}
         <strong class="card-title">{item.title}</strong>
-        {item.detail && <pre class="mono small">{item.detail}</pre>}
+        {item.detail && <pre class="mono small">{linked(item.detail)}</pre>}
         {item.questions.length > 1 ? (
           <QuestionCarousel questions={item.questions} answered={(q) => !!(answers[q.id] ?? given[q.id])?.trim()} input={input} />
         ) : (
@@ -969,7 +969,7 @@ function QuestionInput(props: {
   const multi = q.multiSelect === true;
   return (
     <div class="question">
-      <p>{q.prompt}</p>
+      <p>{linked(q.prompt)}</p>
       {!q.choices?.length ? (
         <input class="text-field" data-testid={`answer-${q.id}`} value={props.answer} disabled={!props.enabled} onInput={(e) => props.onAnswer(e.currentTarget.value)} />
       ) : (

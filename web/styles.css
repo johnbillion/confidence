@@ -1959,6 +1959,10 @@ button.filter-chip:hover {
   overflow-wrap: anywhere;
 }
 
+.bubble a {
+  color: inherit;
+}
+
 .row-assistant {
   position: relative;
 }

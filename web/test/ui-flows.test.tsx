@@ -242,6 +242,20 @@ await run('replies are rendered as Markdown', async (t) => {
   assert.ok(!md.textContent!.includes('**'));
 });
 
+await run('plain URLs are links in every kind of chat text', async (t) => {
+  await startSession('see https://example.com/in');
+  await eventually(() => assert.equal(allTestIds('assistant-message').length, 1));
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'message', itemId: 'm', text: 'Run `curl https://example.com/code`\n\n```\nopen https://example.com/block\n```' });
+  t.server.emit(id, { type: 'reasoning', itemId: 'r', text: 'Reading https://example.com/think' });
+  t.server.emit(id, { type: 'toolCall', itemId: 'tool', name: 'Bash', title: 'Fetch' });
+  t.server.emit(id, { type: 'toolResult', itemId: 'tool', output: 'Saved to https://example.com/out.', isError: false });
+  const hrefs = () => [...document.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+  await eventually(() => assert.ok(hrefs().includes('https://example.com/out')));
+  for (const url of ['in', 'code', 'block', 'think'].map((p) => `https://example.com/${p}`)) assert.ok(hrefs().includes(url), url);
+  assert.equal(byTestId('user-message').querySelector('a')?.getAttribute('target'), '_blank');
+});
+
 await run("a message's copy button copies its text", async () => {
   await startSession('copy me');
   await said('copy me');
