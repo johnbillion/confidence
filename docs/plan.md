@@ -103,7 +103,7 @@ The clients work offline first: every action is saved on the device before it is
 - Items for one session go out in order. A new session started offline is a local draft with its first message queued; the server creates it with the client’s ID when it arrives.
 - Every command carries its ID, and the server keeps a receipt for each. After a reconnect the client asks which IDs arrived and resends the rest, so nothing runs twice and nothing is dropped.
 - Claude and Codex never see the gap: they only talk to the server, which sits next to them. A message queued on a phone reaches the agent when the phone reconnects, then follows the normal steer-or-queue rule if a turn is running.
-- Queued items show their age. An approval answered offline may have expired by the time it arrives; the server says so and the client shows it.
+- Queued items will show their age (not built, [#195](https://github.com/johnbillion/confidence/issues/195)). An approval answered offline may have expired by the time it arrives; the server says so and the client shows it.
 
 **Knowing why the server can’t be reached**
 
@@ -254,10 +254,10 @@ Everything has test coverage. Client behaviour is tested once, in the web app, s
 1. [x] CI: Kotlin compiler warnings fail the Android build (`allWarningsAsErrors` in `core` and `app`, which also covers the emulator test sources)
 1. [x] CI: workflow files linted with actionlint and zizmor, actions pinned and checked against `.github/workflows/actions.lock`; zizmor findings fail the run (no SARIF upload, since code scanning needs GitHub Advanced Security on a private repo)
 1. [x] CI: the test workflow skips pushes and pull requests that only change `docs/` or Markdown files
-1. [x] README says which tests (emulator) run locally only, if CI cannot run them
+1. [x] README says which tests (emulator) run locally only, if CI cannot run them (removed with the Kotlin app's emulator tests)
 1. [x] No parity between platforms now that every client runs the web app: CI drops the Kotlin and Swift test jobs and the Android and macOS scenario parity check, and scenarios, the definition of done and CONTRIBUTING ask only for the web app's tests. The Kotlin and Swift apps stay frozen for reference, with open items that only kept them in step removed from this plan
 1. [x] The Kotlin and Swift apps are deleted: `android/`, `macos/`, the Kotlin and Swift code generators, the server test that kept the Android QR fixture in sync, their `.gitignore` entries, and their sections in CONTRIBUTING, README, the design spec and the scenarios README. The Tauri app's own Kotlin (`tauri/gen/android` and the `device` plugin) stays
-1. [x] Tidy-up after that: comments, docs and the design spec no longer point at the Kotlin and Swift apps, unused helpers, styles and the Tauri app's `serde` dependency are gone, the UI tests share one `run`, and CONTRIBUTING lists every test file
+1. [x] Tidy-up after that: comments, docs and the design spec no longer point at the Kotlin and Swift apps, unused helpers, styles and the Tauri app's `serde` dependency are gone, the UI tests share one `run`, and CONTRIBUTING listed every test file at the time (test files added since are missing from it)
 1. [x] CONTRIBUTING: every pull request with a visual change has screenshots in its description, with how to take them (a test-mode server and Chrome on the emulator for the web app, plus the Tauri app when the change is in something only it shows), how Tailscale works on the emulator, and how to attach them with `gh`
 1. [x] Agent sessions kept leaving screenshots out, so the rule is now in `AGENTS.md` (which `CLAUDE.md` imports), which agents load on their own, and CONTRIBUTING states it as required: what counts as a visual change (native-only UI such as notifications included), that a pull request without them isn't ready, and what to write in the description when they can't be taken
 
@@ -289,7 +289,7 @@ Every server and client feature, settings included, is an operation in one regis
 
 - **One registry:** each operation is defined once in the JSON Schema: name, inputs, outputs, risk level. The WebSocket API, a CLI and an MCP server are all generated from it, so no feature exists in the UI only.
 - **CLI and MCP both:** the CLI suits agents that run shell commands and scripts; the MCP server suits agents that prefer tools. Both call the same server operations.
-- **Skill:** one skill file, generated from the registry, tells agents what exists and when to use the CLI.
+- **Skill:** one skill file, generated from the registry, will tell agents what exists and when to use the CLI. Not built, see [#193](https://github.com/johnbillion/confidence/issues/193).
 - **Settings on the server:** server settings and per-device client settings are both stored on the server. A client applies its own settings when they change, so an agent can change a phone’s notification settings from a prompt.
 - **The app controls itself:** agent sessions get the MCP server by default, so a prompt in the app can create projects, start sessions or change settings.
 
@@ -298,8 +298,8 @@ Every server and client feature, settings included, is an operation in one regis
 - Each operation has a kind: read, create, change, reversible or permanent (see Undo and confirmation).
 - Read runs freely. Reversible actions never need approval; they run and show Undo. The exception is an agent changing a setting, which always asks first (see Settings). Permanent always asks for your confirmation in a client, through the same approval flow as agent tool calls.
 - An agent can never change guard rails.
-- Every operation run by an agent is recorded in an audit log with the session that ran it, viewable in the clients.
-- Permanent operations support a dry run that shows what would be lost.
+- Every operation run by an agent is recorded in an audit log with the session that ran it, read with `audit.list` over the CLI or MCP. The clients can't show it yet, see [#191](https://github.com/johnbillion/confidence/issues/191).
+- Permanent operations will support a dry run that shows what would be lost. Not built, see [#192](https://github.com/johnbillion/confidence/issues/192).
 
 **Status**
 
@@ -333,14 +333,14 @@ Every setting, server or device, is a typed entry on the server that explains it
 
 **Protecting settings from agent sessions**
 
-One server-side check sits in front of every agent tool call. When a call looks like a settings change, the server pauses it and asks you to confirm in the clients. It is not foolproof, but it catches ordinary mistakes and careless agents.
+When an agent runs one of the app's own settings operations, the server pauses it and asks you to confirm in the clients. A second check, on shell commands and file edits, is planned but not built ([#190](https://github.com/johnbillion/confidence/issues/190)). Until then an agent can edit the server's files without asking.
 
-- **Where it runs:** in the adapter layer, before the agent’s tool runs. Claude: a PreToolUse hook (sessions run with `bypassPermissions`, so the SDK's `canUseTool` callback is not called for ordinary tools). Codex and ACP never ask, so they have no such point (see Known gaps).
-- **What it catches:** calls to the app’s own settings operations through the CLI or MCP, and shell commands or file edits that touch the server’s config, database or settings paths.
-- **The confirmation:** goes through the normal approval flow, showing the session, the setting, and its before and after values. Device setting changes are confirmed on that device; server setting changes on any client.
+- **Where it runs:** in the server's operation dispatch, before the operation runs. The planned check is a Claude PreToolUse hook (sessions run with `bypassPermissions`, so the SDK's `canUseTool` callback is not called for ordinary tools). Codex and ACP never ask, so they have no such point (see Known gaps).
+- **What it catches:** calls to the app’s own settings operations through the CLI or MCP. The planned check adds shell commands and file edits that touch the server’s config, database or settings paths.
+- **The confirmation:** goes through the normal approval flow, showing the operation and its input. Showing the value before and after is part of #190. Any client can confirm it, for server and device settings alike.
 - **Changes from a client screen:** apply directly. Only changes coming from an agent session are checked.
 - **History and undo:** every change records who made it (a device or a session) and can be reverted from a client.
-- **Known gaps:** an agent that deliberately hides what it is doing can get past a pattern check, and Codex and ACP agents never ask before running a tool, so those sessions do not get the settings tools at all.
+- **Known gaps:** nothing checks shell commands and file edits yet (#190). Once something does, an agent that deliberately hides what it is doing can still get past a pattern check. Codex and ACP agents never ask before running a tool, so those sessions do not get the settings tools at all.
 
 **Status**
 
@@ -479,7 +479,7 @@ A long press on the send button offers Fork. It makes a new session with the his
 - **Replay fallback:** the server starts a fresh agent session and gives it the history up to the fork point as context. Slower and less exact (no prompt cache, tool details summarised), so the UI notes “forked by replay”.
 - **Any agent:** the replay route also lets you fork a Claude session into Codex or the other way round.
 - **Our record:** the new session’s event log starts with a copy of the parent’s events up to the fork point, and links back to the parent.
-- **Files:** forking the chat doesn’t roll back the code. The server saves a git snapshot of the working tree at the start of each turn. A fork shares the current working folder by default; it can optionally start in a new worktree at that point’s code instead.
+- **Files:** forking the chat doesn’t roll back the code. A fork shares the current working folder. A git snapshot of the working tree at the start of each turn, and the option to start a fork in a new worktree at that point’s code, are not built, see [#194](https://github.com/johnbillion/confidence/issues/194).
 - **Undo:** a fork is a new session, so removing it goes to the trash like any other.
 
 **Status**
@@ -735,7 +735,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
 1. [x] Coverage test for reversible, create and permanent operations (`web/test/scenario-coverage.test.ts`)
 1. Tracked in [Test persistence against IndexedDB itself](https://github.com/johnbillion/confidence/issues/104).
-1. [x] Connection banner: no network, server unreachable, agent stopped, with the 5 s delay
+1. [x] Connection banner: no network and server unreachable, with the 5 s delay. A stopped agent shows as a note in its session instead
 1. [x] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
 1. [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
 1. [x] Home: Active sessions, Settled sessions, projects
