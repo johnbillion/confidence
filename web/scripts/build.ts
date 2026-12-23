@@ -2,6 +2,7 @@
 // points bare `preact` imports at the served copies. The server's CSP forbids inline scripts, so an
 // import map can't do that instead.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -63,6 +64,16 @@ function build() {
     writeFileSync(join(vendor, to), js);
   }
   copyFileSync(join(jsqrDir, 'dist/jsQR.js'), join(vendor, 'jsQR.js'));
+  // Hash the delivered contents, not mtimes, so rebuilding unchanged code does not reload clients.
+  const hash = createHash('sha256');
+  for (const file of walk(dist).sort()) {
+    hash.update(file.slice(dist.length));
+    hash.update(readFileSync(file));
+  }
+  const id = hash.digest('hex');
+  writeFileSync(join(dist, 'build.json'), JSON.stringify({ id }));
+  const html = join(dist, 'index.html');
+  writeFileSync(html, readFileSync(html, 'utf8').replace('</head>', `<meta name="confidence-build" content="${id}"></head>`));
   console.log(`Built ${dist}`);
 }
 

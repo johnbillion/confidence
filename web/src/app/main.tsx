@@ -1,4 +1,5 @@
 import { render } from 'preact';
+import { watchBuildUpdates } from './build-updates.ts';
 import { screenPath } from './ui/context.ts';
 import { realClock } from '../core/platform.ts';
 import { browserNetwork, browserNotifier, watchPage, webSocketTransport } from './browser.ts';
@@ -56,6 +57,7 @@ const platform: Platform = native
   : browserPlatform;
 
 watchPage(hub, window, document);
+if (!native) watchBuildUpdates(() => hub.state.loaded && hub.state.servers.every(s => s.outbox.every(item => item.status !== 'sending')));
 
 if (native) {
   void native.colors().then((c) => c && applyColors(c, document));
