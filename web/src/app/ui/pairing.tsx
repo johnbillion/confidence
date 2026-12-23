@@ -1,6 +1,7 @@
 import { createContext } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { parseSessionLink, webAppUrl } from '../../core/links.ts';
+import { DisconnectedServers } from './server-connections.tsx';
 import { Dialog, IconButton, Menu, TopBar } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { tailscaleDeviceName, usePlatform } from './platform.ts';
@@ -228,6 +229,7 @@ export function FirstRunScreen() {
           <h2>Pair with a server</h2>
           <p>On the server, run confidence pair. It shows a QR code and a link. Open the link, or paste it or the QR code here. Tailscale must be on, on {tailscaleDeviceName(platform.kind)} and on the server.</p>
           <PairForm />
+          <DisconnectedServers />
         </main>
       </div>
     );

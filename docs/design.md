@@ -293,3 +293,5 @@ The reference mockups are in `docs/mockups/modern-design.html`, option A.
 Each fenced code block has a keyboard-accessible Copy button above its contents. It copies the code without fences or the language label and announces success or failure.
 
 Markdown tables have a Maximise table button. It opens the table in a full-window modal with horizontal and vertical scrolling, a Close button, and Escape and backdrop dismissal.
+
+Settings offers Disconnect for paired servers, including the last native server. The web app omits it for its serving origin. Disconnected servers stay in local history with Reconnect in settings and the first-run screen, preserving drafts and queued messages as an undoable connection change.

@@ -517,7 +517,7 @@ export class Hub {
         serverNewer: e.serverNewer,
       };
     });
-    this.collectFiles(servers.flatMap((s) => s.outbox));
+    this.collectFiles([...servers.flatMap((s) => s.outbox), ...this.disconnectedServers().flatMap(s => this.outbox.all(s.key))]);
     this.state = {
       loaded: true,
       servers,
@@ -597,6 +597,7 @@ export class Hub {
    * server updates its address and name instead of adding it twice. It becomes the current one.
    */
   pair(link: PairingLink) {
+    this.removePrefNow(`disconnected:${link.serverId}`);
     const existing = this.rows.get(link.serverId);
     const row: ServerRow = { key: link.serverId, url: link.url, name: link.name, position: existing?.position ?? this.rows.size };
     if (!existing || existing.url !== row.url) {
@@ -639,6 +640,36 @@ export class Hub {
     this.pairOffer = null;
     if (pair && link) this.pair(link);
     else this.schedulePublish();
+  }
+
+  /** The browser's serving origin stays paired; native clients can disconnect their last server. */
+  canUnpair(key: string): boolean {
+    const row = this.rows.get(key);
+    return !!row && (!this.o.selfUrl || serverUrl(row.url) !== serverUrl(this.o.selfUrl));
+  }
+
+  disconnectedServers(): ServerRow[] {
+    return [...this.prefs].filter(([k]) => k.startsWith('disconnected:'))
+      .map(([, value]) => parseJson<ServerRow>(value)).filter((row): row is ServerRow => !!row);
+  }
+
+  /** Disconnect without discarding cached history, drafts or queued commands. Re-pairing undoes it. */
+  unpair(key: string): boolean {
+    if (!this.canUnpair(key)) return false;
+    const row = this.rows.get(key)!;
+    this.setPrefNow(`disconnected:${key}`, JSON.stringify(row));
+    this.engines.get(key)?.stop();
+    this.engines.delete(key);
+    this.rows.delete(key);
+    this.open.delete(key);
+    this.o.persistence.delete('servers', key);
+    if (this.prefs.get('currentServer') === key) {
+      const next = this.rows.keys().next().value;
+      if (next) this.setPrefNow('currentServer', next);
+      else this.removePrefNow('currentServer');
+    }
+    this.publishNow();
+    return true;
   }
 
   setCurrentServer(key: string) {
