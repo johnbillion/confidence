@@ -1482,6 +1482,10 @@ button.filter-chip:hover {
   white-space: nowrap;
 }
 
+.menu-item.danger {
+  color: var(--error);
+}
+
 .menu-check {
   width: 22px;
   display: grid;

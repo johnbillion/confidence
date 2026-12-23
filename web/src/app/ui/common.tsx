@@ -66,6 +66,8 @@ export interface MenuItem {
   subheader?: boolean;
   badges?: string[];
   icon?: ComponentChildren;
+  /** Shown in the error colour, for an item that removes something. */
+  danger?: boolean;
 }
 
 function MenuItems(props: { items: (MenuItem | 'divider')[]; close: () => void }) {
@@ -83,7 +85,7 @@ function MenuItems(props: { items: (MenuItem | 'divider')[]; close: () => void }
             key={i}
             type="button"
             role="menuitem"
-            class="menu-item"
+            class={`menu-item${item.danger ? ' danger' : ''}`}
             data-testid={item.testid}
             disabled={item.disabled}
             // Keeps focus in the message box, so the keyboard stays up and the layout doesn't jump.

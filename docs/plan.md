@@ -819,6 +819,7 @@ app platforms. Required platform features have no legacy rendering fallback; see
 
 1. [x] Settings enums use native selects; scheduled-session dependencies use native radio inputs.
 1. [x] The base palette uses CSS `light-dark()` pairs with `color-scheme: light dark`, preserving system theme selection and Android dynamic-color overrides.
+1. [x] The session screen's More menu has an icon on each item, and Delete is red.
 
 ## Open questions
 

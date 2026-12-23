@@ -533,14 +533,20 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
 
   const home = server.projects.find((p) => p.kind === 'home')?.id;
   const menu = [
-    { label: 'New session', testid: 'new-session-here', onClick: () => nav.go({ name: 'newSession', ...((session.projectId ?? home) ? { projectId: session.projectId ?? home! } : {}) }) },
-    { label: 'Rename', testid: 'rename', onClick: () => setRenaming(true) },
+    {
+      label: 'New session',
+      icon: <Icon name="add" size={20} />,
+      testid: 'new-session-here',
+      onClick: () => nav.go({ name: 'newSession', ...((session.projectId ?? home) ? { projectId: session.projectId ?? home! } : {}) }),
+    },
+    { label: 'Rename', icon: <Icon name="edit" size={20} />, testid: 'rename', onClick: () => setRenaming(true) },
     {
       label: 'Copy link',
+      icon: <Icon name="link" size={20} />,
       testid: 'copy-link',
       onClick: () => void copyText(sessionLinkText({ serverId: server.key, sessionId })).then((ok) => actions.tell(ok ? 'Link copied' : "Couldn't copy the link")),
     },
-    { label: 'Terminal', testid: 'open-terminal', onClick: () => nav.go({ name: 'terminal', sessionId }) },
+    { label: 'Terminal', icon: <Icon name="terminal" size={20} />, testid: 'open-terminal', onClick: () => nav.go({ name: 'terminal', sessionId }) },
     // Nothing to settle before it starts.
     ...(pending
       ? []
@@ -548,6 +554,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
         ? [
             {
               label: 'Unsettle',
+              icon: <Icon name="refresh" size={20} />,
               testid: 'unsettle',
               onClick: () => {
                 actions.run('sessions.reopen', { sessionId }, 'Unsettled', server.key);
@@ -558,6 +565,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
         : [
             {
               label: 'Settle',
+              icon: <Icon name="check" size={20} />,
               testid: 'settle',
               onClick: () =>
                 settleConfirm.ask(session.status, () => {
@@ -568,6 +576,8 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
           ]),
     {
       label: 'Delete',
+      icon: <Icon name="delete" size={20} />,
+      danger: true,
       testid: 'delete',
       onClick: () => {
         actions.run('sessions.delete', { sessionId }, 'Moved to the trash', server.key);
