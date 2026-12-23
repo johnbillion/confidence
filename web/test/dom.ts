@@ -2,7 +2,8 @@
 // anything that touches the DOM, including @testing-library.
 import { Window } from 'happy-dom';
 
-export const window = new Window({ url: 'https://box.tail1234.ts.net/', width: 1024, height: 768 });
+// Phone sized, so flows get the one-screen layout. The wide layout's flow widens it.
+export const window = new Window({ url: 'https://box.tail1234.ts.net/', width: 412, height: 860 });
 
 // Names Node also has that must be the DOM's, so events and files work with happy-dom's nodes.
 // Everything else Node has (Object, timers, crypto, fetch) stays Node's: replacing those crashes it.

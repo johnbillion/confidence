@@ -3,7 +3,7 @@ import { createContext } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
-import { UNDO_TOAST_MS, useActionsState, useHub, useNav } from './context.ts';
+import { UNDO_TOAST_MS, useActionsState, useHub, useLayout, useNav } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 
 export function IconButton(props: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; testid?: string; disabled?: boolean; class?: string; size?: number }) {
@@ -22,16 +22,32 @@ export function IconButton(props: { icon: IconName; label: string; onClick: (e: 
   );
 }
 
-/** The bar at the top of a screen. `back` adds the back button. */
-export function TopBar(props: { title: ComponentChildren; back?: boolean; icon?: ComponentChildren; children?: ComponentChildren }) {
+/**
+ * The bar at the top of a screen. `back` adds the back button, `large` is the home screen's big
+ * title, and `subtitle` sits under the title (a session's status).
+ */
+export function TopBar(props: {
+  title: ComponentChildren;
+  back?: boolean;
+  large?: boolean;
+  subtitle?: ComponentChildren;
+  icon?: ComponentChildren;
+  children?: ComponentChildren;
+}) {
   const nav = useNav();
+  const layout = useLayout();
+  // Beside the sidebar, a screen opened from it has nothing to go back to but an empty pane.
+  const back = props.back && !(layout.wide && layout.depth <= 2);
   return (
-    <header class="top-bar">
-      {props.back && <IconButton icon="arrowBack" label="Back" onClick={() => nav.back()} testid="back" />}
-      <h1 class="top-bar-title">
-        {props.icon}
-        <span>{props.title}</span>
-      </h1>
+    <header class={`top-bar${props.large ? ' top-bar-large' : ''}`}>
+      {back && <IconButton icon="arrowBack" label="Back" onClick={() => nav.back()} testid="back" class="tonal" />}
+      <div class="top-bar-heading">
+        <h1 class="top-bar-title">
+          {props.icon}
+          <span>{props.title}</span>
+        </h1>
+        {props.subtitle}
+      </div>
       <div class="top-bar-actions">{props.children}</div>
     </header>
   );

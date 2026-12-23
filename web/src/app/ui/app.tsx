@@ -2,8 +2,22 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { parseSessionLink } from '../../core/links.ts';
 import { currentServer, type Hub } from '../hub.ts';
 import { BannerDueContext, ConfirmationDialog, ToastHost, useConnectionBannerDue } from './common.tsx';
-import { Actions, ActionsContext, HubContext, NavContext, parsePath, screenPath, useActions, useAppState, useHub, type Nav, type Screen } from './context.ts';
-import { HomeScreen, SettledScreen } from './home.tsx';
+import {
+  Actions,
+  ActionsContext,
+  HubContext,
+  LayoutContext,
+  NavContext,
+  parsePath,
+  screenPath,
+  SidebarContext,
+  useActions,
+  useAppState,
+  useHub,
+  type Nav,
+  type Screen,
+} from './context.ts';
+import { HomeScreen, SettledScreen, Sidebar } from './home.tsx';
 import { AddServerScreen, FirstRunScreen } from './pairing.tsx';
 import { NewProjectScreen, ProjectScreen, TrashScreen } from './projects.tsx';
 import { NewSessionScreen, SessionScreen } from './session.tsx';
@@ -92,10 +106,30 @@ export function App({ hub, router }: { hub: Hub; router: Router }) {
   );
 }
 
+/** Windows at least this wide get the sidebar layout. */
+export const WIDE_MIN_WIDTH = 900;
+
+function useWide(): boolean {
+  const query = `(min-width: ${WIDE_MIN_WIDTH}px)`;
+  const [wide, setWide] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const m = matchMedia(query);
+    const onChange = () => setWide(m.matches);
+    m.addEventListener('change', onChange);
+    onChange();
+    return () => m.removeEventListener('change', onChange);
+  }, []);
+  return wide;
+}
+
 function Shell({ router }: { router: Router }) {
   const state = useAppState();
   const hub = useHub();
   const actions = useActions();
+  const wide = useWide();
+  const wideRef = useRef(wide);
+  wideRef.current = wide;
   const [stack, setStack] = useState<Screen[]>(() => stackFor(parsePath(router.current())));
   const stackRef = useRef(stack);
   stackRef.current = stack;
@@ -110,6 +144,11 @@ function Shell({ router }: { router: Router }) {
         actions.dismiss();
         router.push(screenPath(screen));
         set([...stackRef.current, screen]);
+      },
+      show(screen) {
+        actions.dismiss();
+        router.push(screenPath(screen));
+        set(stackFor(screen));
       },
       replace(screen) {
         router.replace(screenPath(screen));
@@ -138,7 +177,8 @@ function Shell({ router }: { router: Router }) {
         const key = screenPath(screen);
         const s = stackRef.current;
         const i = s.findLastIndex((x) => screenPath(x) === key);
-        const next = i >= 0 ? s.slice(0, i + 1) : screen.name === 'home' ? [screen] : [...s, screen];
+        // The sidebar opens screens straight on Home, so Back and Forward can land outside the stack.
+        const next = i >= 0 ? s.slice(0, i + 1) : screen.name === 'home' ? [screen] : wideRef.current ? stackFor(screen) : [...s, screen];
         stackRef.current = next;
         setStack(next);
       }),
@@ -186,12 +226,33 @@ function Shell({ router }: { router: Router }) {
   }
   return (
     <NavContext.Provider value={nav}>
-      <BannerDueContext.Provider value={bannerDue}>
-        <ScreenView screen={top} key={screenPath(top)} />
-        <ConfirmationDialog server={server} />
-        <ToastHost />
-      </BannerDueContext.Provider>
+      <LayoutContext.Provider value={{ wide, depth: stack.length, top }}>
+        <BannerDueContext.Provider value={bannerDue}>
+          {wide ? (
+            <div class="split">
+              <aside class="sidebar" data-testid="sidebar">
+                <SidebarContext.Provider value={true}>
+                  <Sidebar />
+                </SidebarContext.Provider>
+              </aside>
+              <section class="detail">{top.name === 'home' ? <NothingOpen /> : <ScreenView screen={top} key={screenPath(top)} />}</section>
+            </div>
+          ) : (
+            <ScreenView screen={top} key={screenPath(top)} />
+          )}
+          <ConfirmationDialog server={server} />
+          <ToastHost />
+        </BannerDueContext.Provider>
+      </LayoutContext.Provider>
     </NavContext.Provider>
+  );
+}
+
+function NothingOpen() {
+  return (
+    <div class="nothing-open" data-testid="nothing-open">
+      <p>Open a session from the list, or start a new one.</p>
+    </div>
   );
 }
 

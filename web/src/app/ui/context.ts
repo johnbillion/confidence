@@ -117,6 +117,8 @@ export function parsePath(address: string): Screen {
 /** Screens are a stack, like Android's back stack, kept in the browser history. */
 export interface Nav {
   go(screen: Screen): void;
+  /** Opens a screen straight on top of Home, as the sidebar does. */
+  show(screen: Screen): void;
   replace(screen: Screen): void;
   back(): void;
   home(): void;
@@ -124,6 +126,22 @@ export interface Nav {
 
 export const NavContext = createContext<Nav>(null as unknown as Nav);
 export const useNav = () => useContext(NavContext);
+
+/**
+ * `wide` is the desktop layout: a sidebar with sessions and projects beside the open screen.
+ * `depth` is how many screens are open, Home included. `top` is the open screen.
+ */
+export interface Layout {
+  wide: boolean;
+  depth: number;
+  top: Screen;
+}
+
+export const LayoutContext = createContext<Layout>({ wide: false, depth: 1, top: { name: 'home' } });
+export const useLayout = () => useContext(LayoutContext);
+
+/** True inside the sidebar, where opening something replaces what the detail pane shows. */
+export const SidebarContext = createContext(false);
 
 // ------------------------------------------------------------------ actions
 

@@ -45,3 +45,36 @@ export function ProjectIcon({ project, size, fallback = true }: { project: Proje
   if (fallback) return <Icon name="folder" size={size} class="muted" />;
   return null;
 }
+
+const BADGE_COLORS = ['#6B4FA8', '#2271B1', '#D63638', '#00796B', '#B26A00', '#5E6C84'];
+
+/** Java's String.hashCode, so a project gets the same badge colour as on Android. */
+function hashCode(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+  return h;
+}
+
+/** The project's own icon, else its first letter on a colour picked from its name. "No project" gets a home icon. */
+export function ProjectBadge({ project, size }: { project: Project; size: number }) {
+  const style = { width: `${size}px`, height: `${size}px`, borderRadius: `${size * 0.32}px`, fontSize: `${size * 0.45}px` };
+  if (project.kind === 'home') {
+    return (
+      <span class="project-badge project-badge-home" style={style} aria-hidden="true">
+        <Icon name="home" size={Math.round(size * 0.6)} />
+      </span>
+    );
+  }
+  const n = hashCode(project.name);
+  const bg = BADGE_COLORS[((n % BADGE_COLORS.length) + BADGE_COLORS.length) % BADGE_COLORS.length];
+  return (
+    <span class="project-badge" style={{ ...style, background: bg }} aria-hidden="true">
+      {project.name.slice(0, 1).toUpperCase()}
+      {project.icon && (
+        <span class="project-badge-icon">
+          <ProjectIcon project={project} size={size} fallback={false} />
+        </span>
+      )}
+    </span>
+  );
+}

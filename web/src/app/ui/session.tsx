@@ -20,7 +20,8 @@ import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameD
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { Markdown } from './markdown.tsx';
-import { ProjectIcon } from './project-icon.tsx';
+import { sessionStatusPhrase, statusTone } from './home.tsx';
+import { ProjectBadge } from './project-icon.tsx';
 import { choiceFrom, choiceInput, defaultChoice, describeChoice, restoredChoice, ScheduleCard, ScheduleDialog, type ScheduleChoice } from './schedule.tsx';
 
 /** Typed text is saved this long after the last keystroke, and again when the screen closes. */
@@ -112,30 +113,30 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
               hub.discardSessionDraft(server.key, sessionId);
               nav.back();
             }}
+            class="tonal"
           />
         )}
-        <AgentMenu config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
       </TopBar>
+      <div class="pills">
+        <Menu
+          align="left"
+          items={sorted.map((p) => ({ label: p.name, selected: p.id === picked, icon: <ProjectBadge project={p} size={20} />, onClick: () => setPicked(p.id) }))}
+          trigger={(open) => (
+            <button type="button" class="pill" data-testid="project-picker" onClick={open}>
+              {current && <ProjectBadge project={current} size={18} />}
+              {current?.name ?? 'No project'}
+            </button>
+          )}
+        />
+        <AgentMenu config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
+        <button type="button" class="pill" data-testid="schedule-picker" onClick={() => setScheduling(true)}>
+          <Icon name="schedule" size={18} />
+          {schedule ? describeChoice(schedule) : 'Start now'}
+        </button>
+        {schedule && <IconButton icon="close" label="Start now instead" testid="schedule-clear" onClick={() => setSchedule(null)} />}
+      </div>
       <ConnectionBanner server={server} />
-      <main class="content new-session">
-        <div class="new-session-options">
-          <Menu
-            align="left"
-            items={sorted.map((p) => ({ label: p.name, selected: p.id === picked, icon: <ProjectIcon project={p} size={20} />, onClick: () => setPicked(p.id) }))}
-            trigger={(open) => (
-              <button type="button" class="outlined-button" data-testid="project-picker" onClick={open}>
-                {current?.icon && <ProjectIcon project={current} size={18} fallback={false} />}
-                {current?.name ?? 'No project'}
-              </button>
-            )}
-          />
-          <button type="button" class="outlined-button" data-testid="schedule-picker" onClick={() => setScheduling(true)}>
-            <Icon name="schedule" size={18} />
-            {schedule ? describeChoice(schedule) : 'Start now'}
-          </button>
-          {schedule && <IconButton icon="close" label="Start now instead" testid="schedule-clear" onClick={() => setSchedule(null)} />}
-        </div>
-      </main>
+      <main class="content new-session" />
       <MessageBox
         text={text}
         setText={setText}
@@ -236,7 +237,7 @@ export function MessageBox(props: {
           }}
         />
         {props.trailing}
-        <button type="button" class="icon-button send" aria-label="Send" title="Send (Ctrl+Enter)" data-testid="send" disabled={!canSend} onClick={() => canSend && props.onSend()}>
+        <button type="button" class="send" aria-label="Send" title="Send (Ctrl+Enter)" data-testid="send" disabled={!canSend} onClick={() => canSend && props.onSend()}>
           <Icon name="send" />
         </button>
         {!!props.sendOptions?.length && (
@@ -499,17 +500,34 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     },
   ];
 
+  const project = server.projects.find((p) => p.id === (session.projectId ?? home));
   return (
     <div class="screen">
-      <TopBar title={view.title ?? session.title} back>
+      <TopBar
+        title={view.title ?? session.title}
+        back
+        subtitle={
+          <span class={`top-bar-subtitle tone-${statusTone(session, draft)}`} data-testid="session-subtitle">
+            ● {sessionStatusPhrase(session, draft)}
+          </span>
+        }
+      >
+        <Menu items={menu} trigger={(open) => <IconButton icon="moreVert" label="More" testid="session-menu" class="tonal" onClick={open} />} />
+      </TopBar>
+      <div class="pills">
         <AgentMenu
           config={session.nextConfig ?? session.config}
           pending={!!session.nextConfig}
           agents={cachedAgents(state, server.key)}
           onPatch={(p) => actions.run('sessions.configure', { sessionId, config: p }, 'Applies from the next turn', server.key)}
         />
-        <Menu items={menu} trigger={(open) => <IconButton icon="moreVert" label="More" testid="session-menu" onClick={open} />} />
-      </TopBar>
+        {project && (
+          <button type="button" class="pill" data-testid="session-project" onClick={() => nav.go({ name: 'project', projectId: project.id })}>
+            <ProjectBadge project={project} size={18} />
+            {project.name}
+          </button>
+        )}
+      </div>
       <ConnectionBanner server={server} />
       <div class="chat-wrap">
         <div
@@ -685,11 +703,11 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
     case 'tool':
       return (
         <div class="row" data-key={item.key}>
-          <button type="button" class="card tool" data-testid="tool" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <button type="button" class={`tool${open ? ' open' : ''}${item.isError ? ' tool-error' : ''}`} data-testid="tool" aria-expanded={open} onClick={() => setOpen(!open)}>
             <span class="tool-head">
               {/* A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes. */}
-              <span class="tool-state">{!item.done ? <span class="spinner" /> : item.isError ? <Icon name="error" size={16} class="error-text" /> : <Icon name="check" size={16} class="muted" />}</span>
-              <span class={item.isError ? 'error-text' : undefined}>
+              <span class="tool-state">{!item.done ? <span class="spinner" /> : item.isError ? <Icon name="error" size={16} /> : <span class="tool-dot" />}</span>
+              <span class="ellipsis">
                 <ToolName name={item.name} title={item.title} />
               </span>
             </span>
@@ -700,28 +718,39 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
     case 'files':
       return (
         <div class="row" data-key={item.key}>
-          <div class="card mono small">
+          <div class="file-changes">
+            <div class="file-changes-title">{item.changes.length === 1 ? 'Changed 1 file' : `Changed ${item.changes.length} files`}</div>
             {item.changes.map((c) => (
-              <div>
+              <div class="mono">
                 {c.kind} {c.path}
               </div>
             ))}
           </div>
         </div>
       );
-    case 'plan':
+    case 'plan': {
+      const done = item.entries.filter((e) => e.status === 'completed').length;
       return (
         <div class="row" data-key={item.key}>
-          <div class="card small">
-            <strong>Plan</strong>
+          <div class="plan-card">
+            <div class="plan-head">
+              <strong>Plan</strong>
+              <span class="meta">
+                {done} of {item.entries.length}
+              </span>
+            </div>
+            <div class="progress" role="progressbar" aria-valuemin={0} aria-valuemax={item.entries.length} aria-valuenow={done}>
+              <span style={{ width: `${item.entries.length ? (done / item.entries.length) * 100 : 0}%` }} />
+            </div>
             {item.entries.map((e) => (
-              <div>
+              <div class={`plan-entry plan-${e.status}`}>
                 {e.status === 'completed' ? '✓' : e.status === 'inProgress' ? '▸' : '○'} {e.text}
               </div>
             ))}
           </div>
         </div>
       );
+    }
     case 'approval':
       return <ApprovalCard item={item} sessionId={sessionId} server={server} />;
     case 'notice':
@@ -775,8 +804,9 @@ function ApprovalCard({ item, sessionId, server }: { item: Extract<ChatItem, { k
 
   return (
     <div class="row" data-key={item.key}>
-      <div class="card approval" data-testid="approval">
-        <strong>{item.title}</strong>
+      <div class={`approval tone-${answered === undefined ? 'waiting' : 'neutral'}`} data-testid="approval">
+        {answered === undefined && <span class="approval-label">Needs your answer</span>}
+        <strong class="card-title">{item.title}</strong>
         {item.detail && <pre class="mono small">{item.detail}</pre>}
         {item.questions.length > 1 ? (
           <QuestionCarousel questions={item.questions} answered={(q) => !!(answers[q.id] ?? given[q.id])?.trim()} input={input} />
@@ -792,7 +822,7 @@ function ApprovalCard({ item, sessionId, server }: { item: Extract<ChatItem, { k
             {item.options.map((o) => (
               <button
                 type="button"
-                class={o.kind === 'deny' ? 'outlined-button' : 'filled-button'}
+                class={o.kind === 'deny' ? 'card-button deny' : 'card-button'}
                 data-testid={`option-${o.id}`}
                 disabled={o.kind === 'allow' && !allAnswered}
                 onClick={() =>

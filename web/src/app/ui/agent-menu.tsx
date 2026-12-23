@@ -47,9 +47,10 @@ export function AgentMenu(props: { config: AgentConfig; pending: boolean; agents
   }
   return (
     <Menu
+      align="left"
       items={items}
       trigger={(open) => (
-        <button type="button" class="text-button agent-menu" data-testid="agent-menu" onClick={open}>
+        <button type="button" class="pill agent-menu" data-testid="agent-menu" onClick={open}>
           <span>{configSummary(config, agents) + (props.pending ? ' (next turn)' : '')}</span>
           <Icon name="dropDown" size={20} />
         </button>

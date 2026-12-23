@@ -5,7 +5,7 @@ import { ConnectionBanner, daysLeft, Dialog, IconButton, Menu, RenameDialog, Top
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { SwipeableSessionRow } from './home.tsx';
 import { Icon } from './icons.tsx';
-import { ProjectIcon } from './project-icon.tsx';
+import { ProjectBadge } from './project-icon.tsx';
 
 export function ProjectScreen({ projectId }: { projectId: string }) {
   const state = useAppState();
@@ -29,7 +29,7 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
   const sessions = server.sessions.filter((s) => s.trashedAt === undefined && (isHome ? !s.projectId : s.projectId === projectId));
   return (
     <div class="screen">
-      <TopBar title={project.name} back icon={project.icon ? <ProjectIcon project={project} size={28} fallback={false} /> : undefined}>
+      <TopBar title={project.name} back icon={<ProjectBadge project={project} size={28} />}>
         {/* "No project" can't be renamed or removed. */}
         {!isHome && (
           <Menu
@@ -44,14 +44,14 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
                 },
               },
             ]}
-            trigger={(open) => <IconButton icon="moreVert" label="More" testid="project-menu" onClick={open} />}
+            trigger={(open) => <IconButton icon="moreVert" label="More" testid="project-menu" class="tonal" onClick={open} />}
           />
         )}
       </TopBar>
       <ConnectionBanner server={server} />
       <main class="content">
-        <p class="small muted pad">{isHome ? `Sessions without a project share one folder: ${project.path}` : project.path}</p>
-        <div class="list">
+        <p class="small muted project-path">{isHome ? `Sessions without a project share one folder: ${project.path}` : project.path}</p>
+        <div class="list cards">
           {sessions.map((s) => (
             <SwipeableSessionRow key={s.id} s={s} server={server} showProject={false} keptOnStatusChange />
           ))}

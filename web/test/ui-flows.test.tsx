@@ -812,6 +812,34 @@ await run("an MCP tool call's card shows its server in bold and the rest readabl
   assert.equal(bash!.querySelector('.tool-head')?.textContent, 'List files');
 });
 
+await run('a wide window shows the sidebar beside the open session', async () => {
+  const dom = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM;
+  dom.setViewport({ width: 1280, height: 800 });
+  try {
+    await eventually(() => byTestId('sidebar'));
+    byTestId('nothing-open');
+    await startSession('side by side');
+    await said('side by side');
+    byTestId('sidebar');
+    // The sidebar is the way back, so the session has no Back button.
+    gone('back');
+    const row = await eventually(() => byTestId('session-row'));
+    assert.equal(row.getAttribute('aria-current'), 'page');
+
+    fireEvent.click(byTestId('open-settled'));
+    await eventually(() => screen.getByText('No settled sessions.'));
+    // Switching lists in the sidebar leaves the open session alone.
+    await said('side by side');
+
+    fireEvent.click(byTestId('show-active'));
+    await noProjectRow().then((r) => fireEvent.click(r));
+    await eventually(() => screen.getByText(/Sessions without a project share one folder/));
+    gone('back');
+  } finally {
+    dom.setViewport({ width: 412, height: 860 });
+  }
+});
+
 await run('no notification for the session on screen', async (t) => {
   await startSession('approve: deploy');
   await eventually(() => byTestId('option-allow'));
