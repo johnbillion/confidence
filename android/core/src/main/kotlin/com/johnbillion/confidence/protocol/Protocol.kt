@@ -17,21 +17,13 @@ data class ErrorInfo(
     val message: String,
 )
 
-/** How much the agent may do without asking. `ask` asks before edits and commands, `acceptEdits` edits files freely but asks before commands, `full` never asks. */
-@Serializable
-enum class PermissionMode(val wire: String) {
-    @SerialName("ask") Ask("ask"),
-    @SerialName("acceptEdits") AcceptEdits("acceptEdits"),
-    @SerialName("full") Full("full");
-}
-
+/** Agents always run without asking before edits and commands. */
 @Serializable
 data class AgentConfig(
     /** Agent id, for example `claude`, `codex`, `acp:gemini` or `fake`. */
     val agent: String,
     val model: String? = null,
     val effort: String? = null,
-    val permissions: PermissionMode,
 )
 
 @Serializable
@@ -39,7 +31,6 @@ data class AgentConfigPatch(
     val agent: String? = null,
     val model: String? = null,
     val effort: String? = null,
-    val permissions: PermissionMode? = null,
 )
 
 /** What a model is good for, used to group the model list. `mostCapable` is the strongest, `balanced` trades some of that for speed and cost, `fast` is fast and cheap. */
@@ -1307,7 +1298,7 @@ object Operations {
         OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
         OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),
         OperationSpec("sessions.stop", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", SessionsStopInput.serializer(), SessionsStopOutput.serializer()),
-        OperationSpec("sessions.configure", OperationKind.Reversible, AgentPolicy.Ask, true, "sessions.configure", null, null, "Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.", SessionsConfigureInput.serializer(), SessionsConfigureOutput.serializer()),
+        OperationSpec("sessions.configure", OperationKind.Reversible, AgentPolicy.Ask, true, "sessions.configure", null, null, "Change agent, model or effort. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history.", SessionsConfigureInput.serializer(), SessionsConfigureOutput.serializer()),
         OperationSpec("sessions.rename", OperationKind.Reversible, AgentPolicy.Allow, false, "sessions.rename", null, null, "Change a session's title.", SessionsRenameInput.serializer(), SessionsRenameOutput.serializer()),
         OperationSpec("sessions.schedule", OperationKind.Reversible, AgentPolicy.Ask, false, "sessions.schedule", null, null, "Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.", SessionsScheduleInput.serializer(), SessionsScheduleOutput.serializer()),
         OperationSpec("sessions.settle", OperationKind.Reversible, AgentPolicy.Deny, false, "sessions.reopen", null, null, "Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.", SessionsSettleInput.serializer(), SessionsSettleOutput.serializer()),
@@ -1335,7 +1326,6 @@ object Operations {
 /** Serializer for each named type. Union members map to their union, which carries the `type` field. */
 val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "ErrorInfo" to ErrorInfo.serializer(),
-    "PermissionMode" to PermissionMode.serializer(),
     "AgentConfig" to AgentConfig.serializer(),
     "AgentConfigPatch" to AgentConfigPatch.serializer(),
     "ModelTier" to ModelTier.serializer(),

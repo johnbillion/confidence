@@ -81,11 +81,8 @@ export class Dispatcher {
       const def = this.app.settings.definition(String(input.key), String(input.scope));
       if (def.changeableBy === 'user') throw new OpError('denied', `${def.key} is a guard rail; only the user can change it`);
     }
-    if (spec.name === 'sessions.configure' && (input.config as Record<string, unknown>)?.permissions !== undefined) {
-      throw new OpError('denied', 'Agents cannot change permissions');
-    }
     if (spec.setting && !this.app.settingsToolsAllowed(session)) {
-      throw new OpError('denied', 'Settings tools are off for sessions that run without approvals');
+      throw new OpError('denied', 'Settings tools are off for Codex and ACP sessions');
     }
     const permanent = spec.kind === 'permanent';
     if (!(permanent || spec.agent === 'ask' || spec.setting)) return 'ran';

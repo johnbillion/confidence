@@ -27,15 +27,6 @@ export function settingDefinitions(agentIds: () => string[], pushNote: () => str
     { key: 'defaults.agent', scope: 'server', type: 'enum', allowed: agentIds, description: 'Agent used for new sessions.', changeableBy: 'userOrAgent', default: 'claude' },
     { key: 'defaults.model', scope: 'server', type: 'string', description: 'Model used for new sessions. Empty means the agent default.', changeableBy: 'userOrAgent', default: '' },
     { key: 'defaults.effort', scope: 'server', type: 'string', description: 'Effort used for new sessions. Empty means the agent default.', changeableBy: 'userOrAgent', default: '' },
-    {
-      key: 'defaults.permissions',
-      scope: 'server',
-      type: 'enum',
-      allowed: () => ['ask', 'acceptEdits', 'full'],
-      description: 'Permissions for new sessions. A guard rail: only you can change it.',
-      changeableBy: 'user',
-      default: 'ask',
-    },
     { key: 'push.enabled', scope: 'server', type: 'boolean', description: 'Notify you when a session needs you, finishes or fails.', changeableBy: 'userOrAgent', default: true, note: pushNote },
     {
       key: 'push.onlyNeedsYou',

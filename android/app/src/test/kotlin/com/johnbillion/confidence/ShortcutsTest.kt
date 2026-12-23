@@ -1,7 +1,6 @@
 package com.johnbillion.confidence
 
 import com.johnbillion.confidence.protocol.AgentConfig
-import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.Session
 import com.johnbillion.confidence.protocol.SessionStatus
 import org.junit.Assert.assertEquals
@@ -12,7 +11,7 @@ class ShortcutsTest {
         id = id,
         title = title,
         status = status,
-        config = AgentConfig(agent = "fake", permissions = PermissionMode.entries.first()),
+        config = AgentConfig(agent = "fake"),
         createdAt = 0,
         lastActivityAt = at,
         lastSequence = 0,

@@ -9,22 +9,18 @@ export type ErrorInfo = {
   message: string;
 };
 
-/** How much the agent may do without asking. `ask` asks before edits and commands, `acceptEdits` edits files freely but asks before commands, `full` never asks. */
-export type PermissionMode = "ask" | "acceptEdits" | "full";
-
+/** Agents always run without asking before edits and commands. */
 export type AgentConfig = {
   /** Agent id, for example `claude`, `codex`, `acp:gemini` or `fake`. */
   agent: string;
   model?: string;
   effort?: string;
-  permissions: PermissionMode;
 };
 
 export type AgentConfigPatch = {
   agent?: string;
   model?: string;
   effort?: string;
-  permissions?: PermissionMode;
 };
 
 /** What a model is good for, used to group the model list. `mostCapable` is the strongest, `balanced` trades some of that for speed and cost, `fast` is fast and cheap. */
@@ -1032,7 +1028,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
   "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
   "sessions.stop": {"name":"sessions.stop","kind":"change","agent":"deny","setting":false,"description":"Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.","inputType":"SessionsStopInput","outputType":"SessionsStopOutput"},
-  "sessions.configure": {"name":"sessions.configure","kind":"reversible","agent":"ask","setting":true,"undo":"sessions.configure","description":"Change agent, model, effort or permissions. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history. Agents may not change permissions.","inputType":"SessionsConfigureInput","outputType":"SessionsConfigureOutput"},
+  "sessions.configure": {"name":"sessions.configure","kind":"reversible","agent":"ask","setting":true,"undo":"sessions.configure","description":"Change agent, model or effort. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history.","inputType":"SessionsConfigureInput","outputType":"SessionsConfigureOutput"},
   "sessions.rename": {"name":"sessions.rename","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.rename","description":"Change a session's title.","inputType":"SessionsRenameInput","outputType":"SessionsRenameOutput"},
   "sessions.schedule": {"name":"sessions.schedule","kind":"reversible","agent":"ask","setting":false,"undo":"sessions.schedule","description":"Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.","inputType":"SessionsScheduleInput","outputType":"SessionsScheduleOutput"},
   "sessions.settle": {"name":"sessions.settle","kind":"reversible","agent":"deny","setting":false,"undo":"sessions.reopen","description":"Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it.","inputType":"SessionsSettleInput","outputType":"SessionsSettleOutput"},
@@ -1074,17 +1070,9 @@ export const schemaTypes: Record<string, unknown> = {
       "message"
     ]
   },
-  "PermissionMode": {
-    "type": "string",
-    "description": "How much the agent may do without asking. `ask` asks before edits and commands, `acceptEdits` edits files freely but asks before commands, `full` never asks.",
-    "enum": [
-      "ask",
-      "acceptEdits",
-      "full"
-    ]
-  },
   "AgentConfig": {
     "type": "object",
+    "description": "Agents always run without asking before edits and commands.",
     "properties": {
       "agent": {
         "type": "string",
@@ -1095,14 +1083,10 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "effort": {
         "type": "string"
-      },
-      "permissions": {
-        "$ref": "#/$defs/PermissionMode"
       }
     },
     "required": [
-      "agent",
-      "permissions"
+      "agent"
     ]
   },
   "AgentConfigPatch": {
@@ -1116,9 +1100,6 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "effort": {
         "type": "string"
-      },
-      "permissions": {
-        "$ref": "#/$defs/PermissionMode"
       }
     }
   },
