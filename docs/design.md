@@ -299,3 +299,5 @@ Unsent session rows show Draft in place of a date and offer Discard with confirm
 Schedule cards offer Run now beside Edit and Cancel/Stop repeating. It runs the scheduled prompt immediately; repeats retain their next planned occurrence. The button is disabled while that request is queued or sending.
 
 Settings offers Disconnect for paired servers, including the last native server. The web app omits it for its serving origin. Disconnected servers stay in local history with Reconnect in settings and the first-run screen, preserving drafts and queued messages as an undoable connection change.
+
+Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. Running retains its circular shape.
