@@ -200,7 +200,8 @@ export class App {
   }
 
   sessionView(s: SessionRecord): Session {
-    return { ...publicSession(s), lastSequence: this.events.currentSequence(s.id) };
+    this.events.sync(s.id);
+    return { ...publicSession(s), ...this.store.sessionPreview(s), lastSequence: this.events.currentSequence(s.id) };
   }
 
   cwdFor(s: SessionRecord): string {

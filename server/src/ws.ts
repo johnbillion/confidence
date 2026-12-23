@@ -38,6 +38,7 @@ export class Hub {
   readonly http: Server;
   private readonly wss: WebSocketServer;
   private heartbeat: NodeJS.Timeout | null = null;
+  private previewTimer: NodeJS.Timeout | null = null;
 
   constructor(app: App) {
     this.app = app;
@@ -233,10 +234,16 @@ export class Hub {
   }
 
   private onEvent(e: StoredEvent) {
+    // Coalesce list refreshes across sessions; streamed deltas never drive list layout.
+    if (['toolCall', 'toolResult', 'message', 'userMessage'].includes(e.body.type) && !this.previewTimer) this.previewTimer = setTimeout(() => {
+      this.previewTimer = null;
+      this.app.changed('sessions');
+    }, 1_000).unref();
     for (const c of this.connections) if (c.subscriptions.has(e.sessionId)) c.send({ type: 'sessionEvent', event: e });
   }
 
   async close(): Promise<void> {
+    if (this.previewTimer) clearTimeout(this.previewTimer);
     if (this.heartbeat) clearInterval(this.heartbeat);
     for (const c of this.connections) c.ws.terminate();
     this.wss.close();

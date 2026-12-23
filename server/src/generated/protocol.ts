@@ -141,6 +141,10 @@ export type Session = {
   lastActivityAt: number;
   /** Latest user interaction, excluding agent activity and automatic scheduled runs. */
   lastInteractedAt?: number;
+  /** Compact latest user prompt for session list previews. */
+  lastPrompt?: string;
+  /** Short current activity summary; never raw tool output or reasoning. */
+  activity?: string;
   lastSequence: number;
   forkedFrom?: ForkInfo;
   /** Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored. */
@@ -1471,6 +1475,14 @@ export const schemaTypes: Record<string, unknown> = {
       "lastInteractedAt": {
         "type": "integer",
         "description": "Latest user interaction, excluding agent activity and automatic scheduled runs."
+      },
+      "lastPrompt": {
+        "type": "string",
+        "description": "Compact latest user prompt for session list previews."
+      },
+      "activity": {
+        "type": "string",
+        "description": "Short current activity summary; never raw tool output or reasoning."
       },
       "lastSequence": {
         "type": "integer"

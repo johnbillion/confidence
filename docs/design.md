@@ -303,3 +303,5 @@ Settings offers Disconnect for paired servers, including the last native server.
 Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. Running retains its circular shape.
 
 Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.
+
+Session rows reserve two compact lines beneath the project/date: the latest prompt and a short activity summary. Each line truncates with an ellipsis and exposes its full compact text on hover. The height never changes as agents work. Activity updates are coalesced server-side to at most once per second; raw tool output, diffs and reasoning are excluded. Waiting, finished, settled, failed, scheduled and background states use explicit phrases. The same two-line structure fits narrow screens and the sidebar.
