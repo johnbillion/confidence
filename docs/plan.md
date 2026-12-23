@@ -433,6 +433,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] Changing agent mid-session continues on the new agent by replaying history
 1. [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
 1. [x] Settle is reversible with Undo: `sessions.reopen` puts a settled session back in the active list and emits a `reopened` event; settling an already settled session offers no Undo
+1. [x] An agent that settles its own session isn't stopped mid-turn: the session shows as settled at once, the turn finishes (so the agent can reply), and the agent process stops when the turn ends. Before this the settle force stopped the agent while its tool call was still open. Undo or a new message before the turn ends cancels the pending settle and leaves the agent running
 1. [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
 1. [x] Active list screen in the app
 1. [x] App: "Settled sessions" row under the active list opens a list of settled sessions across projects, newest activity first
