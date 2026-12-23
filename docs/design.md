@@ -276,7 +276,8 @@ Connection and version banners run full width under the top bar, as today:
 - **Web:** CSS custom properties on `:root`, with a `prefers-color-scheme: dark` block. Name them
   after the roles in kebab case (`--primary`, `--on-primary`, `--surface-container-high`,
   `--status-waiting-accent`, `--status-waiting-container` and so on) and the radii `--radius-sm`
-  (12), `--radius-md` (16), `--radius-lg` (24) and `--radius-xl` (28). Replace the web app's
-  current `--running`, `--waiting` and `--idle` with the status tones.
+  (12), `--radius-md` (16), `--radius-lg` (24) and `--radius-xl` (28). A `tone-<name>` class
+  sets `--accent`, `--on-accent`, `--container` and `--on-container` for what's inside it. Session
+  cards keep a menu button for the row actions, since a pointer can't always swipe.
 
 The reference mockups are in `docs/mockups/modern-design.html`, option A.

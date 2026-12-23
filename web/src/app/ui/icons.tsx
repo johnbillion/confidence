@@ -39,6 +39,8 @@ const paths = {
   image:
     'M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-4.86 8.86l-3 3.87L9 13.14 6 17h12l-3.86-5.14z',
   dropDown: 'M7 10l5 5 5-5z',
+  play: 'M8 5v14l11-7z',
+  home: 'M12 5.69l5 4.5V18h-2v-6H9v6H7v-7.81l5-4.5M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z',
 } as const;
 
 export type IconName = keyof typeof paths;

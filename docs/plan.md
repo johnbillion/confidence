@@ -81,7 +81,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 1. [x] Android follows the design spec: status colours and shapes in `ui/Theme.kt`; home screen with a collapsing large title, Active and Settled chips, session cards tinted by status with a status shape and tag, and sideways project tiles; session screen with the status under the title, agent options and project as pills under it, filled message bubbles, tool calls as chips, plan cards with progress, approval cards in the waiting colour, and a pill message box that shows focus with an outline
 1. [x] Every session status has its own colour on Android, macOS and web. Running and Background no longer share blue, and Scheduled no longer shares Settled's grey: Background is purple and Scheduled is teal. Running is a fixed blue on Android and macOS instead of the wallpaper or system accent, so nothing can make two statuses match
 1. [ ] macOS app follows the design spec
-1. [ ] Web app follows the design spec
+1. [x] Web app follows the design spec, close to Android in look rather than an exact copy: the spec's colour roles, status tones and radii as CSS custom properties with a dark block; home with a large title, tonal icon buttons, Active and Settled chips, session cards tinted by status with a status shape and tag, and project tiles with a letter badge (in rows that wrap in a wide window); session screen with the status under the title, agent options and project as pills, filled message bubbles, tool calls as chips, file change and plan cards, approval cards in the waiting tone, and a pill message box with a square send button. The large title doesn't collapse on scroll, and session cards keep their menu button
 
 ## Network fault tolerance
 

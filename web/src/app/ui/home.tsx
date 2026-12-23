@@ -5,7 +5,7 @@ import { currentServer, type ServerState } from '../hub.ts';
 import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, SectionTitle, TopBar } from './common.tsx';
 import { useActions, useActionsState, useAppState, useHub, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
-import { ProjectIcon } from './project-icon.tsx';
+import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
 
 /** Sessions that need attention: running, waiting for you and unsettled, newest activity first. */
 export const activeSessions = (server: ServerState) =>
@@ -14,26 +14,46 @@ export const activeSessions = (server: ServerState) =>
 export const settledSessions = (server: ServerState) =>
   server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'settled').sort((a, b) => b.lastActivityAt - a.lastActivityAt);
 
-/** Short labels, because they sit under the icon in the narrow status column. */
+/** The short label in a session card's status tag. */
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
   if (unsent) return 'Draft';
   if (draft) return 'Not sent';
   return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
 }
 
+/** The phrase under a session's title. */
+export function sessionStatusPhrase(s: Session, draft: boolean): string {
+  if (draft) return 'Not sent yet';
+  return {
+    idle: 'Done, not settled',
+    running: 'Running',
+    waiting: 'Waiting for you',
+    background: 'Waiting on background work',
+    settled: 'Settled',
+    error: 'Error',
+    scheduled: 'Scheduled to start',
+  }[s.status];
+}
+
+/** The colour tone for a status, from the design spec. Drafts and settled sessions are neutral. */
+export function statusTone(s: Session, draft: boolean, unsent = false): string {
+  if (draft || unsent) return 'neutral';
+  return { idle: 'unsettled', running: 'running', waiting: 'waiting', background: 'background', settled: 'neutral', error: 'error', scheduled: 'scheduled' }[s.status];
+}
+
 function statusIcon(s: Session, draft: boolean, unsent: boolean): IconName {
   if (unsent) return 'editNote';
   if (draft) return 'cloudUpload';
-  return ({ idle: 'checkCircleOutline', running: 'playCircle', waiting: 'bell', background: 'hourglass', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
+  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
 }
 
-export function SessionStatusColumn({ s, draft, unsent }: { s: Session; draft: boolean; unsent: boolean }) {
-  const tone = unsent || draft ? 'muted' : s.status;
+/** The status icon in its shape. The shape differs by status, so it reads without colour. */
+export function StatusBlob({ s, draft, unsent }: { s: Session; draft: boolean; unsent: boolean }) {
+  const shape = unsent || draft ? 'draft' : s.status === 'background' ? 'running' : s.status;
   return (
-    <div class={`status-column status-${tone}`} data-testid="session-status">
-      <Icon name={statusIcon(s, draft, unsent)} class={!unsent && !draft && s.status === 'waiting' ? 'shake' : undefined} />
-      <span>{sessionStatusLabel(s, draft, unsent)}</span>
-    </div>
+    <span class={`status-blob shape-${shape}`} data-testid="session-status" aria-hidden="true">
+      <Icon name={statusIcon(s, draft, unsent)} size={22} class={!unsent && !draft && s.status === 'waiting' ? 'shake' : undefined} />
+    </span>
   );
 }
 
@@ -50,6 +70,7 @@ export function HomeScreen() {
   return (
     <div class="screen">
       <TopBar
+        large
         title={
           // Only with more than one server does the UI mention servers at all.
           state.servers.length > 1 ? (
@@ -68,42 +89,38 @@ export function HomeScreen() {
           )
         }
       >
-        <IconButton icon="delete" label="Trash" testid="open-trash" onClick={() => nav.go({ name: 'trash' })} />
-        <IconButton icon="settings" label="Settings" testid="open-settings" onClick={() => nav.go({ name: 'settings' })} />
+        <IconButton icon="delete" label="Trash" testid="open-trash" class="tonal" onClick={() => nav.go({ name: 'trash' })} />
+        <IconButton icon="settings" label="Settings" testid="open-settings" class="tonal" onClick={() => nav.go({ name: 'settings' })} />
       </TopBar>
       <ConnectionBanner server={server} />
       <main class="content">
         <FailedActions server={server} />
-        <SectionTitle>Active</SectionTitle>
-        {active.length === 0 && <p class="empty">Nothing running or waiting.</p>}
-        <div class="list">
+        <div class="filter-chips">
+          <span class="filter-chip selected">Active · {active.length}</span>
+          <button type="button" class="filter-chip" data-testid="open-settled" onClick={() => nav.go({ name: 'settled' })}>
+            Settled · {settledSessions(server).length}
+          </button>
+        </div>
+        {active.length === 0 && <p class="empty-card">Nothing running or waiting.</p>}
+        <div class="list cards">
           {active.map((s) => (
             <SwipeableSessionRow key={s.id} s={s} server={server} playsRowMotion />
           ))}
         </div>
-        <button type="button" class="list-item" data-testid="open-settled" onClick={() => nav.go({ name: 'settled' })}>
-          <span class="list-item-text">Settled sessions</span>
-          <span class="list-item-trailing">{settledSessions(server).length}</span>
-        </button>
         <div class="section-row">
           <SectionTitle>Projects</SectionTitle>
           <button type="button" class="text-button" data-testid="add-project" onClick={() => nav.go({ name: 'newProject' })}>
             Add project
           </button>
         </div>
-        <div class="list">
+        <div class="project-tiles">
           {projects.map((p) => {
             const count = server.sessions.filter((s) => s.trashedAt === undefined && (s.projectId === p.id || (p.kind === 'home' && !s.projectId))).length;
             return (
-              <button type="button" key={p.id} class="list-item" data-testid="project-row" onClick={() => nav.go({ name: 'project', projectId: p.id })}>
-                <span class="list-item-leading">
-                  <ProjectIcon project={p} size={32} />
-                </span>
-                <span class="list-item-text">
-                  <span>{p.name}</span>
-                  <small>{p.kind === 'home' ? 'Sessions without a project' : p.path}</small>
-                </span>
-                <span class="list-item-trailing">{count}</span>
+              <button type="button" key={p.id} class="project-tile" data-testid="project-row" title={p.kind === 'home' ? 'Sessions without a project' : p.path} onClick={() => nav.go({ name: 'project', projectId: p.id })}>
+                <ProjectBadge project={p} size={34} />
+                <span class="card-title ellipsis">{p.name}</span>
+                <span class="meta">{count === 1 ? '1 session' : `${count} sessions`}</span>
               </button>
             );
           })}
@@ -128,8 +145,8 @@ export function SettledScreen() {
       <TopBar title="Settled" back />
       <ConnectionBanner server={server} />
       <main class="content">
-        {settled.length === 0 && <p class="empty">No settled sessions.</p>}
-        <div class="list">
+        {settled.length === 0 && <p class="empty-card">No settled sessions.</p>}
+        <div class="list cards">
           {settled.map((s) => (
             <SwipeableSessionRow key={s.id} s={s} server={server} />
           ))}
@@ -194,16 +211,17 @@ export function SessionRow({ s, server, showProject = true, collapses = false }:
   const known = s.trashedAt === undefined && !draft && !unsent;
   const open = () => nav.go(unsent ? { name: 'newSession', draftId: unsent.id, ...(unsent.projectId ? { projectId: unsent.projectId } : {}) } : { name: 'session', sessionId: s.id });
   return (
-    <div class="list-item session-row" data-testid="session-row">
+    <div class={`session-row tone-${statusTone(s, draft, !!unsent)}`} data-testid="session-row">
       <button type="button" class="session-row-main" onClick={open}>
-        <SessionStatusColumn s={s} draft={draft} unsent={!!unsent} />
+        <StatusBlob s={s} draft={draft} unsent={!!unsent} />
         <span class="list-item-text">
-          <span class="session-title">{s.title}</span>
-          <small class="session-sub">
+          <span class="card-title session-title">{s.title}</span>
+          <small class="meta session-sub">
             {showProject && <ProjectIcon project={p} size={14} fallback={false} />}
             {showProject ? `${p?.name ?? 'No project'} · ${ago(s.lastActivityAt)}` : ago(s.lastActivityAt)}
           </small>
         </span>
+        <span class="status-tag">{sessionStatusLabel(s, draft, !!unsent)}</span>
       </button>
       <Menu
         items={rowMenu(s, server, known, collapses, actions, nav)}
@@ -389,7 +407,7 @@ export function SwipeableSessionRow(props: { s: Session; server: ServerState; sh
       onWheel={onWheel}
     >
       {shown && (
-        <div class={`swipe-bg${shown.kind === 'delete' || shown.kind === 'cancel' ? ` swipe-${shown.kind}` : ''}${dx < 0 ? ' swipe-end' : ''}`} data-testid="swipe-bg">
+        <div class={`swipe-bg swipe-${shown.kind}${dx < 0 ? ' swipe-end' : ''}`} data-testid="swipe-bg">
           <Icon name={shown.icon} />
           <span>{shown.label}</span>
         </div>
