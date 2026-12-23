@@ -437,6 +437,21 @@ export class FakeServer implements Transport {
         this.announceChanged('sessions');
         return [{ delivery: 'started' }, null];
       }
+      case 'sessions.runNow': {
+        const x = this.session(req('sessionId'));
+        if (x.trashedAt !== undefined || !x.schedule) throw new OpFail('invalid_input', 'This session has no available scheduled message');
+        const schedule = x.schedule;
+        const { schedule: _schedule, ...rest } = x;
+        const keep = schedule.recurrence && schedule.repeat === 'sameSession' ? { schedule } : {};
+        this.sessions.set(x.id, { ...rest, ...keep, status: 'running' });
+        if (schedule.recurrence && schedule.repeat === 'newSession') {
+          const id = `s-${++this.counter}`;
+          this.sessions.set(id, { ...x, id, status: 'scheduled', lastSequence: 0 });
+        }
+        this.turn(x.id, `run-now-${++this.counter}`, schedule.prompt, {});
+        this.announceChanged('sessions');
+        return [{ session: this.session(x.id) }, null];
+      }
       case 'sessions.stop':
         return [{ forced: false }, null];
       case 'sessions.configure': {

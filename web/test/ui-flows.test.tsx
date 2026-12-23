@@ -1118,3 +1118,35 @@ await run('an existing session row shows unsent text and attachment drafts', asy
   t.hub.saveMessageDraft('fake', id, '');
   await eventually(() => assert.ok(!byTestId('session-row').querySelector('.session-sub')?.textContent?.includes('Draft')));
 });
+
+await run('Run now queues offline then consumes a scheduled one-off on reconnect', async (t) => {
+  await home(t);
+  const id = 'run-now-ui';
+  t.hub.perform('sessions.create', { sessionId: id, prompt: 'run this early', config: { agent: 'fake' }, schedule: { runAt: Date.now() + 3_600_000 } });
+  await eventually(() => assert.equal(t.server.sessions.get(id)?.status, 'scheduled'));
+  t.router.open(`/session/fake/${id}`);
+  await eventually(() => byTestId('schedule-run-now'));
+  t.network.set(Network.offline);
+  fireEvent.click(byTestId('schedule-run-now'));
+  await eventually(() => assert.equal((byTestId('schedule-run-now') as HTMLButtonElement).disabled, true));
+  assert.equal(t.server.sessions.get(id)?.status, 'scheduled');
+  t.network.set(Network.online);
+  await said('run this early');
+  await eventually(() => gone('schedule-card'));
+  assert.equal(t.server.ran.filter(c => c.op === 'sessions.runNow').length, 1);
+});
+
+await run('Run now leaves a same-session repeat at its existing next time', async (t) => {
+  await home(t);
+  const id = 'run-now-repeat';
+  const due = Date.now() + 3_600_000;
+  t.hub.perform('sessions.create', { sessionId: id, prompt: 'report', config: { agent: 'fake' }, schedule: { runAt: due, recurrence: { every: 1, unit: 'day', timeZone: 'UTC' }, repeat: 'sameSession' } });
+  await eventually(() => assert.equal(t.server.sessions.get(id)?.status, 'scheduled'));
+  t.router.open(`/session/fake/${id}`);
+  fireEvent.click(await eventually(() => byTestId('schedule-run-now')));
+  await said('report');
+  await eventually(() => assert.equal(t.hub.state.servers[0]!.sessions.find(s => s.id === id)?.status, 'idle'));
+  byTestId('schedule-card');
+  assert.equal(t.server.sessions.get(id)?.schedule?.runAt, due);
+  assert.equal(t.server.sessions.get(id)?.schedule?.repeat, 'sameSession');
+});
