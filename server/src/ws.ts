@@ -161,6 +161,7 @@ export class Hub {
       type: 'welcome',
       protocol: PROTOCOL_VERSION,
       serverId: this.app.serverId,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       serverName: this.app.settings.get<string>('server.name') || this.app.config.serverName,
       deviceId: caller.kind === 'device' ? caller.deviceId : caller.kind === 'agent' ? `agent:${caller.sessionId}` : 'local',
       user: this.app.ownerLogin,

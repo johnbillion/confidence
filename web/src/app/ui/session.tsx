@@ -153,7 +153,7 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
         <AgentMenu config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
         <button type="button" class="pill" data-testid="schedule-picker" onClick={() => setScheduling(true)}>
           <Icon name="schedule" size={18} />
-          {schedule ? describeChoice(schedule, schedule.afterSettled !== undefined ? settleTarget(server.sessions, schedule.afterSettled) : 'gone') : 'Start now'}
+          {schedule ? describeChoice(schedule, schedule.afterSettled !== undefined ? settleTarget(server.sessions, schedule.afterSettled) : 'gone', server.timeZone) : 'Start now'}
         </button>
         {schedule && <IconButton icon="close" label="Start now instead" testid="schedule-clear" onClick={() => setSchedule(null)} />}
       </div>
@@ -169,7 +169,7 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
         autoFocus
       />
       {scheduling && (
-        <ScheduleDialog initial={schedule ?? defaultChoice()} allowNewSession candidates={candidates} onDismiss={() => setScheduling(false)} onSave={(c) => setSchedule(c)} />
+        <ScheduleDialog serverTimeZone={server.timeZone} initial={schedule ?? defaultChoice()} allowNewSession candidates={candidates} onDismiss={() => setScheduling(false)} onSave={(c) => setSchedule(c)} />
       )}
     </div>
   );
@@ -609,6 +609,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       </div>
       {session.schedule && (
         <ScheduleCard
+          serverTimeZone={server.timeZone}
           onRunNow={() => actions.run('sessions.runNow', { sessionId }, undefined, server.key)}
           runningNow={server.outbox.some(o => o.op === 'sessions.runNow' && o.input.sessionId === sessionId && (o.status === 'queued' || o.status === 'sending'))}
           schedule={session.schedule}
@@ -670,6 +671,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       )}
       {scheduling && (
         <ScheduleDialog
+          serverTimeZone={server.timeZone}
           initial={scheduling.initial}
           allowNewSession={pending}
           candidates={settleCandidates(server.sessions, session.projectId, (id) => id === sessionId || server.draftIds.has(id) || server.sessionDrafts.has(id))}

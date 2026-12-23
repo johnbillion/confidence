@@ -477,6 +477,8 @@ export type WelcomeMessage = {
   protocol: number;
   serverId: string;
   serverName: string;
+  /** Server IANA time zone; clients still format timestamps in their own zone. */
+  timeZone?: string;
   deviceId: string;
   user: string;
 };
@@ -2597,6 +2599,10 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "serverName": {
         "type": "string"
+      },
+      "timeZone": {
+        "type": "string",
+        "description": "Server IANA time zone; clients still format timestamps in their own zone."
       },
       "deviceId": {
         "type": "string"
