@@ -304,6 +304,14 @@ export const handlers: Handlers = {
     return { output: { delivery } };
   },
 
+  'sessions.runNow': async ({ sessionId }, { app }) => {
+    const s = requireSession(app, sessionId);
+    if (s.trashedAt) throw invalid('Restore this session before running its schedule.');
+    if (!s.schedule) throw invalid('This session has no scheduled message.');
+    await app.scheduler.runEarly(sessionId);
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
+  },
+
   'sessions.stop': async ({ sessionId, force }, { app }) => ({ output: { forced: await app.runtime.stop(sessionId, !!force) } }),
 
   'sessions.configure': async ({ sessionId, config }, { app }) => {

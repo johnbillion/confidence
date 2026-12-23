@@ -293,3 +293,5 @@ The reference mockups are in `docs/mockups/modern-design.html`, option A.
 Each fenced code block has a keyboard-accessible Copy button above its contents. It copies the code without fences or the language label and announces success or failure.
 
 Markdown tables have a Maximise table button. It opens the table in a full-window modal with horizontal and vertical scrolling, a Close button, and Escape and backdrop dismissal.
+
+Schedule cards offer Run now beside Edit and Cancel/Stop repeating. It runs the scheduled prompt immediately; repeats retain their next planned occurrence. The button is disabled while that request is queued or sending.
