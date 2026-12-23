@@ -61,6 +61,9 @@ export interface MenuItem {
   disabled?: boolean;
   selected?: boolean;
   header?: boolean;
+  /** A heading inside a section, such as a model tier under Model. */
+  subheader?: boolean;
+  badges?: string[];
   icon?: ComponentChildren;
 }
 
@@ -91,8 +94,8 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
           {props.items.map((item, i) =>
             item === 'divider' ? (
               <hr key={i} />
-            ) : item.header ? (
-              <div key={i} class="menu-header">
+            ) : item.header || item.subheader ? (
+              <div key={i} class={item.subheader ? 'menu-subheader' : 'menu-header'}>
                 {item.label}
               </div>
             ) : (
@@ -112,6 +115,11 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
               >
                 <span class="menu-check">{item.selected ? <Icon name="check" size={18} label="Selected" /> : item.icon}</span>
                 {item.label}
+                {item.badges?.map((b) => (
+                  <span key={b} class="tag-badge">
+                    {b}
+                  </span>
+                ))}
               </button>
             ),
           )}

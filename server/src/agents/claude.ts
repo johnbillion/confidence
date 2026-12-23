@@ -4,6 +4,7 @@ import process from 'node:process';
 import { z } from 'zod';
 import type { AgentConfig, AgentInfo, PlanEntry } from '../generated/protocol.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { claudeModels } from './model-tiers.ts';
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -354,12 +355,7 @@ export const claudeFactory: AgentFactory = {
     id: 'claude',
     name: 'Claude',
     available: true,
-    models: [
-      { id: 'claude-opus-5-5', name: 'Opus 5.5' },
-      { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
-      { id: 'claude-haiku-5-5', name: 'Haiku 5.5' },
-      { id: 'claude-fable-5-2', name: 'Fable 5.2' },
-    ],
+    models: claudeModels,
     efforts,
     canSteer: true,
     canFork: true,

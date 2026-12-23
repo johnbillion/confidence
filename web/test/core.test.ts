@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { FakeClock } from '../src/core/fake-clock.ts';
 import { FakeServer } from '../src/core/fake-server.ts';
 import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, type PairingLink } from '../src/core/links.ts';
+import { modelGroups } from '../src/core/model-groups.ts';
 import { Network } from '../src/core/platform.ts';
 import { PROTOCOL_VERSION, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
 import { buildSessionView } from '../src/core/session-view.ts';
@@ -230,4 +231,22 @@ test('session link: parses, round-trips ids that need encoding, and rejects othe
 
 test('socket address: the web app connects as a web client', () => {
   assert.equal(socketUrl('https://box.t.ts.net:7443'), 'wss://box.t.ts.net:7443/ws?client=web');
+});
+
+test('model groups: by tier in a fixed order, server order inside each, no empty groups', () => {
+  const groups = modelGroups([
+    { id: 'new', name: 'New' },
+    { id: 'small', name: 'Small', tier: 'fast' },
+    { id: 'large', name: 'Large', tier: 'mostCapable', tags: ['Security'] },
+    { id: 'tiny', name: 'Tiny', tier: 'fast' },
+  ]);
+  assert.deepEqual(
+    groups.map((g) => [g.label, g.models.map((m) => m.id)]),
+    [
+      ['Most capable', ['large']],
+      ['Fast and cheap', ['small', 'tiny']],
+      ['Other', ['new']],
+    ],
+  );
+  assert.deepEqual(modelGroups([]), []);
 });

@@ -584,8 +584,19 @@ struct AgentMenu: View {
             if let current, !current.models.isEmpty {
                 Section("Model") {
                     Toggle("Default", isOn: Binding(get: { config.model == nil }, set: { _ in onPatch(AgentConfigPatch(model: "")) }))
-                    ForEach(current.models, id: \.id) { m in
-                        Toggle(m.name, isOn: Binding(get: { m.id == config.model }, set: { _ in onPatch(AgentConfigPatch(model: m.id)) }))
+                }
+                // Menus can't nest sections, so each tier is its own section after Model.
+                ForEach(modelGroups(current.models), id: \.label) { g in
+                    Section(g.label) {
+                        ForEach(g.models, id: \.id) { m in
+                            Toggle(isOn: Binding(get: { m.id == config.model }, set: { _ in onPatch(AgentConfigPatch(model: m.id)) })) {
+                                Text(m.name)
+                                // A second Text is the menu item's subtitle, the native stand-in for badges.
+                                if let tags = m.tags, !tags.isEmpty {
+                                    Text(tags.joined(separator: " · "))
+                                }
+                            }
+                        }
                     }
                 }
             }

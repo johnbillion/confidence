@@ -82,25 +82,42 @@ public struct AgentConfigPatch: Codable, Hashable, Sendable {
     }
 }
 
+/// What a model is good for, used to group the model list. `mostCapable` is the strongest, `balanced` trades some of that for speed and cost, `fast` is fast and cheap.
+public enum ModelTier: String, Codable, Hashable, Sendable, CaseIterable {
+    case mostCapable = "mostCapable"
+    case balanced = "balanced"
+    case fast = "fast"
+}
+
 public struct AgentModel: Codable, Hashable, Sendable {
     public var id: String
     public var name: String
+    /// Missing for a model the server doesn't know yet; clients list it under Other.
+    public var tier: ModelTier?
+    /// Short labels for what the model is especially good at, such as `Security`, shown as badges. Free text, so a new tag needs no client change.
+    public var tags: [String]?
 
-    public init(id: String, name: String) {
+    public init(id: String, name: String, tier: ModelTier? = nil, tags: [String]? = nil) {
         self.id = id
         self.name = name
+        self.tier = tier
+        self.tags = tags
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: ProtocolKey.self)
         id = try c.decode(String.self, forKey: "id")
         name = try c.decode(String.self, forKey: "name")
+        tier = try c.decodeIfPresent(ModelTier.self, forKey: "tier")
+        tags = try c.decodeIfPresent([String].self, forKey: "tags")
     }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: ProtocolKey.self)
         try c.encode(id, forKey: "id")
         try c.encode(name, forKey: "name")
+        try c.encodeIfPresent(tier, forKey: "tier")
+        try c.encodeIfPresent(tags, forKey: "tags")
     }
 }
 
@@ -3915,6 +3932,7 @@ public func reencodeNamedType(_ name: String, _ data: Data, decoder: JSONDecoder
     case "ErrorInfo": return try encoder.encode(decoder.decode(ErrorInfo.self, from: data))
     case "AgentConfig": return try encoder.encode(decoder.decode(AgentConfig.self, from: data))
     case "AgentConfigPatch": return try encoder.encode(decoder.decode(AgentConfigPatch.self, from: data))
+    case "ModelTier": return try encoder.encode(decoder.decode(ModelTier.self, from: data))
     case "AgentModel": return try encoder.encode(decoder.decode(AgentModel.self, from: data))
     case "AgentInfo": return try encoder.encode(decoder.decode(AgentInfo.self, from: data))
     case "ProjectKind": return try encoder.encode(decoder.decode(ProjectKind.self, from: data))
