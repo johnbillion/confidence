@@ -129,15 +129,23 @@ function ProjectRow(props: { p: Project; server: ServerState; on: boolean; onTog
   const { p, on } = props;
   const nav = useNav();
   const actions = useActions();
+  const items: MenuItem[] = [
+    { label: 'New session', icon: <Icon name="add" size={20} />, testid: 'project-new-session', onClick: () => nav.show({ name: 'newSession', projectId: p.id }) },
+  ];
   // "No project" can't be renamed or removed.
-  const edits =
-    p.kind === 'home'
-      ? []
-      : [
-          { label: 'Rename', testid: 'rename-project', onClick: props.onRename },
-          { label: 'Remove', testid: 'remove-project', onClick: () => actions.run('projects.remove', { projectId: p.id }, `Removed ${p.name}`) },
-        ];
-  const context = useContextMenu(() => [{ label: 'New session here', testid: 'project-new-session', onClick: () => nav.show({ name: 'newSession', projectId: p.id }) }, ...edits]);
+  if (p.kind !== 'home') {
+    items.push(
+      { label: 'Rename', icon: <Icon name="edit" size={20} />, testid: 'rename-project', onClick: props.onRename },
+      {
+        label: 'Remove',
+        icon: <Icon name="delete" size={20} />,
+        danger: true,
+        testid: 'remove-project',
+        onClick: () => actions.run('projects.remove', { projectId: p.id }, `Removed ${p.name}`),
+      },
+    );
+  }
+  const context = useContextMenu(() => items);
   return (
     <div class={`project-row${on ? ' selected' : ''}`} onContextMenu={context.onContextMenu}>
       <button
@@ -152,9 +160,7 @@ function ProjectRow(props: { p: Project; server: ServerState; on: boolean; onTog
         <span class="ellipsis">{p.name}</span>
         <span class="meta">{projectSessionCount(props.server, p)}</span>
       </button>
-      {edits.length > 0 && (
-        <Menu items={edits} trigger={(open) => <IconButton icon="moreVert" label={`${p.name} actions`} testid="project-menu" size={20} class="row-menu" onClick={open} />} />
-      )}
+      <Menu items={items} trigger={(open) => <IconButton icon="moreVert" label={`${p.name} actions`} testid="project-menu" size={20} class="row-menu" onClick={open} />} />
       {context.menu}
     </div>
   );
