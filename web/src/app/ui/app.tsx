@@ -17,7 +17,7 @@ import {
   type Nav,
   type Screen,
 } from './context.ts';
-import { HomeScreen, ScheduledScreen, SettledScreen, SnoozedScreen, Sidebar } from './home.tsx';
+import { HomeScreen, SessionListScreen, Sidebar } from './home.tsx';
 import { AddServerScreen, FirstRunScreen, PairOfferDialog } from './pairing.tsx';
 import { deviceName, PlatformContext, usePlatform, type Platform } from './platform.ts';
 import { NewProjectScreen, ProjectScreen, TrashScreen } from './projects.tsx';
@@ -314,11 +314,9 @@ function ScreenView({ screen: s }: { screen: Screen }) {
     case 'trash':
       return <TrashScreen />;
     case 'settled':
-      return <SettledScreen />;
     case 'snoozed':
-      return <SnoozedScreen />;
     case 'scheduled':
-      return <ScheduledScreen />;
+      return <SessionListScreen list={s.name} />;
     case 'settings':
       return <SettingsScreen />;
     case 'undoHistory':

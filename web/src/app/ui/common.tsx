@@ -62,7 +62,7 @@ export interface MenuItem {
   disabled?: boolean;
   selected?: boolean;
   header?: boolean;
-  /** A heading inside a section, such as a model tier under Model. */
+  /** A heading inside a section, such as an agent under Model. */
   subheader?: boolean;
   badges?: string[];
   icon?: ComponentChildren;

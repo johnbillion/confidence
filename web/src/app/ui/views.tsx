@@ -170,7 +170,7 @@ function Column(props: {
   }, [appNav, props.onOpen, props.onClose]);
 
   const needs = sessions.filter((s) => s.status === 'waiting' || s.status === 'error').length;
-  const working = sessions.filter((s) => s.status === 'running' || s.status === 'background').length;
+  const working = sessions.filter((s) => s.status === 'running' || s.status === 'background' || s.status === 'ci').length;
   const listed = openSession && !sessions.includes(openSession) ? [openSession, ...sessions] : sessions;
 
   if (props.folded) {
@@ -217,7 +217,7 @@ function Column(props: {
         <IconButton icon="add" label={`New session in ${p.name}`} testid="column-new-session" size={20} onClick={() => appNav.show({ name: 'newSession', projectId: p.id })} />
         <IconButton icon="chevronLeft" label={`Fold ${p.name}`} testid="fold-column" size={20} onClick={() => props.onFold(true)} />
       </header>
-      <div class={`column-body compact-cards${openSession ? ' has-open' : ''}`}>
+      <div class="column-body compact-cards">
         <NavContext.Provider value={nav}>
           {/* Every session here sits beside the others, so none has a Back button. */}
           <LayoutContext.Provider value={{ wide: true, depth: 1, top: openSession ? { name: 'session', sessionId: openSession.id } : { name: 'home' } }}>
@@ -261,6 +261,7 @@ function laneOf(server: ServerState, s: Session): string {
       return 'needs';
     case 'running':
     case 'background':
+    case 'ci':
       return 'running';
     case 'idle':
       return 'done';

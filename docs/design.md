@@ -58,6 +58,7 @@ base roles.
 | waiting | Waiting, open approvals and questions | light `#A04100`, dark `#FFB59A` | light `#FFFFFF`, dark `#5A1B00` | light `#FFE0D2`, dark `#5C2A10` | light `#3A1200`, dark `#FFDBCB` |
 | running | Running, the unsettle swipe | light `#0B57D0`, dark `#A8C7FA` | light `#FFFFFF`, dark `#062E6F` | light `#D3E3FD`, dark `#0842A0` | light `#041E49`, dark `#D3E3FD` |
 | background | Background | light `#6750A4`, dark `#D0BCFF` | light `#FFFFFF`, dark `#381E72` | light `#EADDFF`, dark `#4F378B` | light `#21005D`, dark `#EADDFF` |
+| ci | Waiting for CI | light `#005AC1`, dark `#ADC6FF` | light `#FFFFFF`, dark `#002E69` | light `#D8E2FF`, dark `#004494` | light `#001A41`, dark `#D8E2FF` |
 | unsettled | Idle (done, not settled), the settle swipe | light `#2E7D32`, dark `#8FD894` | light `#FFFFFF`, dark `#003910` | light `#D9F2DC`, dark `#1F4D27` | light `#0B2E10`, dark `#C8F0CB` |
 | scheduled | Scheduled | light `#3F6766`, dark `#A6CDCB` | light `#FFFFFF`, dark `#0D3533` | light `#DCEBE9`, dark `#2A3F3E` | light `#102624`, dark `#D2E8E6` |
 | error | Error, the delete swipe | `error` | `onError` | `errorContainer` | `onErrorContainer` |
@@ -86,7 +87,9 @@ so the status still reads without colour:
 | Status | Shape | Icon |
 | --- | --- | --- |
 | Waiting | Circle with the bottom-start corner at 15% (a speech bubble) | Bell (shakes every 6 s) |
-| Running, Background | Circle with the top-start corner at 15% | Play, hourglass for Background |
+| Running | Circle with the top-start corner at 15% | Play |
+| Background | Rounded square, radius 28%, with a dashed inner outline | Hourglass |
+| CI | Square with alternating 4 and 12 corners | Checks |
 | Idle (unsettled) | Rounded square, radius 16 | Check outline |
 | Error | Rounded square, radius 8 | Error |
 | Settled | Circle | Filled check |
@@ -146,6 +149,12 @@ Scheduled sessions that haven't started stay out of the Active list. While there
 sidebar's segmented control gains a Scheduled segment after Active. The project columns view
 leaves them out too; the status board keeps them in its Not started lane.
 
+Snoozed sessions leave the Active list too. While there are any, a "Snoozed · n" chip and sidebar
+segment before Settled open the Snoozed list (next to wake first).
+
+Each list has pinned sessions first, then the latest user interaction (creation, message, answer or
+Run now). Agent output and automatic scheduled runs don't change the order.
+
 ### Session card
 
 A full-width card, `large` shape, filled with the tone's `container`:
@@ -153,10 +162,26 @@ A full-width card, `large` shape, filled with the tone's `container`:
 ```
 [status shape 44]  Title (card title, onContainer, one line)      [Status tag]
                    ◧ project · 2m ago (meta)
+                   You: latest prompt
+                   Short activity summary
 ```
 
+- The prompt and activity lines are always there, so the height never changes as the agent works.
+  Each is cut with an ellipsis and shows its full text on hover. Tool output, diffs and reasoning
+  are left out.
+- A pinned session has a small pin before its title.
+- An unread session (a turn ended since it was last opened) has an 8 `primary` dot before the title,
+  which is extra bold (800). Screen readers hear "Unread". Settled and scheduled sessions never show
+  as unread.
+- A session that was never sent says "Draft" in place of the time, and its menu has Discard, which
+  asks first. One with an unsent message says "Draft" beside its time.
+- A snoozed session says "Snoozed until Tomorrow, 09:00" in place of its time.
+- The row menu has Pin or Unpin, Mark as unread or Mark as read, and Snooze… or Unsnooze, as well as
+  the session actions. Pinning and marking have no Undo, since the opposite item reverses them.
+
 - The status tag is a `small` pill: `surface` at 70% opacity, label SemiBold, in `onContainer`.
-  It uses the short label from [Status text](#status-text).
+  It uses the short label from [Status text](#status-text). The background tag is at most 9.5rem
+  wide and wraps.
 - The project icon and name are left out in a project's own session list.
 - The whole card is the click target.
 - Swiping a card (by touch, mouse drag or a sideways trackpad scroll) shows the swipe action's
@@ -164,6 +189,18 @@ A full-width card, `large` shape, filled with the tone's `container`:
 - Removing a card collapses its height and margins over 250 ms.
 - The sidebar of a wide window (at least 900 wide) uses the same card at a smaller size: a 20
   shape, a 32 status shape, and 6 between cards. Selection adds a 2 `primary` outline.
+
+### Snooze dialog
+
+Later today (three hours on, on the hour, only while that is still today), Tomorrow (09:00) and Next
+week (Monday 09:00) are full-width buttons in `surfaceContainerHigh` with the time on the right. A
+date field, a time field and Snooze follow.
+
+### Menus
+
+Browser menus are native popovers in the top layer, anchored to their trigger with CSS anchor
+positioning. A right-click menu opens at the pointer, kept inside the window. Escape, a click outside
+or a pick closes a menu. The Mac app shows native menus instead.
 
 ### Project tile
 
@@ -256,6 +293,16 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
   (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
   word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
   Tool output uses a native disclosure; its summary toggles it with a tap, Enter or Space.
+- **Web searches:** the row's label is the query. While the search runs, a 16 magnifying glass pans 2
+  left and right over 1.6 seconds in place of the spinner. Open, it shows the search mode, linked page
+  titles with their site names, and the summary as Markdown.
+- **Code blocks** have a Copy button above the code. It leaves out the fences and the language label,
+  and says whether it copied.
+- **Tables** have a Maximise table button, which opens the table in the same viewer as a full-screen
+  image. The table sits below the close button in a centred `surfaceContainerLowest` panel with a 1
+  `outlineVariant` border, 12 radius and 12 padding, at least 12 from the window's edges. The panel is
+  as big as the table needs and scrolls both ways when it doesn't fit. Escape or a tap on the backdrop
+  closes it; a tap on the table doesn't.
 - **Images and videos:** files sent with a message, images in tool results (below the activity bubble)
   and Markdown images or links to an image or video file on the server show inline, up to 300
   wide and 320 tall, `small` shape with a 1 `outlineVariant` border on `surfaceContainerHigh`.
@@ -273,7 +320,8 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
   "Waiting for you."): centred label text in `onSurfaceVariant`, up to 560 wide, with no bubble.
   Errors are in `error` with an error icon before the text. The CI and background work notes have
   three 5 dots before the text, in the status tone's `accent`, that rise and brighten in turn every
-  1.4 seconds. They stay still when reduced motion is enabled.
+  1.4 seconds. They stay still when reduced motion is enabled. These notes say what the agent waits
+  for and that it continues when that finishes.
 
 ### Approval and question card
 
@@ -350,6 +398,21 @@ In the wide layout the bar sits at the bottom of the sidebar, above a 1 `outline
 On narrow screens, including the phone app, it is the last thing in the home screen's list,
 under the projects, since the bottom edge belongs to the New session button.
 
+### Schedule card
+
+Above the composer, it says when the prompt runs, with Run now, Edit, and Cancel or Stop repeating.
+Run now sends the prompt at once and a repeat keeps its next run. It is disabled while that request
+is queued or sending.
+
+### Settings
+
+Settings with a fixed set of values use native selects. The picker for a session to wait for uses
+native radio inputs in clickable rows.
+
+Paired servers have Disconnect, except the server that serves the web app. A disconnected server
+stays listed with Reconnect, in Settings and on the first-run screen, and keeps its drafts and queued
+messages.
+
 ### Usage limit card
 
 When a session's latest turn failed because the agent's account ran out of usage, a card like
@@ -376,7 +439,7 @@ can't read a reset time for the others.
 | Running | Running | Running |
 | Waiting | Waiting | Waiting for you |
 | Background | Background work | Waiting on background work |
-| Background, known work | Waiting for tests, a build, 3 subagents… | The same as the label |
+| Background, known work | Waiting for tests, a build, 3 subagents, or a mix ("tests and 2 subagents"; the rest is "other work") | The same as the label |
 | CI | Waiting for CI | Waiting for CI checks |
 | Settled | Settled | Settled |
 | Error | Error | Error |
@@ -393,7 +456,7 @@ can't read a reset time for the others.
   sets `--accent`, `--on-accent`, `--container` and `--on-container` for what's inside it. Session
   cards keep a menu button for the row actions, since a pointer can't always swipe. A window at
   least 900 wide has a sidebar (`surfaceContainerLow`, 320 to 400 wide) beside the open screen:
-  Active and Settled as a segmented control, the smaller session
+  the session lists as a segmented control, the smaller session
   cards without the status tag, and projects as rows. The New session button sits under the sidebar
   header.
 - **Views in a wide window:** a segmented switch of three icon buttons (List, Project columns,
@@ -411,7 +474,7 @@ can't read a reset time for the others.
     their size. A folded column is a 56-wide rail with the badge, each session's status shape at
     30, and the name running up the rail.
   - **Status board:** four lanes, the same as columns: Needs you (waiting and error), Running
-    (running and background), Done, not settled, and Not started (scheduled, drafts and not
+    (running, background and CI), Done, not settled, and Not started (scheduled, drafts and not
     sent). Each lane head has a dot in its tone and a count. Cards are the smaller cards with the
     project.
   - Other screens (and every session, on the board) open in a pane on the right, up to 680 wide,
@@ -422,43 +485,3 @@ can't read a reset time for the others.
   for switches and inputs.
 
 The reference mockups are in `docs/mockups/modern-design.html`, option A.
-
-Each fenced code block has a keyboard-accessible Copy button above its contents. It copies the code without fences or the language label and announces success or failure.
-
-Markdown tables have a Maximise table button. It opens the table in the same viewer as a full-screen image: a 90% black backdrop with a round close button at the top end. The table sits below the button in a centred `surfaceContainerLowest` panel with a 1 `outlineVariant` border, 12 radius and 12 padding, at least 12 from the window's edges. The panel is as big as the table needs and scrolls both ways when the table doesn't fit. Escape or a tap on the backdrop closes it; a tap on the table doesn't.
-
-Unsent session rows show Draft in place of a date and offer Discard with confirmation in their menu. Existing sessions with unsent text or attachments show Draft beside their date, preserving the session’s status tag.
-
-Schedule cards offer Run now beside Edit and Cancel/Stop repeating. It runs the scheduled prompt immediately; repeats retain their next planned occurrence. The button is disabled while that request is queued or sending.
-
-Settings offers Disconnect for paired servers, including the last native server. The web app omits it for its serving origin. Disconnected servers stay in local history with Reconnect in settings and the first-run screen, preserving drafts and queued messages as an undoable connection change.
-
-Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. When the server knows what the work is, the tag, subtitle, note and activity line name it instead: “Waiting for tests”, “Waiting for a build”, “Waiting for 3 subagents”, or a mix such as “Waiting for tests and 2 subagents”. Untyped work in a mix is “other work”. The tag is at most 9.5rem wide and wraps. Running retains its circular shape.
-
-Browser menus use native popovers in the top layer, anchored to their trigger with CSS anchor positioning. Pointer context menus keep their clamped screen position. Escape, outside click and selection dismiss menus; macOS retains native application menus. Screen tests use a test-only popover shim; real top-layer rendering and dismissal are covered in Chromium.
-Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.
-
-Session rows reserve two compact lines beneath the project/date: the latest prompt and a short activity summary. Each line truncates with an ellipsis and exposes its full compact text on hover. The height never changes as agents work. Activity updates are coalesced server-side to at most once per second; raw tool output, diffs and reasoning are excluded. Waiting, finished, settled, failed, scheduled and background states use explicit phrases. The same two-line structure fits narrow screens and the sidebar.
-
-Pinned sessions appear first in each session list with a small pin beside the title. Pin and Unpin live in the row menu, sync across devices and work offline. They have no Undo and no confirmation, since the menu's opposite item reverses them. Within each group, user-interaction ordering stays stable.
-
-Unread sessions (a turn ended since the session was last opened) have an 8px `primary` dot before the title, and the title is extra bold (800). Screen readers hear "Unread". Settled and scheduled sessions never show as unread. The row menu has Mark as unread, or Mark as read on an unread row, both without Undo.
-
-Snooze… in the row menu of an unsettled session opens a dialog with Later today (three hours on, on the hour, only while that is still today), Tomorrow (09:00) and Next week (Monday 09:00) as full-width buttons in `surfaceContainerHigh` with the time on the right, then a date and a time field and Snooze. A snoozed session leaves the Active list. While any are snoozed, a "Snoozed · n" chip on the home screen opens the Snoozed list (next to wake first), and the sidebar's segmented control gains a Snoozed segment between Active and Settled. A snoozed row says "Snoozed until Tomorrow, 09:00" in place of its time, and its menu has Unsnooze.
-
-WebSearch chips use the query as their title. While Claude or Codex web search runs, a 16px magnifying glass pans gently 2px left and right over 1.6 seconds. It stays still when reduced motion is enabled. Expanded results show the search mode, linked page titles with their site names, and the summary as Markdown. Links stay outside the disclosure summary so they can be selected and opened independently.
-
-Settings with a fixed set of values use native selects. The schedule session picker uses native
-radio inputs with clickable row labels and browser-provided arrow-key navigation.
-
-CI waits use a blue tone (light accent #005AC1, container #D8E2FF; dark accent #ADC6FF, container #004494), a checks icon in a badge with alternating 4px and 12px corners, and “Waiting for CI”. The subtitle and chat note explain that checks are pending and the agent continues when they finish.
-
-
-Server-side workflow watches use the same CI badge, label and session note as native CI waits,
-for every agent provider. An active turn or a request for the user's input takes precedence.
-At rest, any pending workflow watch keeps the session in CI; finishing or cancelling the last
-one restores other native background work or idle. Pending watches restore CI after a restart
-even when no agent process survived. A completed watch can start its follow-up turn from CI;
-it waits for native background tasks rather than treating its own CI badge as a blocker.
-The result Confidence sends the agent to start that turn isn't shown in the chat or the session
-preview, since the user didn't write it. Only the agent's reply appears.
