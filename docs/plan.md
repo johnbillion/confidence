@@ -163,7 +163,7 @@ The client tells these apart and shows each plainly:
 
 ## Undo and confirmation
 
-Every destructive action can be undone, and anything that destroys data for good asks “Are you sure?” first. This is part of the acceptance criteria for every feature. Actions that create something, such as creating a project or a session, need no undo, as long as what they create can be deleted or archived.
+Every destructive action can be undone, and anything that destroys data for good asks “Are you sure?” first. This is part of the acceptance criteria for every feature. Actions that create something, such as creating a project or a session, need no undo, as long as what they create can be deleted or archived. Toggles that lose nothing, such as pinning a session or marking it read or unread, need no undo either.
 
 | Kind | Examples | Rule |
 | --- | --- | --- |
@@ -467,7 +467,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] Deep links to sessions: a `confidence://session?server=<server id>&id=<session id>` link opens a session in the app. `sessions.get` returns the link, so agents can hand it out, and a session's menu has Copy link. A link for a server the phone isn't paired with says so; with only one server paired, any link opens on it, since a server added by address may have a different key
 1. [x] Unsettled sessions show whether they are read or unread ([#81](https://github.com/johnbillion/confidence/issues/81)). The server marks a session `unread` when a turn ends while no device in use has it on screen (from presence), and read when a device starts showing it. Opening a session also sends `sessions.unread` with `unread: false`, so opening it offline counts. Unread rows have a dot before a bolder title
 1. [x] A turn that leaves a session waiting on CI or background work doesn't mark it unread, since there is nothing to do yet
-1. [x] Mark an unsettled session as unread from its menu, with Undo (`sessions.unread`); Mark as read takes its place on an unread one, without Undo
+1. [x] Mark an unsettled session as unread from its menu (`sessions.unread`); Mark as read takes its place on an unread one. Neither has Undo
 1. [x] Snooze an unsettled session until a chosen date and time (`sessions.snooze`, reversible): Later today, Tomorrow, Next week or a picked date and time. It leaves the Active list (and the `active` view of `sessions.list`) and comes back unread at that time; the scheduler's timer wakes it, so a restart doesn't lose it. Sending a message or settling ends a snooze, and Unsnooze in the row menu ends it early. Snoozed sessions are listed under a Snoozed chip on the home screen, or a Snoozed tab in the sidebar, while there are any, with "Snoozed until …" in place of the time
 1. Tracked in [Order sessions by the user’s latest interaction](https://github.com/johnbillion/confidence/issues/82).
 
@@ -623,6 +623,7 @@ To be added from the owner’s list.
 1. [x] Usage bar entries are always open, with no toggle, and sit in two columns when there's room. Each window's line gives the time to its reset ("resets in 2 hours") instead of the day and clock time, which shows on hover, and leaves out the percentage left when the window has a ring
 1. [x] After an agent update installs, the server forgets the agent's cached info (models, default model, usage), so a new version's models show at once instead of up to a minute later. If that agent is the default agent and the default model (`defaults.model`) is set, it moves to the newest model of the same line in the new list, such as `claude-opus-5-5` to `claude-opus-5-6` or `gpt-6.1-sol` to `gpt-6.2-sol`. A line is the id without its version numbers and any date snapshot. An empty default model already follows the agent's own default and is left alone, as is a failed update
 1. Tracked in [Add pinned sessions](https://github.com/johnbillion/confidence/issues/99).
+1. [x] Pinning, unpinning and marking a session read or unread have no Undo and no confirmation (`sessions.pin` and `sessions.unread` are `change` operations): the same menu reverses them
 1. Tracked in [Reload open web clients when a newer build is available](https://github.com/johnbillion/confidence/issues/100).
 1. Tracked in [Improve draft indicators and draft session menu actions](https://github.com/johnbillion/confidence/issues/101).
 1. Tracked in [Improve draft indicators and draft session menu actions](https://github.com/johnbillion/confidence/issues/101).

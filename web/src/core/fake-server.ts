@@ -591,7 +591,7 @@ export class FakeServer implements Transport {
         const pinned = i.pinned === true;
         const updated = { ...x, pinned };
         this.sessions.set(x.id, updated);
-        return [{ session: updated }, !!x.pinned === pinned ? null : [{ sessionId: x.id, pinned: !!x.pinned }, pinned ? 'Pinned' : 'Unpinned']];
+        return [{ session: updated }, null];
       }
       case 'sessions.unread': {
         const x = this.session(req('sessionId'));
@@ -599,7 +599,7 @@ export class FakeServer implements Transport {
         if (unread && (x.trashedAt !== undefined || x.status === 'settled' || x.status === 'scheduled')) throw new OpFail('invalid_input', 'Only an unsettled session can be marked unread');
         const updated = { ...x, unread };
         this.sessions.set(x.id, updated);
-        return [{ session: updated }, !unread || x.unread ? null : [{ sessionId: x.id, unread: false }, `Marked ${x.title} unread`]];
+        return [{ session: updated }, null];
       }
       case 'sessions.snooze': {
         const x = this.session(req('sessionId'));
