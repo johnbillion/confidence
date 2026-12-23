@@ -217,3 +217,16 @@ test('WebSearch cards use query, mode and structured linked results',()=>{
  const call=events.find(e=>e.type==='toolCall');assert.ok(call?.type==='toolCall');assert.equal(call.title,'Preact hooks');assert.equal(call.searchMode,'Only preactjs.com');
  const result=events.find(e=>e.type==='toolResult');assert.ok(result?.type==='toolResult');assert.equal(result.searchResults?.[0]?.title,'Hooks');assert.equal(result.output,'**Use hooks.**');
 });
+
+test('CI waits downgrade to background when checks finish, then idle', () => {
+  const { host } = fakeHost();
+  const changes: unknown[] = [];
+  host.backgroundWork = (active, reason) => { changes.push([active, reason]); };
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'checks' }, { task_id: 'build' }]));
+  agent.waitFor(['build']);
+  agent.waitFor(['checks'], 'ci');
+  feed(agent, tasksChanged([{ task_id: 'build' }]));
+  feed(agent, tasksChanged([]));
+  assert.deepEqual(changes, [[true, undefined], [true, 'ci'], [true, undefined], [false, undefined]]);
+});

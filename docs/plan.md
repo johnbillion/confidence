@@ -809,3 +809,5 @@ None at the moment.
 Usage reset scheduling: resolve Claude and Codex subscription periodic/weekly reset
 metadata into a persistent one-off start. Unknown boundaries fail explicitly;
 other exhausted windows delay the start. See [integration details](usage-reset-scheduling.md).
+
+- CI waiting: Claude can mark awaited tasks with `reason: ci` in `wait_for_tasks`. While any of those tasks remain, the resting status is `ci`, with the same lifecycle and restart recovery as `background`. Other background tasks continue to count after CI finishes.

@@ -22,7 +22,7 @@ export const settledSessions = (server: ServerState) =>
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
   if (unsent) return 'Draft';
   if (draft) return 'Not sent';
-  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background work', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
+  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background work', ci: 'Waiting for CI', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
 }
 
 /** The phrase under a session's title. */
@@ -33,6 +33,7 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
     running: 'Running',
     waiting: 'Waiting for you',
     background: 'Waiting on background work',
+    ci: 'Waiting for CI checks',
     settled: 'Settled',
     error: 'Error',
     scheduled: 'Scheduled to start',
@@ -42,13 +43,13 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
 /** The colour tone for a status, from the design spec. Drafts and settled sessions are neutral. */
 export function statusTone(s: Session, draft: boolean, unsent = false): string {
   if (draft || unsent) return 'neutral';
-  return { idle: 'unsettled', running: 'running', waiting: 'waiting', background: 'background', settled: 'neutral', error: 'error', scheduled: 'scheduled' }[s.status];
+  return { idle: 'unsettled', running: 'running', waiting: 'waiting', background: 'background', ci: 'ci', settled: 'neutral', error: 'error', scheduled: 'scheduled' }[s.status];
 }
 
 function statusIcon(s: Session, draft: boolean, unsent: boolean): IconName {
   if (unsent) return 'editNote';
   if (draft) return 'cloudUpload';
-  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
+  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', ci: 'checks', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
 }
 
 /** The status icon in its shape. The shape differs by status, so it reads without colour. */

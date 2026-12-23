@@ -1260,3 +1260,15 @@ await run('enum settings use a labelled native select and save the chosen value'
   fireEvent.change(select, { target: { value: 'codex' } });
   await eventually(() => assert.equal(t.server.settings.get('server:defaults.agent'), 'codex'));
 });
+
+await run('ci work has a distinct row shape, explicit label and explanatory session note', async (t) => {
+  await home(t);
+  t.server.sessions.set('ci-test', { id: 'ci-test', title: 'Watching tests', status: 'ci', config: { agent: 'fake' }, createdAt: 1, lastActivityAt: 1, lastSequence: 0 });
+  t.server.announceChanged('sessions');
+  const row = await eventually(() => byTestId('session-row'));
+  assert.ok(row.querySelector('.shape-ci'));
+  assert.ok(row.textContent?.includes('Waiting for CI'));
+  fireEvent.click(row.querySelector('.session-row-main')!);
+  await eventually(() => byTestId('ci-note'));
+  assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting for CI checks'));
+});

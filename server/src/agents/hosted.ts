@@ -34,7 +34,7 @@ export type HostEvent =
   | { kind: 'emit'; body: EventBody; ref?: string }
   | { kind: 'approval'; id: string; request: ApprovalRequest }
   | { kind: 'turnEnded'; outcome: TurnOutcome; error?: string; usageLimit?: UsageLimitHit }
-  | { kind: 'background'; active: boolean }
+  | { kind: 'background'; active: boolean; reason?: 'ci' }
   | { kind: 'titled'; title: string }
   | { kind: 'exited'; detail: string };
 
@@ -46,6 +46,7 @@ export interface Hello {
   canSteer: boolean;
   native?: string;
   background: boolean;
+  backgroundReason?: 'ci';
   /** What the previous server left with the host when it detached. Handed over once. */
   state?: unknown;
   /** Approvals the previous server already saw and that are still unanswered. */
@@ -212,7 +213,7 @@ export class RemoteAgent implements AgentAdapter {
         host.turnEnded(e.outcome, e.error, e.usageLimit);
         break;
       case 'background':
-        host.backgroundWork(e.active);
+        host.backgroundWork(e.active, e.reason);
         break;
       case 'titled':
         host.titled(e.title);

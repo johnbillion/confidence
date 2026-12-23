@@ -41,6 +41,7 @@ class Run {
   turnActive = false;
   /** The adapter reported background work. Only meaningful while `adapter` is set. */
   background = false;
+  backgroundReason?: 'ci';
   turnId = '';
   stopTimer: unknown = null;
   /** The agent settled its own session; the agent stops once this turn ends. */
@@ -121,7 +122,7 @@ export class Runtime {
 
   /** The status when no turn is running and nothing waits for the user. */
   private restingStatus(run: Run): Session['status'] {
-    return run.adapter && run.background ? 'background' : 'idle';
+    return run.adapter && run.background ? run.backgroundReason === 'ci' ? 'ci' : 'background' : 'idle';
   }
 
   /** The question the agent's last reply ended with, asked in plain text rather than with its question tool. */
@@ -140,7 +141,7 @@ export class Runtime {
   private updateRestingStatus(sessionId: string, run: Run) {
     if (run.turnActive || run.approvals.size) return;
     const status = this.session(sessionId).status;
-    if (status !== 'idle' && status !== 'background') return;
+    if (status !== 'idle' && status !== 'background' && status !== 'ci') return;
     const next = this.restingStatus(run);
     if (next !== status) this.setStatus(sessionId, next);
   }
@@ -171,9 +172,10 @@ export class Runtime {
         if (self && !isCurrent(self)) return;
         void this.turnEnded(sessionId, outcome, error, usageLimit);
       },
-      backgroundWork: (active) => {
+      backgroundWork: (active, reason) => {
         if (self && !isCurrent(self)) return;
         run.background = active;
+        run.backgroundReason = reason;
         this.updateRestingStatus(sessionId, run);
       },
       titled: (title) => {
@@ -209,6 +211,7 @@ export class Runtime {
   private createAdapter(sessionId: string, run: Run, agentId: string): AgentAdapter {
     const factory = this.deps.factory(agentId);
     run.background = false;
+    run.backgroundReason = undefined;
     if (!factory) throw new OpError('invalid_input', `Unknown agent ${agentId}`);
     const host = this.host(sessionId, run) as AgentHost & { bind(a: AgentAdapter): void };
     const hosts = this.deps.hosts;
@@ -527,6 +530,7 @@ export class Runtime {
     run.adapter = agent;
     run.adapterAgent = agent.agentId;
     run.background = hello.background;
+    run.backgroundReason = hello.backgroundReason;
     const saved = hello.state as SavedRun | undefined;
     if (saved) {
       run.turnActive = saved.turnActive;
@@ -559,7 +563,7 @@ export class Runtime {
       this.emit(sessionId, { type: 'notice', level: 'warning', text: 'The agent stopped while the server restarted' });
       this.emit(sessionId, { type: 'turnEnded', turnId: open.turnId, outcome: 'interrupted', error: 'The server stopped' });
     }
-    if (session.status === 'running' || session.status === 'waiting' || session.status === 'background') this.deps.store.updateSession(sessionId, { status: 'idle' });
+    if (session.status === 'running' || session.status === 'waiting' || (session.status === 'background' || session.status === 'ci')) this.deps.store.updateSession(sessionId, { status: 'idle' });
   }
 
   /**
