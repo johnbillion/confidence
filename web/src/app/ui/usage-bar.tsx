@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AgentInfo, AgentUsageWindow, StorageSpace } from '../../core/protocol.ts';
-import { accountWindow, agentsWithUsage, bytes, left, pace, paceName, percent, percentLevel, storagePercent, timeUntil, usageLevel, windowName, type Pace } from '../../core/usage.ts';
+import { accountWindow, agentsWithUsage, bytes, left, pace, paceName, percent, percentLevel, storageLow, storagePercent, timeUntil, usageLevel, windowName, type Pace } from '../../core/usage.ts';
 import { cachedAgents, cachedTempStorage, type ServerState } from '../hub.ts';
 import { useAppState, useHub } from './context.ts';
 import { describeTime } from './schedule.tsx';
@@ -157,7 +157,8 @@ export function UsageBar({ server }: { server: ServerState }) {
   const all = cachedAgents(state, server.key);
   const agents = agentsWithUsage(all);
   const updates = all.filter((a) => a.update);
-  const storage = cachedTempStorage(state, server.key);
+  const temp = cachedTempStorage(state, server.key);
+  const storage = temp && storageLow(temp) ? temp : undefined;
   if (!agents.length && !updates.length && !storage) return null;
   return (
     <footer class="usage-bar" data-testid="usage-bar">
