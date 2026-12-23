@@ -1398,6 +1398,7 @@ await run('background work has a distinct row shape, explicit label and explanat
   assert.ok(row.textContent?.includes('Background work'));
   fireEvent.click(row.querySelector('.session-row-main')!);
   await eventually(() => byTestId('background-note'));
+  assert.equal(byTestId('background-note').querySelectorAll('.waiting-dots.tone-background').length, 1);
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
 });
 
@@ -1486,7 +1487,11 @@ await run('native chat disclosures keep their open state as content streams', as
   t.server.emit(id, { type: 'reasoning', itemId: 'reason-1', text: 'Considering the files' });
   t.server.emit(id, { type: 'toolCall', itemId: 'tool-1', name: 'Bash', title: 'List files' });
   const tool = await eventually(() => byTestId('tool')) as HTMLDetailsElement;
-  const reasoning = screen.getByText('Thinking…').parentElement as HTMLDetailsElement;
+  const reasoning = byTestId('reasoning') as HTMLDetailsElement;
+  const activity = byTestId('activity') as HTMLDetailsElement;
+  assert.equal(activity.tagName, 'DETAILS');
+  assert.equal(activity.open, false);
+  activity.open = true;
   assert.equal(tool.tagName, 'DETAILS');
   assert.equal(reasoning.tagName, 'DETAILS');
   assert.equal(tool.open, false);
@@ -1501,6 +1506,56 @@ await run('native chat disclosures keep their open state as content streams', as
   assert.equal(reasoning.open, true);
   assert.match(reasoning.textContent ?? '', /Considering the files carefully/);
   assert.equal(tool.classList.contains('tool-error'), true);
+  t.server.emit(id, { type: 'toolCall', itemId: 'tool-2', name: 'Read', title: 'a.ts' });
+  await eventually(() => assert.equal(allTestIds('tool').length, 2));
+  assert.equal(allTestIds('activity').length, 1);
+  assert.equal(activity.isConnected && activity.open, true);
+});
+
+await run('activity between messages is one bubble that says what is running, then what was done', async (t) => {
+  await startSession('group it');
+  await said('group it');
+  const id = [...t.server.sessions.keys()][0]!;
+  const label = () => byTestId('activity-text').textContent;
+  t.server.emit(id, { type: 'turnStarted', turnId: 't-group' });
+  t.server.emit(id, { type: 'reasoning', itemId: 'r', text: 'Hmm' });
+  await eventually(() => assert.equal(label(), 'Thinking…'));
+  t.server.emit(id, { type: 'toolCall', itemId: 'a', name: 'Read', title: '/p/a.ts' });
+  await eventually(() => assert.equal(label(), '/p/a.ts'));
+  t.server.emit(id, { type: 'toolResult', itemId: 'a', output: 'text' });
+  t.server.emit(id, { type: 'plan', entries: [{ text: 'One', status: 'completed' }, { text: 'Two', status: 'pending' }] });
+  t.server.emit(id, { type: 'toolCall', itemId: 'b', name: 'Bash', title: 'Run tests' });
+  t.server.emit(id, { type: 'toolResult', itemId: 'b', output: 'no', isError: true });
+  t.server.emit(id, { type: 'message', itemId: 'done', text: 'All done' });
+  await eventually(() => assert.equal(label(), 'Read 1 file, ran 1 command'));
+  assert.match(byTestId('activity-plan').textContent ?? '', /1 of 2$/);
+  assert.equal(byTestId('activity-failed').textContent, '1 failed');
+  assert.equal(allTestIds('activity').length, 1);
+  absent(byTestId('activity').querySelector('[data-testid="assistant-message"]'), 'agent message in the activity bubble');
+});
+
+await run('a permission request is a waiting card on the agent side, outside the activity bubble', async (t) => {
+  await startSession('ask me');
+  await said('ask me');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'toolCall', itemId: 'a', name: 'Bash', title: 'Clean up' });
+  t.server.emit(id, { type: 'approvalRequested', requestId: 'q', kind: 'command', title: 'Run rm?', options: [{ id: 'allow', label: 'Allow', kind: 'allow' }] });
+  const card = await eventually(() => byTestId('approval'));
+  assert.deepEqual([...card.classList], ['approval', 'tone-waiting']);
+  assert.equal(card.closest('.row')?.classList.contains('row-agent'), true);
+  assert.equal(card.closest('.activity') === null, true);
+});
+
+await run('a failed turn shows as a centred error with a link',async (t) => {
+  await startSession('break it');
+  await said('break it');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'turnStarted', turnId: 't-fail' });
+  t.server.emit(id, { type: 'turnEnded', turnId: 't-fail', outcome: 'failed', error: 'See https://example.com/limit' });
+  const link = await eventually(() => screen.getByText('https://example.com/limit'));
+  const row = link.closest('.chat-status')!;
+  assert.equal(row.classList.contains('error-text'), true);
+  assert.equal(row.querySelector('[role="img"]')?.getAttribute('aria-label'), 'Error');
 });
 
 await run('enum settings use a labelled native select and save the chosen value', async (t) => {
@@ -1521,5 +1576,6 @@ await run('ci work has a distinct row shape, explicit label and explanatory sess
   assert.ok(row.textContent?.includes('Waiting for CI'));
   fireEvent.click(row.querySelector('.session-row-main')!);
   await eventually(() => byTestId('ci-note'));
+  assert.equal(byTestId('ci-note').querySelectorAll('.waiting-dots.tone-ci').length, 1);
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting for CI checks'));
 });

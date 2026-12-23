@@ -71,10 +71,10 @@ Corner radii, in CSS px.
 
 | Token | Radius | Used for |
 | --- | --- | --- |
-| `extraSmall` | 8 | Small inline elements |
-| `small` | 12 | Pills, chips, tool chips, status tags, code blocks inside cards, attachments |
-| `medium` | 16 | Buttons on cards, the send button, file change cards |
-| `large` | 24 | Session cards, project tiles, approval cards, plan cards, empty-state cards |
+| `extraSmall` | 8 | Small inline elements, rows in the activity bubble |
+| `small` | 12 | Pills, chips, the activity bubble, status tags, code blocks inside cards, attachments |
+| `medium` | 16 | Buttons on cards, the send button |
+| `large` | 24 | Session cards, project tiles, approval cards, empty-state cards |
 | `extraLarge` | 28 | The message composer |
 
 A project badge is a rounded square with a radius of 32% of its size. Round icon buttons are
@@ -218,37 +218,64 @@ title, joined with " · ".
 
 ### Chat
 
-- **Your messages:** right-aligned, up to 300 wide, filled with `primary`, text in `onPrimary`.
-  The corners are 22 except a 6 bottom-end corner. Links in it are underlined `onPrimary`.
-- **Agent messages:** plain Markdown on the screen background, no bubble.
+The chat reads as a conversation. Where an item sits, and its shape, says who it came from: you on
+the right, the agent on the left, and neither in the centre. Screen readers get the same from
+hidden "You:", "Agent:" and "Agent activity:" labels.
+
+- **Your messages:** right-aligned, up to 85% of the chat and at most 420 wide, filled with
+  `primary`, text in `onPrimary`. The corners are 22 except a 6 bottom-end corner. Links in it are
+  underlined `onPrimary`.
+- **Agent messages:** Markdown in a left-aligned bubble, `primaryContainer` with text in
+  `onPrimaryContainer`, a paler tint of yours. The corners are 22 except a 6 bottom-start corner.
+  It is as wide as its text needs, up to 24 short of the chat's width and at most 760. Code in it
+  sits on `surface` at 45% opacity, and table and quote lines are the text colour at 30%. Wide code and tables
+  scroll inside the bubble.
+- **Activity:** everything the agent does between two messages (thinking, tool calls, file changes
+  and plans) is one small left-aligned bubble: `surfaceContainerLow` with a 1 `outlineVariant`
+  border, `small` corners except a 4 bottom-start corner, label text in `onSurfaceVariant`. It is a
+  native disclosure, closed at first. Its line has, in order:
+  - a spinner while the agent works in the group, then a 7 dot in the unsettled `accent`
+  - the running call, or "Thinking…", then a summary of what was done, such as "Read 4 files,
+    edited 3 files", with each file counted once
+  - the plan's progress ("3 of 7"), if there is a plan
+  - the number of failed calls ("2 failed") in `error`, if any failed
+  - an arrow that turns over when the bubble is open
+
+  Open, it is the full agent message width and lists each item in order, with only the latest plan.
+  An agent or user message, a question, a permission request or a centred item ends the group.
 - **Links:** plain URLs become links everywhere in the chat: your messages, agent messages
   (including inline code, but not code blocks), thinking, tool output, plans, notices, and
   approval and question text.
-- **Tool calls:** compact chips (`small`, `surfaceContainerHigh`, label medium). A spinner shows
-  while the tool runs, then a 7 dot in the unsettled `accent`, or an error icon on an
-  `errorContainer` chip. Tapping a chip widens it to full width and shows the output in
-  monospace. The chip's label is the tool's title, else its name. An MCP tool
+- **Tool calls:** rows in the activity bubble, `extraSmall` shape, on `surfaceContainerHigh` when
+  open or hovered. A spinner shows while the tool runs, then a 7 dot in the unsettled `accent`, or
+  an error icon on an `errorContainer` row. Tapping a row shows the output in
+  monospace. The row's label is the tool's title, else its name. An MCP tool
   (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
   word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
   Tool output uses a native disclosure; its summary toggles it with a tap, Enter or Space.
-- **Images and videos:** files sent with a message, images in tool results (under the tool's chip)
+- **Images and videos:** files sent with a message, images in tool results (below the activity bubble)
   and Markdown images or links to an image or video file on the server show inline, up to 300
   wide and 320 tall, `small` shape with a 1 `outlineVariant` border on `surfaceContainerHigh`.
   An image opens full screen on a tap, on a 90% black backdrop with a round close button at the
   top end; Escape or another tap closes it. A video plays in place with the browser's controls.
   Until a file has loaded, and when it can't be shown, a sent file shows its file chip and a
-  Markdown link its text. Other files keep the chip.
-- **File changes:** a `medium` card with "Changed n files" and one monospace line per file.
-- **Plan:** a `large` card with "Plan" and "done of total", a progress bar, then the entries. The
-  entry in progress is SemiBold and finished entries are dimmed.
-- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`. Reasoning uses a
-  native disclosure labelled "Thinking…", with the text below it when expanded.
-- **Status notes** ("Waiting for you.", fork notes): a `medium` block in `surfaceContainerHigh`,
-  with text in `onSurfaceVariant`.
+  Markdown link its text. Other files keep the chip. All the tool result images of one activity
+  bubble sit side by side, 8 apart, and wrap into as many rows as the chat's width needs.
+- **File changes:** a row in the activity bubble, "Changed n files", that opens to one monospace
+  line per file.
+- **Plan:** in the activity bubble, "Plan" and "done of total", a progress bar, then the entries.
+  The entry in progress is SemiBold and finished entries are dimmed.
+- **Thinking:** a row in the activity bubble labelled "Thinking", in italics, that opens to the text.
+- **Errors and status changes** (failed turns, "Stopped", "Now using…", other notices, fork notes,
+  "Waiting for you."): centred label text in `onSurfaceVariant`, up to 560 wide, with no bubble.
+  Errors are in `error` with an error icon before the text. The CI and background work notes have
+  three 5 dots before the text, in the status tone's `accent`, that rise and brighten in turn every
+  1.4 seconds. They stay still when reduced motion is enabled.
 
 ### Approval and question card
 
-A `large` card in the waiting tone:
+A `large` card in the waiting tone, on the agent's side with a 6 bottom-start corner, as wide as an
+agent message can be:
 
 - "Needs your answer" in `accent` (label, SemiBold), then the title (card title).
 - The command or detail in monospace, in a `small` block of `surface` at 70% opacity.

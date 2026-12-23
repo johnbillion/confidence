@@ -1659,6 +1659,34 @@ button.filter-chip:hover {
   animation: search-pan 1.6s ease-in-out infinite;
 }
 
+.waiting-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 8px;
+  vertical-align: 1px;
+}
+
+.waiting-dots > i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: waiting-dot 1.4s ease-in-out infinite;
+}
+
+.waiting-dots > :nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.waiting-dots > :nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes waiting-dot {
+  0%, 60%, 100% { opacity: 0.35; transform: none; }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+
 @keyframes search-pan {
   0%, 100% { transform: translateX(-2px); }
   50% { transform: translateX(2px); }
@@ -1673,7 +1701,8 @@ button.filter-chip:hover {
 @media (prefers-reduced-motion: reduce) {
   .shake,
   .spinner,
-  .search-waiting {
+  .search-waiting,
+  .waiting-dots > i {
     animation-duration: 0s;
   }
   .swipe,
@@ -1976,9 +2005,15 @@ button.filter-chip:hover {
   outline: none;
 }
 
+/* Positioned, so the hidden sender labels inside don't stretch the chat's scroll area. */
 .row {
+  position: relative;
   padding: 4px 16px;
   user-select: text;
+}
+
+.row > .sr-only {
+  user-select: none;
 }
 
 .row-user {
@@ -2001,8 +2036,41 @@ button.filter-chip:hover {
   color: inherit;
 }
 
-.row-assistant {
-  position: relative;
+.row-agent {
+  --agent-width: min(calc(100% - 24px), 760px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.agent-bubble {
+  max-width: var(--agent-width);
+  padding: 10px 16px;
+  border-radius: 22px 22px 22px 6px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.agent-bubble :is(.markdown blockquote, .md-table th, .md-table td) {
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  color: inherit;
+}
+
+.agent-bubble :is(.markdown code, .md-code) {
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+}
+
+.agent-bubble .md-code code {
+  background: transparent;
+}
+
+/* Whole words, so a wide table scrolls instead of squeezing its columns to single letters. */
+.agent-bubble .md-table :is(th, td) {
+  overflow-wrap: normal;
+}
+
+.agent-bubble button.media-thumb img {
+  max-width: min(300px, calc(100vw - 90px));
 }
 
 .copy-button {
@@ -2071,6 +2139,20 @@ button.media-thumb img {
   max-height: 320px;
 }
 
+/* Wraps rather than using fixed columns, because the images have different shapes. */
+.media-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 6px;
+}
+
+.media-grid > :is(.media-thumb, .media-video) {
+  margin-top: 0;
+}
+
 .media-inline {
   display: inline-block;
   max-width: 100%;
@@ -2106,51 +2188,79 @@ button.media-thumb img {
   color: #fff;
 }
 
-.reasoning {
-  display: block;
-  width: calc(100% - 32px);
-  margin: 0 16px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
+.activity {
+  max-width: var(--agent-width);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm) var(--radius-sm) var(--radius-sm) 4px;
+  background: var(--surface-container-low);
   color: var(--on-surface-variant);
-  font-style: italic;
-  text-align: left;
-  white-space: pre-wrap;
+  font-size: 0.8125rem;
 }
 
-.reasoning > summary,
-.tool > summary {
+.activity[open] {
+  width: var(--agent-width);
+}
+
+.activity > summary {
+  padding: 4px 10px;
+}
+
+.activity > summary:hover {
+  color: var(--on-surface);
+}
+
+.activity-count {
+  flex: none;
+  font-weight: 500;
+}
+
+.activity[open] > summary > .ellipsis {
+  white-space: normal;
+}
+
+.activity-arrow {
+  flex: none;
+  margin-left: auto;
+}
+
+.activity[open] > summary > .activity-arrow {
+  transform: rotate(180deg);
+}
+
+.activity-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px 4px;
+}
+
+:is(.activity, .tool) > summary {
   cursor: pointer;
   list-style: none;
 }
 
-.reasoning > summary::-webkit-details-marker,
-.tool > summary::-webkit-details-marker {
+:is(.activity, .tool) > summary::-webkit-details-marker {
   display: none;
 }
 
 .tool {
-  display: inline-block;
-  max-width: 100%;
-  margin: 1px 0;
-  padding: 6px 12px;
-  border: 0;
-  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+}
+
+.tool:not(.tool-error):is([open], :hover) {
   background: var(--surface-container-high);
-  color: var(--on-surface-variant);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  text-align: left;
 }
 
-.tool[open] {
-  display: block;
-  width: 100%;
+.reasoning > summary {
+  font-style: italic;
 }
 
-.tool:hover {
-  background: color-mix(in srgb, var(--on-surface) 6%, var(--surface-container-high));
+.reasoning-text {
+  margin-top: 4px;
+  font-style: italic;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .tool-error {
@@ -2189,28 +2299,12 @@ button.media-thumb img {
   white-space: pre-wrap;
 }
 
-.file-changes {
-  display: inline-block;
-  max-width: 100%;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  background: var(--surface-container-high);
-  color: var(--on-surface-variant);
-  font-size: 0.8125rem;
+.file-change {
   overflow-wrap: anywhere;
 }
 
-.file-changes-title {
-  font-weight: 500;
-  margin-bottom: 2px;
-}
-
 .plan-card {
-  padding: 14px 16px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-container-low);
-  border: 1px solid var(--outline-variant);
-  font-size: 0.875rem;
+  padding: 6px 8px;
 }
 
 .plan-head {
@@ -2254,18 +2348,32 @@ button.media-thumb img {
   color: var(--on-surface-variant);
 }
 
-.notice {
+.chat-status {
+  max-width: 560px;
+  margin: 0 auto;
   color: var(--on-surface-variant);
-  font-size: 0.85rem;
+  font-size: 0.8125rem;
   text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-status.error-text {
+  color: var(--error);
+}
+
+.chat-status .icon {
+  margin-right: 4px;
+  vertical-align: -3px;
 }
 
 .approval {
+  width: var(--agent-width);
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 16px 18px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) 6px;
   background: var(--container);
   color: var(--on-container);
 }
