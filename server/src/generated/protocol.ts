@@ -141,6 +141,8 @@ export type Session = {
   lastActivityAt: number;
   /** Latest user interaction, excluding agent activity and automatic scheduled runs. */
   lastInteractedAt?: number;
+  /** Pinned sessions stay above unpinned sessions in lists. */
+  pinned?: boolean;
   lastSequence: number;
   forkedFrom?: ForkInfo;
   /** Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored. */
@@ -792,6 +794,15 @@ export type SessionsScheduleOutput = {
   session: Session;
 };
 
+export type SessionsPinInput = {
+  sessionId: string;
+  pinned: boolean;
+};
+
+export type SessionsPinOutput = {
+  session: Session;
+};
+
 export type SessionsSettleInput = {
   sessionId: string;
 };
@@ -992,6 +1003,7 @@ export interface OperationMap {
   "sessions.configure": { input: SessionsConfigureInput; output: SessionsConfigureOutput };
   "sessions.rename": { input: SessionsRenameInput; output: SessionsRenameOutput };
   "sessions.schedule": { input: SessionsScheduleInput; output: SessionsScheduleOutput };
+  "sessions.pin": { input: SessionsPinInput; output: SessionsPinOutput };
   "sessions.settle": { input: SessionsSettleInput; output: SessionsSettleOutput };
   "sessions.reopen": { input: SessionsReopenInput; output: SessionsReopenOutput };
   "sessions.delete": { input: SessionsDeleteInput; output: SessionsDeleteOutput };
@@ -1051,6 +1063,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.configure": {"name":"sessions.configure","kind":"reversible","agent":"ask","setting":true,"undo":"sessions.configure","description":"Change agent, model or effort. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history.","inputType":"SessionsConfigureInput","outputType":"SessionsConfigureOutput"},
   "sessions.rename": {"name":"sessions.rename","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.rename","description":"Change a session's title.","inputType":"SessionsRenameInput","outputType":"SessionsRenameOutput"},
   "sessions.schedule": {"name":"sessions.schedule","kind":"reversible","agent":"ask","setting":false,"undo":"sessions.schedule","description":"Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.","inputType":"SessionsScheduleInput","outputType":"SessionsScheduleOutput"},
+  "sessions.pin": {"name":"sessions.pin","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.pin","description":"Pin or unpin a session in session lists. Pinning syncs across clients.","inputType":"SessionsPinInput","outputType":"SessionsPinOutput"},
   "sessions.settle": {"name":"sessions.settle","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.reopen","description":"Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it. Agents may settle only their own session; this stops their current turn too.","inputType":"SessionsSettleInput","outputType":"SessionsSettleOutput"},
   "sessions.reopen": {"name":"sessions.reopen","kind":"reversible","agent":"deny","setting":false,"undo":"sessions.settle","description":"Reopen a settled session without sending a message. The agent starts again with the next message; terminals closed by settling stay closed.","inputType":"SessionsReopenInput","outputType":"SessionsReopenOutput"},
   "sessions.delete": {"name":"sessions.delete","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.restore","description":"Move a session to the trash. The trash empties after 30 days.","inputType":"SessionsDeleteInput","outputType":"SessionsDeleteOutput"},
@@ -1471,6 +1484,10 @@ export const schemaTypes: Record<string, unknown> = {
       "lastInteractedAt": {
         "type": "integer",
         "description": "Latest user interaction, excluding agent activity and automatic scheduled runs."
+      },
+      "pinned": {
+        "type": "boolean",
+        "description": "Pinned sessions stay above unpinned sessions in lists."
       },
       "lastSequence": {
         "type": "integer"
@@ -3536,6 +3553,32 @@ export const schemaTypes: Record<string, unknown> = {
     ]
   },
   "SessionsScheduleOutput": {
+    "type": "object",
+    "properties": {
+      "session": {
+        "$ref": "#/$defs/Session"
+      }
+    },
+    "required": [
+      "session"
+    ]
+  },
+  "SessionsPinInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "pinned": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "sessionId",
+      "pinned"
+    ]
+  },
+  "SessionsPinOutput": {
     "type": "object",
     "properties": {
       "session": {

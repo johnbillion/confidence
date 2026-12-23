@@ -16,7 +16,8 @@ test('opening an older database drops stored permission modes', () => {
     ).run();
     db.prepare(`INSERT INTO settings (scope, key, value) VALUES ('server', 'defaults.permissions', '"full"'), ('server', 'defaults.agent', '"codex"')`).run();
     db.exec('ALTER TABLE sessions DROP COLUMN last_interacted_at');
-    db.exec(`PRAGMA user_version = ${version - 2}`);
+    db.exec('ALTER TABLE sessions DROP COLUMN pinned');
+    db.exec(`PRAGMA user_version = ${version - 3}`);
     db.close();
 
     db = openDb(path);

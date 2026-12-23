@@ -11,3 +11,7 @@ test('agent activity never reorders sessions; user interaction does, with stable
  old.lastInteractedAt=30;assert.deepEqual([old,recent].sort(interactionOrder).map(s=>s.id),['old','recent']);
  assert.deepEqual([session('a',1,999),session('b',2,3)].sort(interactionOrder).map(s=>s.id),['b','a']);
 });
+test('pins sort before recent unpinned sessions without changing interaction order within groups',()=>{
+ const a={...session('a',1,999,1),pinned:true};const b=session('b',2,9999,9999);const c={...session('c',3,5,5),pinned:true};
+ assert.deepEqual([b,a,c].sort(interactionOrder).map(s=>s.id),['c','a','b']);
+});

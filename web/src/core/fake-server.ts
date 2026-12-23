@@ -490,6 +490,14 @@ export class FakeServer implements Transport {
         this.sessions.set(x.id, next);
         return [{ session: next }, [{ sessionId: x.id, title: x.title }, `Renamed ${x.title}`]];
       }
+      case 'sessions.pin': {
+        const x = this.session(req('sessionId'));
+        if (x.trashedAt !== undefined) throw new OpFail('invalid_input', 'Restore this session first');
+        const pinned = i.pinned === true;
+        const updated = { ...x, pinned };
+        this.sessions.set(x.id, updated);
+        return [{ session: updated }, !!x.pinned === pinned ? null : [{ sessionId: x.id, pinned: !!x.pinned }, pinned ? 'Pinned' : 'Unpinned']];
+      }
       case 'sessions.settle': {
         const x = this.session(req('sessionId'));
         if (x.status === 'scheduled') throw new OpFail('invalid_input', "This session hasn't started yet");

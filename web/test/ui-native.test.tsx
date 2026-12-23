@@ -143,7 +143,7 @@ await run(
     fireEvent.click(byTestId('back'));
     const row = await eventually(() => byTestId('session-row'));
     fireEvent.contextMenu(row);
-    await eventually(() => assert.deepEqual(platform.menus, [['Settle', 'Delete', 'New session', 'Copy link']]));
+    await eventually(() => assert.deepEqual(platform.menus, [['Pin', 'Settle', 'Delete', 'New session', 'Copy link']]));
     gone('context-menu');
     fireEvent.click(byTestId('row-menu'));
     await eventually(() => assert.equal(platform.menus.length, 2));
