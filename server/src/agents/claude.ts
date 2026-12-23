@@ -84,6 +84,19 @@ export function claudeExecutable(): Promise<string | undefined> {
 /** In-process tools for the session itself, as opposed to the `confidence` server's operations. */
 export const SESSION_TOOLS = 'confidence_session';
 
+const WAIT_REASONS = ['ci', 'build', 'test'] as const;
+export type WaitReason = (typeof WAIT_REASONS)[number];
+
+/** What a session waits for, for example "tests and 2 subagents". Undefined when none of it is of a known type. */
+export function describeWait(reasons: (WaitReason | undefined)[], subagents: number): string | undefined {
+  const count = (r: WaitReason | undefined) => reasons.filter((x) => x === r).length;
+  const some = (n: number, noun: string) => (n === 0 ? [] : [n === 1 ? `a ${noun}` : `${n} ${noun}s`]);
+  const parts = [...some(count('build'), 'build'), ...(count('test') ? ['tests'] : []), ...some(subagents, 'subagent')];
+  if (!parts.length) return undefined;
+  if (count(undefined)) parts.push('other work');
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+}
+
 /** A push-driven async iterable of user messages for the SDK's streaming input. */
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private readonly items: SDKUserMessage[] = [];
@@ -124,13 +137,13 @@ export class ClaudeAgent implements AgentAdapter {
   private inTurn = false;
   private background = false;
   private backgroundReason?: 'ci';
-  private ciTasks = new Set<string>();
+  private waitingFor?: string;
   /** Live non-ambient background tasks, id to description. */
   private liveTasks = new Map<string, string>();
-  /** Tasks the agent said it is waiting on. These and live subagents make the session `background`. */
-  private awaited = new Set<string>();
+  /** Tasks the agent said it is waiting on, and why. These and live subagents make the session `background`. */
+  private awaited = new Map<string, WaitReason | undefined>();
   /** A background subagent always reports back and starts a new turn, so the agent is waiting on it without saying so. */
-  private liveSubagents = 0;
+  private liveSubagents = new Set<string>();
   // Streamed blocks are matched to finished blocks by their order within an API message.
   private streamCounters = new Map<string, number>();
   private finalCounters = new Map<string, number>();
@@ -162,8 +175,7 @@ export class ClaudeAgent implements AgentAdapter {
     // The SDK sends the background task set only on change, never at process start.
     this.liveTasks.clear();
     this.awaited.clear();
-    this.ciTasks.clear();
-    this.liveSubagents = 0;
+    this.liveSubagents.clear();
     this.setBackground(false);
     this.inbox = new Inbox();
     const canUseTool: CanUseTool = (name, input, opts) => this.canUseTool(name, input, opts.suggestions);
@@ -197,8 +209,8 @@ export class ClaudeAgent implements AgentAdapter {
       tools: [
         tool(
           'wait_for_tasks',
-          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as in the background instead of idle. Background subagents count by themselves and need no call. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Set reason to ci for tasks watching CI checks, usually on a pull request. Waiting ends by itself when a task finishes or is stopped.',
-          { taskIds: z.array(z.string()).min(1).describe('Ids of running background tasks, as given when each was started.'), reason: z.enum(['ci']).optional().describe('Set to ci when waiting for CI checks, usually on a pull request.') },
+          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as in the background instead of idle. Background subagents count by themselves and need no call. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Set reason to ci for tasks watching CI checks, usually on a pull request, test for a test run, or build for a build, so the user sees what you are waiting for. The reason applies to every task in the call, so make one call per reason. Waiting ends by itself when a task finishes or is stopped.',
+          { taskIds: z.array(z.string()).min(1).describe('Ids of running background tasks, as given when each was started.'), reason: z.enum(WAIT_REASONS).optional().describe('ci when waiting for CI checks, usually on a pull request; test for a local test run, including one that builds first; build for a local build. Leave out for anything else.') },
           async ({ taskIds, reason }) => this.waitFor(taskIds, reason),
         ),
       ],
@@ -206,16 +218,13 @@ export class ClaudeAgent implements AgentAdapter {
   }
 
   /** Exposed for tests; the agent reaches it through the `wait_for_tasks` tool. */
-  waitFor(taskIds: string[], reason?: 'ci') {
+  waitFor(taskIds: string[], reason?: WaitReason) {
     const unknown = taskIds.filter((id) => !this.liveTasks.has(id));
     if (unknown.length) {
       const live = [...this.liveTasks].map(([id, d]) => `${id} (${d})`).join(', ') || 'none';
       return { isError: true, content: [{ type: 'text' as const, text: `Not running background tasks: ${unknown.join(', ')}. Running: ${live}.` }] };
     }
-    for (const id of taskIds) {
-      this.awaited.add(id);
-      if (reason === 'ci') this.ciTasks.add(id);
-    }
+    for (const id of taskIds) this.awaited.set(id, reason ?? this.awaited.get(id));
     this.setBackground(true);
     return { content: [{ type: 'text' as const, text: `Waiting on ${taskIds.join(', ')}.` }] };
   }
@@ -347,11 +356,14 @@ export class ClaudeAgent implements AgentAdapter {
   }
 
   private setBackground(active: boolean) {
-    const reason = active && [...this.ciTasks].some((id) => this.awaited.has(id)) ? 'ci' : undefined;
-    if (active === this.background && reason === this.backgroundReason) return;
+    const reasons = [...this.awaited].filter(([id]) => !this.liveSubagents.has(id)).map(([, r]) => r);
+    const reason = active && reasons.includes('ci') ? 'ci' : undefined;
+    const waitingFor = active && !reason ? describeWait(reasons, this.liveSubagents.size) : undefined;
+    if (active === this.background && reason === this.backgroundReason && waitingFor === this.waitingFor) return;
     this.backgroundReason = reason;
+    this.waitingFor = waitingFor;
     this.background = active;
-    this.host.backgroundWork(active, reason);
+    this.host.backgroundWork(active, reason, waitingFor);
   }
 
   private itemFor(map: Map<string, number>, messageId: string, kind: string) {
@@ -418,9 +430,9 @@ export class ClaudeAgent implements AgentAdapter {
         if (m.subtype === 'background_tasks_changed') {
           const live = m.tasks.filter((t) => !t.ambient);
           this.liveTasks = new Map(live.map((t) => [t.task_id, t.description]));
-          this.liveSubagents = live.filter((t) => t.task_type === 'local_agent').length;
-          for (const id of this.awaited) if (!this.liveTasks.has(id)) { this.awaited.delete(id); this.ciTasks.delete(id); }
-          this.setBackground(this.awaited.size > 0 || this.liveSubagents > 0);
+          this.liveSubagents = new Set(live.filter((t) => t.task_type === 'local_agent').map((t) => t.task_id));
+          for (const id of this.awaited.keys()) if (!this.liveTasks.has(id)) this.awaited.delete(id);
+          this.setBackground(this.awaited.size > 0 || this.liveSubagents.size > 0);
         }
         return;
       }

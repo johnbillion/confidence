@@ -434,7 +434,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
       : session.status === 'ci'
         ? ['Waiting for CI checks to complete. The agent will continue when they finish.', 'ci-note']
       : session.status === 'background'
-        ? ['Waiting on background work. The agent will continue when it finishes.', 'background-note']
+        ? [`${sessionStatusPhrase(session, false)}. The agent will continue when ${session.waitingFor ? 'that' : 'it'} finishes.`, 'background-note']
       : view.agentStopped
         ? ['The agent stopped. Send a message to start it again.', undefined]
         : view.waitingForYou

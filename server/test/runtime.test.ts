@@ -515,6 +515,16 @@ test("the agent's title never replaces one the user set", async () => {
   assert.deepEqual(bodies(id).filter((b) => b.type === 'titleChanged').map((b) => (b as { title: string }).title), ['Mine']);
 });
 
+test('a session in the background says what it waits for, and only then', async () => {
+  const later = { later: [{ background: false }, { text: 'tests passed' }], afterMs: 50 };
+  const id = await create(script([{ background: true, waitingFor: 'tests' }, { text: 'running them' }, later]), { agent: 'fake-steer' });
+  await waitForEvent(server.app, id, turnEnded);
+  const { session } = await phone.run('sessions.get', { sessionId: id });
+  assert.deepEqual([session.status, session.waitingFor, session.activity], ['background', 'tests', 'Waiting for tests']);
+  await waitUntil(() => types(id).filter((t) => t === 'turnEnded').length === 2);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.waitingFor, undefined);
+});
+
 test('a session with CI work rests as ci, then idle when the work ends', async () => {
   const id = await create(script([{ background: true, reason: 'ci' }, { text: 'watching checks' }, { later: [{ background: false }, { text: 'checks passed' }], afterMs: 50 }]), { agent: 'fake-steer' });
   await waitForEvent(server.app, id, turnEnded);

@@ -23,8 +23,11 @@ export interface AgentHost {
   requestApproval(request: ApprovalRequest): Promise<ApprovalAnswer>;
   /** The current turn ended. `usageLimit` is set when it failed because the account ran out of usage. */
   turnEnded(outcome: TurnOutcome, error?: string, usageLimit?: UsageLimitHit): void;
-  /** Whether the agent has background work that may start a turn by itself. Send on every change. */
-  backgroundWork(active: boolean, reason?: 'ci'): void;
+  /**
+   * Whether the agent has background work that may start a turn by itself. Send on every change.
+   * `waitingFor` names the work in words that follow "Waiting for", when it is known.
+   */
+  backgroundWork(active: boolean, reason?: 'ci', waitingFor?: string): void;
   /** The agent named the session. Replaces a title made from the prompt, never one the user set. */
   titled(title: string): void;
   /** The agent process went away by itself. */

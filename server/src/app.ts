@@ -228,7 +228,9 @@ export class App {
 
   sessionView(s: SessionRecord): Session {
     this.events.sync(s.id);
-    return { ...publicSession(s), ...this.store.sessionPreview(s), lastSequence: this.events.currentSequence(s.id) };
+    const waitingFor = this.runtime.waitingFor(s.id);
+    const session: Session = { ...publicSession(s), ...(waitingFor ? { waitingFor } : {}) };
+    return { ...session, ...this.store.sessionPreview(session), lastSequence: this.events.currentSequence(s.id) };
   }
 
   cwdFor(s: SessionRecord): string {

@@ -133,6 +133,16 @@
       "lastActivityAt": 1766188800000,
       "lastSequence": 0,
       "schedule": {"runAt": 1766214000000, "prompt": "Summarise yesterday's commits", "recurrence": {"every": 1, "unit": "day", "timeZone": "Europe/London"}, "repeat": "newSession"}
+    },
+    {
+      "id": "s-4",
+      "title": "Review the release",
+      "status": "background",
+      "waitingFor": "tests and 2 subagents",
+      "config": {"agent": "claude"},
+      "createdAt": 1766188800000,
+      "lastActivityAt": 1766188900000,
+      "lastSequence": 12
     }
   ],
   "SessionView": ["active", "all", "trash"],

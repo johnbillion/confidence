@@ -44,6 +44,7 @@ class Run {
   /** The adapter reported background work. Only meaningful while `adapter` is set. */
   background = false;
   backgroundReason?: 'ci';
+  waitingFor?: string;
   turnId = '';
   stopTimer: unknown = null;
   /** The agent settled its own session; the agent stops once this turn ends. */
@@ -146,6 +147,12 @@ export class Runtime {
     return run.adapter && run.background ? run.backgroundReason === 'ci' ? 'ci' : 'background' : 'idle';
   }
 
+  /** What a session in `background` waits for, when the agent said. */
+  waitingFor(sessionId: string): string | undefined {
+    const run = this.runs.get(sessionId);
+    return run?.adapter && this.deps.store.getSession(sessionId)?.status === 'background' ? run.waitingFor : undefined;
+  }
+
   /** The question the agent's last reply ended with, asked in plain text rather than with its question tool. */
   private questionAsked(sessionId: string): string | undefined {
     const recent = this.deps.events.read(sessionId, Math.max(0, this.deps.events.currentSequence(sessionId) - 500));
@@ -193,11 +200,14 @@ export class Runtime {
         if (self && !isCurrent(self)) return;
         void this.turnEnded(sessionId, outcome, error, usageLimit);
       },
-      backgroundWork: (active, reason) => {
+      backgroundWork: (active, reason, waitingFor) => {
         if (self && !isCurrent(self)) return;
+        const before = this.waitingFor(sessionId);
         run.background = active;
         run.backgroundReason = reason;
+        run.waitingFor = waitingFor;
         this.updateRestingStatus(sessionId, run);
+        if (this.waitingFor(sessionId) !== before) this.deps.sessionChanged(sessionId);
       },
       titled: (title) => {
         if (self && !isCurrent(self)) return;
@@ -233,6 +243,7 @@ export class Runtime {
     const factory = this.deps.factory(agentId);
     run.background = false;
     run.backgroundReason = undefined;
+    run.waitingFor = undefined;
     if (!factory) throw new OpError('invalid_input', `Unknown agent ${agentId}`);
     const host = this.host(sessionId, run) as AgentHost & { bind(a: AgentAdapter): void };
     const hosts = this.deps.hosts;
@@ -423,6 +434,8 @@ export class Runtime {
     const question = outcome === 'completed' && !run.queue.length ? this.questionAsked(sessionId) : undefined;
     if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : outcome === 'failed' ? 'error' : this.restingStatus(sessionId, run));
     await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome, question)).catch(() => {});
+    // A new turn can start during that wait. The queue and a pending settle are then left to its end.
+    if (run.turnActive) return;
     if (run.settleAfterTurn) {
       await this.settle(sessionId);
       return;
@@ -563,6 +576,7 @@ export class Runtime {
     run.adapterAgent = agent.agentId;
     run.background = hello.background;
     run.backgroundReason = hello.backgroundReason;
+    run.waitingFor = hello.waitingFor;
     const saved = hello.state as SavedRun | undefined;
     if (saved) {
       run.turnActive = saved.turnActive;

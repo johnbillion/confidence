@@ -225,6 +225,8 @@ export type Session = {
   lastPrompt?: string;
   /** Short current activity summary; never raw tool output or reasoning. */
   activity?: string;
+  /** What a session in `background` waits for, in words that follow "Waiting for", such as "tests and 2 subagents". Absent when the agent didn't say. */
+  waitingFor?: string;
   /** Pinned sessions stay above unpinned sessions in lists. */
   pinned?: boolean;
   /** A turn ended since the session was last opened, or it was marked unread. */
@@ -1913,6 +1915,10 @@ export const schemaTypes: Record<string, unknown> = {
       "activity": {
         "type": "string",
         "description": "Short current activity summary; never raw tool output or reasoning."
+      },
+      "waitingFor": {
+        "type": "string",
+        "description": "What a session in `background` waits for, in words that follow \"Waiting for\", such as \"tests and 2 subagents\". Absent when the agent didn't say."
       },
       "pinned": {
         "type": "boolean",

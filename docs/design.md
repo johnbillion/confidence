@@ -370,7 +370,8 @@ can't read a reset time for the others.
 | Idle | Unsettled (screen readers only, no visible tag) | Done, not settled |
 | Running | Running | Running |
 | Waiting | Waiting | Waiting for you |
-| Background | Background | Waiting on background work |
+| Background | Background work | Waiting on background work |
+| Background, known work | Waiting for tests, a build, 3 subagents… | The same as the label |
 | CI | Waiting for CI | Waiting for CI checks |
 | Settled | Settled | Settled |
 | Error | Error | Error |
@@ -427,7 +428,7 @@ Schedule cards offer Run now beside Edit and Cancel/Stop repeating. It runs the 
 
 Settings offers Disconnect for paired servers, including the last native server. The web app omits it for its serving origin. Disconnected servers stay in local history with Reconnect in settings and the first-run screen, preserving drafts and queued messages as an undoable connection change.
 
-Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. Running retains its circular shape.
+Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. When the server knows what the work is, the tag, subtitle, note and activity line name it instead: “Waiting for tests”, “Waiting for a build”, “Waiting for 3 subagents”, or a mix such as “Waiting for tests and 2 subagents”. Untyped work in a mix is “other work”. The tag is at most 9.5rem wide and wraps. Running retains its circular shape.
 
 Browser menus use native popovers in the top layer, anchored to their trigger with CSS anchor positioning. Pointer context menus keep their clamped screen position. Escape, outside click and selection dismiss menus; macOS retains native application menus. Screen tests use a test-only popover shim; real top-layer rendering and dismissal are covered in Chromium.
 Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.

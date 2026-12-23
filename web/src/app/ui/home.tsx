@@ -39,7 +39,7 @@ export const settledSessions = (server: ServerState) =>
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
   if (unsent) return 'Draft';
   if (draft) return 'Not sent';
-  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background work', ci: 'Waiting for CI', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
+  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: s.waitingFor ? `Waiting for ${s.waitingFor}` : 'Background work', ci: 'Waiting for CI', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
 }
 
 /** The phrase under a session's title. */
@@ -49,7 +49,7 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
     idle: 'Done, not settled',
     running: 'Running',
     waiting: 'Waiting for you',
-    background: 'Waiting on background work',
+    background: s.waitingFor ? `Waiting for ${s.waitingFor}` : 'Waiting on background work',
     ci: 'Waiting for CI checks',
     settled: 'Settled',
     error: 'Error',

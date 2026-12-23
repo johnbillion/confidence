@@ -144,6 +144,38 @@ test('an agent that settles itself during a turn finishes the turn, then stops',
   } finally { agentClient.close(); }
 });
 
+test("the last turn's follow-up work ending late doesn't stop a new turn that settled itself", async () => {
+  const { agentClient, sessionId } = await agentSession();
+  const { runtime, store } = server.app;
+  const deps = (runtime as unknown as { deps: { onTurnEnded: (...a: unknown[]) => unknown } }).deps;
+  const original = deps.onTurnEnded;
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let holding = false;
+  try {
+    await waitUntil(() => !runtime.isTurnActive(sessionId));
+    deps.onTurnEnded = () => {
+      holding = true;
+      return held;
+    };
+    await phone.run('sessions.send', { sessionId, messageId: newId(), text: script([{ text: 'first' }]) });
+    await waitUntil(() => holding);
+    deps.onTurnEnded = original;
+    await phone.run('sessions.send', { sessionId, messageId: newId(), text: script([{ hang: true }]) });
+    await agentClient.command('sessions.settle', { sessionId });
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(runtime.isTurnActive(sessionId), true, 'the new turn keeps going');
+    await phone.run('sessions.stop', { sessionId });
+    await waitUntil(() => !runtime.hasAgent(sessionId));
+    assert.equal(store.getSession(sessionId)?.status, 'settled');
+  } finally {
+    deps.onTurnEnded = original;
+    release();
+    agentClient.close();
+  }
+});
+
 test('undoing a self-settle before the turn ends keeps the agent running', async () => {
   const { agentClient, sessionId } = await agentSession();
   try {

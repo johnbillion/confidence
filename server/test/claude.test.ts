@@ -1,7 +1,7 @@
 // The Claude adapter's mapping of SDK messages to turns, fed directly without a Claude process.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ClaudeAgent } from '../src/agents/claude.ts';
+import { ClaudeAgent, describeWait } from '../src/agents/claude.ts';
 import { readableMcpName, type AgentHost } from '../src/agents/types.ts';
 import type { EventBody, TurnOutcome, UsageLimitHit } from '../src/generated/protocol.ts';
 
@@ -129,9 +129,9 @@ test('a background subagent counts as background work without the agent waiting 
   feed(agent, tasksChanged([{ task_id: 'dev-server' }, { task_id: 'a1', task_type: 'local_agent' }, { task_id: 'a2', task_type: 'local_agent' }]));
   assert.deepEqual(background, [true]);
   feed(agent, tasksChanged([{ task_id: 'dev-server' }, { task_id: 'a2', task_type: 'local_agent' }]));
-  assert.deepEqual(background, [true]);
+  assert.deepEqual(background, [true, true], 'reported again, since the count shown changed');
   feed(agent, tasksChanged([{ task_id: 'dev-server' }]));
-  assert.deepEqual(background, [true, false]);
+  assert.deepEqual(background, [true, true, false]);
 });
 
 test('waiting on an ambient or unknown task is refused, listing the running ones', () => {
@@ -229,4 +229,31 @@ test('CI waits downgrade to background when checks finish, then idle', () => {
   feed(agent, tasksChanged([{ task_id: 'build' }]));
   feed(agent, tasksChanged([]));
   assert.deepEqual(changes, [[true, undefined], [true, 'ci'], [true, undefined], [false, undefined]]);
+});
+
+test('background work is named by its reasons and the number of live subagents', () => {
+  const { host } = fakeHost();
+  const changes: unknown[] = [];
+  host.backgroundWork = (_active, reason, waitingFor) => { changes.push(reason ?? waitingFor); };
+  const agent = new ClaudeAgent(host);
+  const a1 = { task_id: 'a1', task_type: 'local_agent' };
+  const a2 = { task_id: 'a2', task_type: 'local_agent' };
+  const tests = { task_id: 'tests' };
+  const checks = { task_id: 'checks' };
+  feed(agent, tasksChanged([a1, a2, tests, checks]));
+  agent.waitFor(['a1']); // already counted as a subagent
+  agent.waitFor(['tests'], 'test');
+  agent.waitFor(['checks'], 'ci');
+  feed(agent, tasksChanged([a1, a2, tests]));
+  feed(agent, tasksChanged([a2, tests]));
+  feed(agent, tasksChanged([tests]));
+  feed(agent, tasksChanged([]));
+  assert.deepEqual(changes, ['2 subagents', 'tests and 2 subagents', 'ci', 'tests and 2 subagents', 'tests and a subagent', 'tests', undefined]);
+});
+
+test('describeWait lists known work first and leaves wholly unknown work unnamed', () => {
+  assert.equal(describeWait([undefined], 0), undefined);
+  assert.equal(describeWait(['build'], 0), 'a build');
+  assert.equal(describeWait(['build', 'build', 'test', 'test'], 0), '2 builds and tests');
+  assert.equal(describeWait(['test', 'build', undefined], 3), 'a build, tests, 3 subagents and other work');
 });
