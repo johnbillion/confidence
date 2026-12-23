@@ -12,12 +12,13 @@ test('cleanTitle keeps the first line without quotes, labels or a full stop', ()
   assert.equal(cleanTitle('   '), '');
 });
 
-test('after the first turn a side thread on a small model writes the title, saved with thread/name/set', async () => {
+test('a side thread writes the title before the first response, saved with thread/name/set', async () => {
   const titles: string[] = [];
+  let ended = 0;
   const host = {
     emit: () => {},
     requestApproval: () => Promise.reject(new Error('not used')),
-    turnEnded: () => {},
+    turnEnded: () => { ended++; },
     backgroundWork: () => {},
     titled: (t: string) => void titles.push(t),
     exited: () => {},
@@ -50,21 +51,22 @@ test('after the first turn a side thread on a small model writes the title, save
   Object.assign(agent, { rpc, threadId: 'main', cwd: '/code/x', config: { agent: 'codex' } });
 
   await agent.startTurn('the login form fails', 'm-1');
-  notify('item/completed', { threadId: 'main', turnId: 't-1', item: { type: 'agentMessage', id: 'i-1', text: 'Fixed the form.' } });
-  notify('turn/completed', { threadId: 'main', turn: { id: 't-1', status: 'completed' } });
   const deadline = Date.now() + 2000;
   while (!titles.length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
 
   assert.deepEqual(titles, ['Fix the login bug']);
+  assert.equal(ended, 0, 'titling does not end the main turn');
   const side = calls.find((c) => c.method === 'thread/start')!.params;
   assert.equal(side.model, 'gpt-mini');
   assert.equal(side.ephemeral, true);
   assert.equal(side.sandbox, 'read-only');
   assert.equal(calls.find((c) => c.method === 'turn/start' && c.params.threadId === 'side-1')!.params.effort, 'low');
-  assert.match(calls.find((c) => c.method === 'turn/start' && c.params.threadId === 'side-1')!.params.input[0].text, /the login form fails[\s\S]*Fixed the form/);
+  assert.match(calls.find((c) => c.method === 'turn/start' && c.params.threadId === 'side-1')!.params.input[0].text, /the login form fails/);
   assert.deepEqual(calls.find((c) => c.method === 'thread/name/set')!.params, { threadId: 'main', name: 'Fix the login bug' });
 
   // Only the first turn is titled.
+  notify('turn/completed', { threadId: 'main', turn: { id: 't-1', status: 'completed' } });
+  await agent.startTurn('also fix logout', 'm-2');
   notify('turn/completed', { threadId: 'main', turn: { id: 't-2', status: 'completed' } });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(calls.filter((c) => c.method === 'thread/name/set').length, 1);
