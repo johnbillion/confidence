@@ -414,6 +414,8 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     ? null
     : isSettled
       ? ['Settled. Send a message to reopen it.', 'settled-note']
+      : session.status === 'ci'
+        ? ['Waiting for CI checks to complete. The agent will continue when they finish.', 'ci-note']
       : session.status === 'background'
         ? ['Waiting on background work. The agent will continue when it finishes.', 'background-note']
       : view.agentStopped
@@ -567,7 +569,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         back
         subtitle={
           <span class={`top-bar-subtitle tone-${statusTone(session, draft)}`} data-testid="session-subtitle">
-            {session.status === 'background' ? <Icon name="hourglass" size={16} /> : '●'} {sessionStatusPhrase(session, draft)}
+            {session.status === 'ci' ? <Icon name="checks" size={16} /> : session.status === 'background' ? <Icon name="hourglass" size={16} /> : '●'} {sessionStatusPhrase(session, draft)}
           </span>
         }
       >

@@ -298,6 +298,7 @@ can't read a reset time for the others.
 | Running | Running | Running |
 | Waiting | Waiting | Waiting for you |
 | Background | Background | Waiting on background work |
+| CI | Waiting for CI | Waiting for CI checks |
 | Settled | Settled | Settled |
 | Error | Error | Error |
 | Scheduled | Scheduled | Scheduled to start |
@@ -343,3 +344,5 @@ WebSearch chips use the query as their title. While Claude or Codex web search r
 
 Settings with a fixed set of values use native selects. The schedule session picker uses native
 radio inputs with clickable row labels and browser-provided arrow-key navigation.
+
+CI waits use a blue tone (light accent #005AC1, container #D8E2FF; dark accent #ADC6FF, container #004494), a checks icon in a badge with alternating 4px and 12px corners, and “Waiting for CI”. The subtitle and chat note explain that checks are pending and the agent continues when they finish.

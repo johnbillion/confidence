@@ -29,6 +29,7 @@ let acked = 0;
 const buffer: { type: 'event'; seq: number; event: HostEvent }[] = [];
 const approvals = new Map<string, { request: ApprovalRequest; seq: number; resolve: (a: ApprovalAnswer) => void; reject: (e: Error) => void }>();
 let background = false;
+let backgroundReason: 'ci' | undefined;
 let busy = false;
 let state: unknown;
 let orphanTimer: NodeJS.Timeout | null = null;
@@ -56,9 +57,10 @@ const host: AgentHost = {
     busy = false;
     push({ kind: 'turnEnded', outcome, ...(error ? { error } : {}), ...(usageLimit ? { usageLimit } : {}) });
   },
-  backgroundWork: (active) => {
+  backgroundWork: (active, reason) => {
+    backgroundReason = reason;
     background = active;
-    push({ kind: 'background', active });
+    push({ kind: 'background', active, reason });
   },
   titled: (title) => push({ kind: 'titled', title }),
   exited: (detail) => {
@@ -143,6 +145,7 @@ const server = createServer((socket) => {
     canSteer: adapter.canSteer,
     ...(native ? { native } : {}),
     background,
+    backgroundReason,
     ...(state !== undefined ? { state } : {}),
     approvals: [...approvals].filter(([, a]) => a.seq <= acked).map(([id, a]) => ({ id, request: a.request })),
   } satisfies Hello);
