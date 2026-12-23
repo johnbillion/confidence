@@ -121,3 +121,35 @@ test('an error that ends the turn shows once, as the failed turn, not also as a 
   assert.deepEqual(events, []);
   assert.deepEqual(ended, [['failed', cap]]);
 });
+
+test('steering when Codex has no active turn starts a new turn with the message', async () => {
+  const host = {
+    emit: () => {},
+    requestApproval: () => Promise.reject(new Error('not used')),
+    turnEnded: () => {},
+    backgroundWork: () => {},
+    titled: () => {},
+    exited: () => {},
+    log: () => {},
+  } satisfies AgentHost;
+  const agent = new CodexAgent(host);
+  const calls: { method: string; params: any }[] = [];
+  const rpc = {
+    request: async (method: string, params: any) => {
+      calls.push({ method, params });
+      if (method === 'turn/steer') throw new Error('turn/steer: no active turn to steer');
+      return { turn: { id: 't-2' } };
+    },
+  };
+  Object.assign(agent, { rpc, threadId: 'main', turnId: 't-1', titling: true, config: { agent: 'codex' } });
+
+  await agent.steer('carry on', 'm-2');
+  assert.deepEqual(calls.map((c) => c.method), ['turn/steer', 'turn/start']);
+  assert.equal(calls[1].params.input[0].text, 'carry on');
+  assert.equal(calls[1].params.clientUserMessageId, 'm-2');
+
+  rpc.request = async (method: string) => {
+    throw new Error(`${method}: Invalid request`);
+  };
+  await assert.rejects(agent.steer('again', 'm-3'), /Invalid request/);
+});

@@ -73,7 +73,7 @@ export type FsEntry = {
   isGitRepo?: boolean;
 };
 
-/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled. */
+/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `error` means the last turn failed (for example on a usage limit), until the next turn starts. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled. */
 export type SessionStatus = "idle" | "running" | "waiting" | "background" | "settled" | "error" | "scheduled";
 
 export type RecurrenceUnit = "minute" | "hour" | "day" | "week" | "month";
@@ -1299,7 +1299,7 @@ export const schemaTypes: Record<string, unknown> = {
   },
   "SessionStatus": {
     "type": "string",
-    "description": "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled.",
+    "description": "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `error` means the last turn failed (for example on a usage limit), until the next turn starts. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled.",
     "enum": [
       "idle",
       "running",

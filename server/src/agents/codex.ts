@@ -112,7 +112,13 @@ export class CodexAgent implements AgentAdapter {
   }
 
   async steer(text: string, messageId: string): Promise<void> {
-    await this.rpc!.request('turn/steer', { threadId: this.threadId, clientUserMessageId: messageId, input: [{ type: 'text', text, text_elements: [] }], expectedTurnId: this.turnId });
+    try {
+      await this.rpc!.request('turn/steer', { threadId: this.threadId, clientUserMessageId: messageId, input: [{ type: 'text', text, text_elements: [] }], expectedTurnId: this.turnId });
+    } catch (e) {
+      // Codex's turn ended without telling us, so the message starts the next one.
+      if (!/no active turn/i.test((e as Error).message)) throw e;
+      await this.startTurn(text, messageId);
+    }
   }
 
   async interrupt(): Promise<void> {
