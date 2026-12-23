@@ -300,4 +300,6 @@ Schedule cards offer Run now beside Edit and Cancel/Stop repeating. It runs the 
 
 Settings offers Disconnect for paired servers, including the last native server. The web app omits it for its serving origin. Disconnected servers stay in local history with Reconnect in settings and the first-run screen, preserving drafts and queued messages as an undoable connection change.
 
+Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. Running retains its circular shape.
+
 Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.

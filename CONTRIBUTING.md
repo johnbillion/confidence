@@ -368,3 +368,5 @@ To add them to a pull request that is already open, pass the whole description a
    the server's version is newer than theirs.
 4. Run `npm run codegen`, add a handler in `server/src/ops/handlers.ts` (the type checker tells you
    if one is missing) and a contract case in `server/test/contracts.test.ts`.
+
+Android closes its WebSocket five seconds after entering the background and reconnects immediately on foreground. Firebase handles background notifications without a WebView sync. Browser and desktop connections remain open. Queued commands and receipts survive the pause.

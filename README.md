@@ -12,7 +12,7 @@ questions.
 <p>
   <img src="docs/screenshots/sessions.png" alt="The session list, with two sessions waiting for you" width="240">
   <img src="docs/screenshots/chat.png" alt="A session where the agent added a health check endpoint" width="240">
-  <img src="docs/screenshots/approval.png" alt="A session waiting for you to allow a command" width="240">
+  <img src="docs/screenshots/question.png" alt="A session asking which health checks to include" width="240">
 </p>
 
 To build, test or change Confidence, see [CONTRIBUTING.md](CONTRIBUTING.md).

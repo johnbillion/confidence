@@ -21,7 +21,7 @@ export const settledSessions = (server: ServerState) =>
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
   if (unsent) return 'Draft';
   if (draft) return 'Not sent';
-  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
+  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background work', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
 }
 
 /** The phrase under a session's title. */
@@ -52,7 +52,7 @@ function statusIcon(s: Session, draft: boolean, unsent: boolean): IconName {
 
 /** The status icon in its shape. The shape differs by status, so it reads without colour. */
 export function StatusBlob({ s, draft, unsent }: { s: Session; draft: boolean; unsent: boolean }) {
-  const shape = unsent || draft ? 'draft' : s.status === 'background' ? 'running' : s.status;
+  const shape = unsent || draft ? 'draft' : s.status;
   return (
     <span class={`status-blob shape-${shape}`} data-testid="session-status" aria-hidden="true">
       <Icon name={statusIcon(s, draft, unsent)} size={22} class={!unsent && !draft && s.status === 'waiting' ? 'shake' : undefined} />
