@@ -194,6 +194,7 @@ Every destructive action can be undone, and anything that destroys data for good
 1. [x] App shows days left in the trash
 1. [x] Permanent delete from trash asks "Are you sure?" (server and CLI)
 1. [x] App asks "Are you sure?" before permanent delete
+1. [ ] App asks "Are you sure?" before settling a session whose agent is still working, on Android, web and macOS
 
 ## Testing
 
