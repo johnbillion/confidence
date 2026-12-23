@@ -786,6 +786,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. Tracked in [Mac: install verified self updates from GitHub releases](https://github.com/johnbillion/confidence/issues/113).
 1. [x] CI builds the Android and Mac Tauri apps
 1. [x] CI's Android build compiles the Rust lib once, not twice (Gradle's Rust tasks are turned off, since the Tauri CLI has already built it), turns on Gradle's build cache, and uses the runner's Android SDK instead of `setup-android`
+1. [x] CI's browser tests use the runner image's Chrome instead of installing Playwright's Chromium and its apt packages, and the Tauri jobs skip node-pty's native build (`npm ci --ignore-scripts`)
 1. [x] README and CONTRIBUTING: install, build and test the Tauri apps
 
 ## Delivery
