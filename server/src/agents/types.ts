@@ -1,4 +1,4 @@
-import type { AgentConfig, AgentInfo, ApprovalKind, ApprovalOption, EventBody, Question, TurnOutcome } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, ApprovalKind, ApprovalOption, EventBody, Question, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
 
 export interface ApprovalRequest {
   kind: ApprovalKind;
@@ -21,8 +21,8 @@ export interface AgentHost {
   emit(body: EventBody, nativeRef?: string): void;
   /** Ask the user. Resolves with their answer; rejects if the turn is stopped. */
   requestApproval(request: ApprovalRequest): Promise<ApprovalAnswer>;
-  /** The current turn ended. */
-  turnEnded(outcome: TurnOutcome, error?: string): void;
+  /** The current turn ended. `usageLimit` is set when it failed because the account ran out of usage. */
+  turnEnded(outcome: TurnOutcome, error?: string, usageLimit?: UsageLimitHit): void;
   /** Whether the agent has background work that may start a turn by itself. Send on every change. */
   backgroundWork(active: boolean): void;
   /** The agent named the session. Replaces a title made from the prompt, never one the user set. */

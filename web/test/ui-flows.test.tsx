@@ -1013,7 +1013,7 @@ await run('models select their agent, show named defaults and account usage once
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
   fireEvent.click(byTestId('agent-menu'));
   const headings = [...document.querySelectorAll('.menu-subheader')].map((el) => el.textContent);
-  assert.deepEqual(headings, ['Claude · 42% session · 18% week', 'Codex']);
+  assert.deepEqual(headings, ['Claude · 42% session · 18% week', 'Codex · 5% week']);
   assert.ok(screen.getByRole('menuitem', { name: /Default \(Sonnet 5.6\)/ }));
   assert.ok(screen.getByRole('menuitem', { name: /Opus 5.6.*Security.*23% week/ }));
   assert.ok(!screen.queryByRole('menuitem', { name: 'Claude' }));
@@ -1022,6 +1022,44 @@ await run('models select their agent, show named defaults and account usage once
   fireEvent.click(byTestId('agent-menu'));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Default (Sonnet 5.6)' }));
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
+});
+
+await run('home shows each agent’s usage, with reset times, and reads it again when a turn ends', async (t) => {
+  await home(t);
+  await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));
+  const entries = () => allTestIds('usage-entry').map((e) => e.querySelector('summary')!.textContent);
+  assert.deepEqual(entries(), ['Claude 42% · 18% wk', 'Codex 5% wk']);
+  const claude = allTestIds('usage-entry')[0]!;
+  const lines = [...claude.querySelectorAll('li')].map((l) => l.textContent ?? '');
+  assert.equal(lines.length, 3);
+  assert.match(lines[0]!, /^Session: 42%, resets /);
+  assert.match(lines[2]!, /^Opus week: 23%$/);
+
+  t.server.codexWeek = 95;
+  await startSession('use some more');
+  await said('use some more');
+  back();
+  await eventually(() => assert.equal(entries()[1], 'Codex 95% wk'));
+  assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-near'));
+});
+
+await run('a turn that hits a usage limit offers to resume when usage resets', async (t) => {
+  await home(t);
+  await startSession('limit: carry on');
+  await eventually(() => byTestId('usage-limit-card'));
+  assert.match(byTestId('usage-limit-card').textContent ?? '', /Claude reached its session limit/);
+  assert.match(byTestId('usage-limit-reset').textContent ?? '', /^Resets /);
+  fireEvent.click(byTestId('resume-on-reset'));
+  await eventually(() => byTestId('schedule-card'));
+  gone('usage-limit-card');
+  const sent = t.server.ran.find((c) => c.op === 'sessions.schedule')! as { input: { schedule?: ScheduleInput; prompt?: string } };
+  assert.deepEqual(sent.input.schedule, { afterUsageReset: 'periodic', repeat: 'sameSession' });
+  assert.equal(sent.input.prompt, 'Continue.');
+  assert.match(byTestId('schedule-card').textContent ?? '', /Continue\./);
+
+  // Stopping the schedule offers it again.
+  fireEvent.click(byTestId('schedule-stop'));
+  await eventually(() => byTestId('usage-limit-card'));
 });
 
 await run('no notification for the session on screen', async (t) => {

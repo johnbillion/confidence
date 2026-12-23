@@ -111,6 +111,14 @@ test('a failed turn leaves the session in error until the next message starts a 
   assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'idle');
 });
 
+test('a turn that fails on a usage limit records which window ran out', async () => {
+  const usageLimit = { period: 'weekly' as const, resetsAt: 1766534400000 };
+  const id = await create(script([{ fail: "You've hit your limit", usageLimit }]));
+  const ended = await waitForEvent(server.app, id, turnEnded);
+  assert.deepEqual(ended.body, { type: 'turnEnded', turnId: (ended.body as { turnId: string }).turnId, outcome: 'failed', error: "You've hit your limit", usageLimit });
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'error');
+});
+
 test('a tool result that arrives after its turn ended does not start a turn', async () => {
   const id = await create(script([{ fail: 'spend cap' }, { later: [{ toolResult: 'tool-old', output: 'server stopped' }], afterMs: 20 }]), { agent: 'fake-steer' });
   await waitForEvent(server.app, id, (b) => b.type === 'toolResult' && b.itemId === 'tool-old');

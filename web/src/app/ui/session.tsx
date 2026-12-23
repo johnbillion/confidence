@@ -29,12 +29,15 @@ import {
   defaultChoice,
   describeChoice,
   restoredChoice,
+  RESUME_PROMPT,
   ScheduleCard,
   ScheduleDialog,
   settleCandidates,
   settleTarget,
+  UsageLimitCard,
   type ScheduleChoice,
 } from './schedule.tsx';
+import { resumePeriod } from '../../core/usage.ts';
 
 /** Typed text is saved this long after the last keystroke, and again when the screen closes. */
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -502,6 +505,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   };
 
   const pending = session.status === 'scheduled';
+  const limitAgent = cachedAgents(state, server.key).find((a) => a.id === session.config.agent);
 
   const scheduleMessage = () => {
     if (files.length) return actions.tell('Files can only be scheduled when starting a new session.');
@@ -626,6 +630,22 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
               actions.run('sessions.schedule', { sessionId }, 'Schedule stopped', server.key);
             }
           }}
+        />
+      )}
+      {/* Only for agents that report usage: without it the server can't read when the limit resets. */}
+      {!session.schedule && !view.turnRunning && view.usageLimit && limitAgent?.usage && (
+        <UsageLimitCard
+          limit={view.usageLimit}
+          agentName={limitAgent.name}
+          resuming={server.outbox.some((o) => o.op === 'sessions.schedule' && o.input.sessionId === sessionId && (o.status === 'queued' || o.status === 'sending'))}
+          onResume={() =>
+            actions.run(
+              'sessions.schedule',
+              { sessionId, schedule: { afterUsageReset: resumePeriod(view.usageLimit!, limitAgent), repeat: 'sameSession' }, prompt: RESUME_PROMPT },
+              'Resumes when usage resets',
+              server.key,
+            )
+          }
         />
       )}
       {/* A session that hasn't started takes no messages; its schedule card says what it will send. */}

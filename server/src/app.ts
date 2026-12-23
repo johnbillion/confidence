@@ -137,7 +137,7 @@ export class App {
     for (const a of acp) add(`acp:${a.id}`, acpFactory(a), { kind: 'acp', config: a });
     if (this.config.testMode) {
       for (const options of [
-        { id: 'fake', name: 'Fake agent', canSteer: false, canFork: true },
+        { id: 'fake', name: 'Fake agent', canSteer: false, canFork: true, reportsUsage: true },
         { id: 'fake-steer', name: 'Fake agent that steers', canSteer: true, canFork: false },
         { id: 'fake-late-id', name: 'Fake agent that reports its session id late', canSteer: false, canFork: false, lateId: true },
       ]) add(options.id, fakeFactory(options), { kind: 'fake', options });

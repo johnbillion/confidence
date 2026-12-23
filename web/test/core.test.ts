@@ -6,7 +6,8 @@ import { FakeServer } from '../src/core/fake-server.ts';
 import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, webAppUrl, type PairingLink } from '../src/core/links.ts';
 import { modelGroups } from '../src/core/model-groups.ts';
 import { Network } from '../src/core/platform.ts';
-import { PROTOCOL_VERSION, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
+import { PROTOCOL_VERSION, type AgentInfo, type AgentUsageWindow, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
+import { accountUsage, modelWindow, resumePeriod, usageLevel, windowName } from '../src/core/usage.ts';
 import { buildSessionView } from '../src/core/session-view.ts';
 import { openLink } from '../src/app/native.ts';
 import { InMemoryCache, InMemoryOutbox, type OutboxItem, type OutboxStatus } from '../src/core/stores.ts';
@@ -257,6 +258,38 @@ test('app links: a session link opens the session, confidence://new a new sessio
   openLink('confidence://pair?v=1', target);
   openLink('https://example.com', target);
   assert.deepEqual(seen, ['open srv-abc s-1', `pair ${pairLink}`, 'new']);
+});
+
+test('session view: a usage limit shows until the next turn starts, and only on a failed turn', () => {
+  const usageLimit = { period: 'periodic' as const, resetsAt: 9 };
+  const events = [
+    event(1, 1, { type: 'turnStarted', turnId: 't1' }),
+    event(2, 2, { type: 'turnEnded', turnId: 't1', outcome: 'failed', error: 'limit', usageLimit }),
+  ];
+  assert.deepEqual(buildSessionView(events, [], 's-1').usageLimit, usageLimit);
+  const next = [...events, event(3, 3, { type: 'turnStarted', turnId: 't2' })];
+  assert.equal(buildSessionView(next, [], 's-1').usageLimit, undefined);
+  const completed = [...next, event(4, 4, { type: 'turnEnded', turnId: 't2', outcome: 'completed', usageLimit })];
+  assert.equal(buildSessionView(completed, [], 's-1').usageLimit, undefined);
+});
+
+test('usage: account and model windows, and which reset to resume at', () => {
+  const agent = (windows: AgentUsageWindow[]): AgentInfo => ({ id: 'a', name: 'A', available: true, models: [], efforts: [], canSteer: true, canFork: true, usage: { windows, readAt: 0 } });
+  const opus = { period: 'weekly' as const, percent: 100, label: 'Opus', models: ['opus'] };
+  const a = agent([{ period: 'periodic', percent: 41.6 }, { period: 'weekly', percent: 100 }, opus]);
+  assert.deepEqual(accountUsage(a), ['42% session', '100% week']);
+  assert.equal(modelWindow(a, 'opus'), opus);
+  assert.equal(modelWindow(a, 'sonnet'), undefined);
+  assert.equal(usageLevel(a.usage!.windows), 'full');
+  assert.equal(usageLevel([{ period: 'weekly', percent: 90 }]), 'near');
+  assert.equal(windowName(opus), 'Opus week');
+
+  // The window the agent named wins, then a used up account window, then the session window if any.
+  assert.equal(resumePeriod({ period: 'periodic' }, a), 'periodic');
+  assert.equal(resumePeriod({}, a), 'weekly');
+  assert.equal(resumePeriod({}, agent([{ period: 'periodic', percent: 10 }])), 'periodic');
+  assert.equal(resumePeriod({}, agent([{ period: 'weekly', percent: 10 }])), 'weekly');
+  assert.equal(resumePeriod({}, undefined), 'periodic');
 });
 
 test('model groups: by tier in a fixed order, server order inside each, no empty groups', () => {

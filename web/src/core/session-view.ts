@@ -1,4 +1,4 @@
-import type { ApprovalOption, FileChange, NoticeLevel, PlanEntry, Question, StoredEvent } from './protocol.ts';
+import type { ApprovalOption, FileChange, NoticeLevel, PlanEntry, Question, StoredEvent, UsageLimitHit } from './protocol.ts';
 import type { OutboxItem, OutboxStatus } from './stores.ts';
 
 /** A file shown on a message. `size` is unknown for a message still in the outbox. */
@@ -37,6 +37,8 @@ export interface SessionView {
   waitingForYou: boolean;
   settled: boolean;
   title: string | null;
+  /** Set while the latest turn is one that failed because the agent's account ran out of usage. */
+  usageLimit?: UsageLimitHit;
 }
 
 const str = (o: Record<string, unknown>, k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
@@ -62,6 +64,7 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
   let stopped = false;
   let settled = false;
   let title: string | null = null;
+  let usageLimit: UsageLimitHit | undefined;
   const pendingApprovals = new Set<string>();
   const seenMessages = new Set<string>();
   // (event time, item count after it): where a failed message goes back in the chat.
@@ -139,9 +142,11 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
       case 'turnStarted':
         running = true;
         stopped = false;
+        usageLimit = undefined;
         break;
       case 'turnEnded':
         running = false;
+        usageLimit = b.outcome === 'failed' ? b.usageLimit : undefined;
         if (b.outcome === 'failed') upsert({ kind: 'notice', key: `n:${seq}`, text: `Turn failed${b.error ? `: ${b.error}` : ''}`, level: 'error', sequence: seq });
         if (b.outcome === 'interrupted') upsert({ kind: 'notice', key: `n:${seq}`, text: 'Stopped', level: 'info', sequence: seq });
         break;
@@ -199,5 +204,5 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
     .sort((a, b) => b.f[0] - a.f[0] || b.i - a.i)
     .forEach(({ f }) => items.splice(f[0], 0, f[1]));
 
-  return { items, turnRunning: running, agentStopped: stopped && !running, waitingForYou: pendingApprovals.size > 0, settled, title };
+  return { items, turnRunning: running, agentStopped: stopped && !running, waitingForYou: pendingApprovals.size > 0, settled, title, ...(usageLimit ? { usageLimit } : {}) };
 }

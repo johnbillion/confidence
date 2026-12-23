@@ -7,10 +7,11 @@ const info: AgentInfo = { id: 'test', name: 'Test', available: true, models: [],
 
 test('discovery shares concurrent requests and caches account usage', async () => {
   let calls = 0;
-  const load = cachedAgentInfo(async () => { calls++; return { ...info, usage: { week: 18 } }; });
+  const usage = { windows: [{ period: 'weekly' as const, percent: 18 }], readAt: 1 };
+  const load = cachedAgentInfo(async () => { calls++; return { ...info, usage }; });
   const [a, b] = await Promise.all([load(), load()]);
   assert.equal(a, b);
-  assert.deepEqual((await load()).usage, { week: 18 });
+  assert.deepEqual((await load()).usage, usage);
   assert.equal(calls, 1);
 });
 

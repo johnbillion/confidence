@@ -25,6 +25,8 @@ import type { Clock, Socket, Transport, TransportListener } from './platform.ts'
 import { sessionLinkText } from './links.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
+/** When the fake Claude account's session window resets, from now. */
+export const FAKE_RESET_MS = 2 * 60 * 60 * 1000;
 
 /** The Android and Mac device settings, as the real server defines them. */
 const FAKE_PLATFORM_SETTINGS: Omit<SettingEntry, 'scope' | 'changeableBy'>[] = [
@@ -83,6 +85,8 @@ export class FakeServer implements Transport {
   private heldResults: [FakeConn, ServerMessage][] = [];
   private counter = 0;
   private respondFlag = true;
+  /** The fake Codex account's weekly usage, which tests change to see the clients refresh it. */
+  codexWeek = 5;
   readonly clock: Clock;
   private readonly latencyMs: number;
 
@@ -295,6 +299,13 @@ export class FakeServer implements Transport {
       this.notify(sessionId, text.slice('approve:'.length).trim(), 'approval');
       return;
     }
+    if (text.startsWith('limit:')) {
+      const usageLimit = { period: 'periodic' as const, resetsAt: this.clock.now() + FAKE_RESET_MS };
+      this.emit(sessionId, { type: 'turnEnded', turnId: `turn-${messageId}`, outcome: 'failed', error: "You've hit your usage limit", usageLimit });
+      this.sessions.set(sessionId, { ...this.session(sessionId), status: 'error' });
+      this.notify(sessionId, 'Failed', 'turnEnded');
+      return;
+    }
     this.emit(sessionId, { type: 'message', itemId: `m-${messageId}`, text: `You said: ${text}` });
     this.emit(sessionId, { type: 'turnEnded', turnId: `turn-${messageId}`, outcome: 'completed' });
     this.sessions.set(sessionId, { ...this.session(sessionId), status: 'idle' });
@@ -303,7 +314,7 @@ export class FakeServer implements Transport {
 
   private toSchedule(i: ScheduleInput, prompt: string, repeat: ScheduleRepeat): Schedule {
     return {
-      runAt: i.runAt ?? this.clock.now(),
+      runAt: i.runAt ?? (i.afterUsageReset ? this.clock.now() + FAKE_RESET_MS : this.clock.now()),
       ...(i.afterSettled !== undefined ? { afterSettled: i.afterSettled } : {}),
       prompt,
       ...(i.recurrence ? { recurrence: i.recurrence } : {}),
@@ -608,14 +619,22 @@ export class FakeServer implements Transport {
         return [
           {
             agents: [
-              { id: 'claude', name: 'Claude', available: true, defaultModel: 'sonnet', usage: { session: 42, week: 18, models: { opus: 23 } }, models: [
+              { id: 'claude', name: 'Claude', available: true, defaultModel: 'sonnet', usage: {
+                  readAt: this.clock.now(),
+                  windows: [
+                    { period: 'periodic', percent: 42, resetsAt: this.clock.now() + FAKE_RESET_MS },
+                    { period: 'weekly', percent: 18, resetsAt: this.clock.now() + 80 * 3_600_000 },
+                    { period: 'weekly', percent: 23, label: 'Opus', models: ['opus', 'opus-5-5'] },
+                  ],
+                }, models: [
                   { id: 'fable', name: 'Fable 5.2', tier: 'mostCapable' },
                   { id: 'opus', name: 'Opus 5.6', tier: 'mostCapable', tags: ['Security'] },
                   { id: 'opus-5-5', name: 'Opus 5.5', tier: 'mostCapable' },
                   { id: 'sonnet', name: 'Sonnet 5.6', tier: 'balanced' },
                   { id: 'haiku', name: 'Haiku 5.5', tier: 'fast' },
                 ], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
-              { id: 'codex', name: 'Codex', available: true, defaultModel: 'gpt-5', models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
+              { id: 'codex', name: 'Codex', available: true, defaultModel: 'gpt-5', usage: { readAt: this.clock.now(), windows: [{ period: 'weekly', percent: this.codexWeek, resetsAt: this.clock.now() + 80 * 3_600_000 }] },
+                models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
             ],
           },
           null,

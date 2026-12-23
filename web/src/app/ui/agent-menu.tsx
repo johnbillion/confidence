@@ -1,4 +1,5 @@
 import type { AgentConfig, AgentConfigPatch, AgentInfo } from '../../core/protocol.ts';
+import { accountUsage, modelWindow, percent } from '../../core/usage.ts';
 import { Menu, type MenuItem } from './common.tsx';
 import { Icon } from './icons.tsx';
 
@@ -19,15 +20,13 @@ export function AgentMenu(props: { config: AgentConfig; pending: boolean; onOpen
   const items: (MenuItem | 'divider')[] = [{ label: 'Model', header: true, onClick: () => {} }];
   const choices = agents.filter((a) => a.available || a.id === config.agent);
   for (const a of choices) {
-    const usage = [a.usage?.session === undefined ? '' : `${Math.round(a.usage.session)}% session`,
-      a.usage?.week === undefined ? '' : `${Math.round(a.usage.week)}% week`].filter(Boolean);
-    items.push({ label: [a.name, ...usage].join(' · '), subheader: true, onClick: () => {} });
+    items.push({ label: [a.name, ...accountUsage(a)].join(' · '), subheader: true, onClick: () => {} });
     const name = a.models.find((m) => m.id === a.defaultModel)?.name ?? a.defaultModel;
     items.push({ label: name ? `Default (${name})` : 'Default', selected: a.id === config.agent && !config.model,
       onClick: () => onPatch({ agent: a.id, model: '' }) });
     for (const m of a.models) {
-      const week = a.usage?.models?.[m.id];
-      items.push({ label: m.name, badges: [...(m.tags ?? []), ...(week === undefined ? [] : [`${Math.round(week)}% week`])],
+      const own = modelWindow(a, m.id);
+      items.push({ label: m.name, badges: [...(m.tags ?? []), ...(own ? [`${percent(own.percent)} ${own.period === 'periodic' ? 'session' : 'week'}`] : [])],
         selected: a.id === config.agent && m.id === config.model,
         onClick: () => onPatch({ agent: a.id, model: m.id }) });
     }

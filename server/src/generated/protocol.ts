@@ -35,12 +35,34 @@ export type AgentModel = {
   tags?: string[];
 };
 
-/** Account limit percentages used, omitted when unavailable. */
+/** One usage limit window of the agent's account. */
+export type AgentUsageWindow = {
+  period: UsagePeriod;
+  /** Percentage of the window used, 0 to 100. */
+  percent: number;
+  /** When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window. */
+  resetsAt?: number;
+  /** Only for a window of its own for some models, such as `Opus`. */
+  label?: string;
+  /** Only for a window of its own for some models. The ids of the models it applies to. Absent for a window that covers the whole account. */
+  models?: string[];
+};
+
+/** The agent's account usage, read from the agent without starting a model turn. */
 export type AgentUsage = {
-  session?: number;
-  week?: number;
-  /** Model-specific weekly percentages, keyed by model id. */
-  models?: Record<string, number>;
+  windows: AgentUsageWindow[];
+  /** When the server read it, in milliseconds since the epoch. */
+  readAt: number;
+};
+
+/** The turn failed because the agent's account ran out of usage. */
+export type UsageLimitHit = {
+  /** The window that ran out. Absent when the agent didn't say. */
+  period?: UsagePeriod;
+  /** When that window resets, in milliseconds since the epoch, when the agent said. */
+  resetsAt?: number;
+  /** Set when the window that ran out belongs to some models only, such as `Opus`. */
+  label?: string;
 };
 
 export type AgentInfo = {
@@ -50,6 +72,7 @@ export type AgentInfo = {
   models: AgentModel[];
   /** Resolved default model id, when reported by the agent. */
   defaultModel?: string;
+  /** Absent for agents that don't report usage, such as API key accounts. */
   usage?: AgentUsage;
   efforts: string[];
   canSteer: boolean;
@@ -240,6 +263,7 @@ export type TurnEndedEvent = {
   turnId: string;
   outcome: TurnOutcome;
   error?: string;
+  usageLimit?: UsageLimitHit;
 };
 
 export type UserMessageEvent = {
@@ -1182,25 +1206,74 @@ export const schemaTypes: Record<string, unknown> = {
       "name"
     ]
   },
-  "AgentUsage": {
+  "AgentUsageWindow": {
     "type": "object",
-    "description": "Account limit percentages used, omitted when unavailable.",
+    "description": "One usage limit window of the agent's account.",
     "properties": {
-      "session": {
-        "type": "number",
-        "minimum": 0
+      "period": {
+        "$ref": "#/$defs/UsagePeriod"
       },
-      "week": {
+      "percent": {
         "type": "number",
-        "minimum": 0
+        "minimum": 0,
+        "description": "Percentage of the window used, 0 to 100."
+      },
+      "resetsAt": {
+        "type": "integer",
+        "description": "When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window."
+      },
+      "label": {
+        "type": "string",
+        "description": "Only for a window of its own for some models, such as `Opus`."
       },
       "models": {
-        "type": "object",
-        "description": "Model-specific weekly percentages, keyed by model id.",
-        "additionalProperties": {
-          "type": "number",
-          "minimum": 0
+        "type": "array",
+        "description": "Only for a window of its own for some models. The ids of the models it applies to. Absent for a window that covers the whole account.",
+        "items": {
+          "type": "string"
         }
+      }
+    },
+    "required": [
+      "period",
+      "percent"
+    ]
+  },
+  "AgentUsage": {
+    "type": "object",
+    "description": "The agent's account usage, read from the agent without starting a model turn.",
+    "properties": {
+      "windows": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AgentUsageWindow"
+        }
+      },
+      "readAt": {
+        "type": "integer",
+        "description": "When the server read it, in milliseconds since the epoch."
+      }
+    },
+    "required": [
+      "windows",
+      "readAt"
+    ]
+  },
+  "UsageLimitHit": {
+    "type": "object",
+    "description": "The turn failed because the agent's account ran out of usage.",
+    "properties": {
+      "period": {
+        "$ref": "#/$defs/UsagePeriod",
+        "description": "The window that ran out. Absent when the agent didn't say."
+      },
+      "resetsAt": {
+        "type": "integer",
+        "description": "When that window resets, in milliseconds since the epoch, when the agent said."
+      },
+      "label": {
+        "type": "string",
+        "description": "Set when the window that ran out belongs to some models only, such as `Opus`."
       }
     }
   },
@@ -1227,7 +1300,8 @@ export const schemaTypes: Record<string, unknown> = {
         "description": "Resolved default model id, when reported by the agent."
       },
       "usage": {
-        "$ref": "#/$defs/AgentUsage"
+        "$ref": "#/$defs/AgentUsage",
+        "description": "Absent for agents that don't report usage, such as API key accounts."
       },
       "efforts": {
         "type": "array",
@@ -1800,6 +1874,9 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "error": {
         "type": "string"
+      },
+      "usageLimit": {
+        "$ref": "#/$defs/UsageLimitHit"
       }
     },
     "required": [
