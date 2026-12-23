@@ -40,6 +40,19 @@ test('session view: a failed message stays where it was sent and later messages 
   );
 });
 
+test('session view: a message Confidence wrote to the agent is left out of the chat', () => {
+  const events = [
+    event(1, 100, { type: 'userMessage', messageId: 'first', text: 'first' }),
+    event(2, 110, { type: 'message', itemId: 'a1', text: 'reply one' }),
+    event(3, 300, { type: 'userMessage', messageId: 'workflow-ww-1', text: '[Confidence workflow watch ww-1]', source: 'workflowWatch' }),
+    event(4, 310, { type: 'message', itemId: 'a2', text: 'CI passed' }),
+  ];
+  assert.deepEqual(
+    buildSessionView(events, [], 's-1').items.map((i) => i.key),
+    ['u:first', 'a:a1', 'a:a2'],
+  );
+});
+
 test("session view: a failed message carries the server's reason", () => {
   const failed = { ...send('bad', 'failed', 1, 1), error: { code: 'invalid_input', message: 'The message is empty' } };
   const [user] = buildSessionView([], [failed], 's-1').items;

@@ -180,7 +180,7 @@ export class Store {
   }
 
   sessionPreview(s: Session): { lastPrompt?: string; activity: string } {
-    const prompt = this.db.prepare("SELECT substr(json_extract(body, '$.text'), 1, 200) AS text FROM events WHERE session_id = ? AND json_extract(body, '$.type') = 'userMessage' ORDER BY sequence DESC LIMIT 1").get(s.id) as { text?: string } | undefined;
+    const prompt = this.db.prepare("SELECT substr(json_extract(body, '$.text'), 1, 200) AS text FROM events WHERE session_id = ? AND json_extract(body, '$.type') = 'userMessage' AND json_extract(body, '$.source') IS NULL ORDER BY sequence DESC LIMIT 1").get(s.id) as { text?: string } | undefined;
     const compact = (text: string, max = 100) => text.replace(/\s+/g, ' ').trim().slice(0, max);
     let activity = ({ idle: 'Finished', waiting: 'Waiting for your answer', background: 'Waiting on background work', ci: 'Waiting for CI checks', settled: 'Settled', error: 'Turn failed', scheduled: 'Scheduled to start', running: 'Working…' })[s.status];
     if (s.status === 'running') {
