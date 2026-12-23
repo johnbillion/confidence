@@ -285,7 +285,7 @@ export class App {
     if (isHome && config.agent === 'claude' && existsSync(join(cwd, 'AGENTS.md'))) instructions += '\n' + readFileSync(join(cwd, 'AGENTS.md'), 'utf8');
     // Forks keep pointing at their parent's files, so the agent may read the whole folder.
     mkdirSync(this.attachmentsPath, { recursive: true });
-    return { cwd, config, env, mcp: { command: process.execPath, args: [cliPath, 'mcp'], env }, attachmentsDir: this.attachmentsPath, ...(instructions ? { instructions } : {}) };
+    return { cwd, config, env, mcp: { command: process.execPath, args: [cliPath, 'mcp'], env }, attachmentsDir: this.attachmentsPath, sessionFilesDir: join(this.attachmentsPath, s.id), ...(instructions ? { instructions } : {}) };
   }
 
   terminalEnv(): Record<string, string> {

@@ -1081,6 +1081,13 @@
             "$ref": "#/$defs/SearchResult"
           }
         },
+        "images": {
+          "type": "array",
+          "description": "Images the tool returned or the agent made, saved in the session's attachments folder. Read them with `sessions.attachment`.",
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          }
+        },
         "isError": {
           "type": "boolean"
         }
@@ -2604,7 +2611,7 @@
     "sessions.attachment": {
       "kind": "read",
       "agent": "deny",
-      "description": "Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.",
+      "description": "Get a file attached to a message in this session (or to its schedule), or an image in one of its tool results, base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.",
       "input": {
         "type": "object",
         "properties": {

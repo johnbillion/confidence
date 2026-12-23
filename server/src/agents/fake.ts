@@ -2,7 +2,7 @@
 //
 // Send a prompt that starts with `script:` followed by a JSON list of steps to control exactly what
 // it emits. Any other prompt gets a short streamed echo.
-import type { AgentConfig, AgentInfo, AgentUsage, FileChange, PlanEntry, Question, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, AgentUsage, Attachment, FileChange, PlanEntry, Question, UsageLimitHit } from '../generated/protocol.ts';
 import { newId, sleep } from '../util.ts';
 import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 
@@ -33,7 +33,7 @@ export type FakeStep =
   | { later: FakeStep[]; afterMs?: number };
 
 /** Everything the fake agents were asked, for tests. */
-export const fakeAgentLog: { sessionNativeId: string; prompt: string; config: AgentConfig; steered?: boolean }[] = [];
+export const fakeAgentLog: { sessionNativeId: string; prompt: string; config: AgentConfig; steered?: boolean; attachments?: Attachment[] }[] = [];
 
 export interface FakeOptions {
   id: string;
@@ -89,18 +89,18 @@ export class FakeAgent implements AgentAdapter {
     this.host.emit({ type: 'agentState', state: 'ready' });
   }
 
-  async startTurn(text: string): Promise<void> {
+  async startTurn(text: string, _messageId: string, attachments?: Attachment[]): Promise<void> {
     this.id ??= newId('fake-');
-    fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config });
+    fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config, ...(attachments ? { attachments } : {}) });
     const abort = new AbortController();
     this.abort = abort;
     this.ignoreInterrupt = false;
     void this.run(parseScript(text), abort.signal);
   }
 
-  async steer(text: string): Promise<void> {
+  async steer(text: string, _messageId: string, attachments?: Attachment[]): Promise<void> {
     if (this.steerError) throw new Error(this.steerError);
-    fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config, steered: true });
+    fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config, steered: true, ...(attachments ? { attachments } : {}) });
     this.steered.push(text);
   }
 

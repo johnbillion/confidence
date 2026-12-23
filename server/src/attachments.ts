@@ -3,7 +3,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, sep } from 'node:path';
 import type { Attachment, AttachmentInput } from './generated/protocol.ts';
-import { invalid, OpError } from './util.ts';
+import { invalid, newId, OpError } from './util.ts';
 
 export const MAX_ATTACHMENTS = 10;
 /** Keep in step with the WebSocket payload limit in ws.ts and the app's limit. */
@@ -104,6 +104,79 @@ export function promptWithAttachments(text: string, attachments: Attachment[] | 
   const list = attachments.map((a) => `- ${a.path} (${a.mimeType}, ${formatSize(a.size)})`).join('\n');
   const note = `The user attached ${attachments.length === 1 ? 'this file' : 'these files'}. Read ${attachments.length === 1 ? 'it' : 'them'} from disk:\n${list}`;
   return text.trim() ? `${text}\n\n${note}` : note;
+}
+
+/** How an agent can take a file in its own content types. */
+export type FileKind = 'image' | 'audio' | 'video' | 'pdf' | 'text' | 'other';
+
+/** Image types every agent's model reads. Other images (SVG, HEIC) go as other files. */
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+export function fileKind(mimeType: string): FileKind {
+  const type = mimeType.toLowerCase().split(';')[0]!.trim();
+  if (IMAGE_TYPES.has(type)) return 'image';
+  if (type.startsWith('audio/')) return 'audio';
+  if (type.startsWith('video/')) return 'video';
+  if (type === 'application/pdf') return 'pdf';
+  if (type.startsWith('text/')) return 'text';
+  return 'other';
+}
+
+/** A saved file's bytes for an agent, or undefined when it is gone or too large to send. */
+export function readForAgent(attachment: Attachment, maxBytes = MAX_ATTACHMENT_BYTES): Buffer | undefined {
+  try {
+    if (statSync(attachment.path).size > maxBytes) return undefined;
+    return readFileSync(attachment.path);
+  } catch {
+    return undefined;
+  }
+}
+
+const EXTENSION_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+
+export function imageTypeFromName(name: string): string {
+  return EXTENSION_TYPES[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+}
+
+const EXTENSIONS: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+
+/**
+ * Saves an image the agent saw or made into the session's attachments folder, so it outlives the
+ * agent's own copy and `sessions.attachment` can read it. Undefined when there is no folder or
+ * the image is over the size limit.
+ */
+export function saveAgentImage(dir: string | undefined, bytes: Buffer, mimeType: string, name?: string): Attachment | undefined {
+  if (!dir || !bytes.length || bytes.length > MAX_ATTACHMENT_BYTES) return undefined;
+  const id = newId('img-');
+  const fileName = safeFileName(name ?? `image.${EXTENSIONS[mimeType] ?? 'bin'}`);
+  const folder = join(dir, id);
+  try {
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, fileName);
+    writeFileSync(path, bytes);
+    return { id, name: fileName, mimeType, size: bytes.length, path };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Saves the MCP and ACP image blocks (`{ type: 'image', data, mimeType }`) in some content. */
+export function saveImageBlocks(dir: string | undefined, content: unknown[]): Attachment[] {
+  return content.flatMap((c: any) => {
+    if (c?.type !== 'image' || typeof c.data !== 'string') return [];
+    const saved = saveAgentImage(dir, Buffer.from(c.data, 'base64'), String(c.mimeType ?? 'image/png'));
+    return saved ? [saved] : [];
+  });
+}
+
+/** Copies an image file the agent looked at or made, as saveAgentImage does with bytes. */
+export function copyAgentImage(dir: string | undefined, path: string): Attachment | undefined {
+  try {
+    if (!dir || statSync(path).size > MAX_ATTACHMENT_BYTES) return undefined;
+    return saveAgentImage(dir, readFileSync(path), imageTypeFromName(path), basename(path));
+  } catch {
+    return undefined;
+  }
 }
 
 export function formatSize(bytes: number): string {

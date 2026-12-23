@@ -1,11 +1,47 @@
 // Agents that speak the Agent Client Protocol (JSON-RPC over stdio), for example `gemini --experimental-acp`.
 import { readFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
+import { pathToFileURL } from 'node:url';
+import { fileKind, readForAgent, saveImageBlocks } from '../attachments.ts';
 import type { AcpAgentConfig } from '../config.ts';
-import type { AgentConfig, AgentInfo, ApprovalOption, PlanEntry } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, ApprovalOption, Attachment, PlanEntry } from '../generated/protocol.ts';
 import { newId } from '../util.ts';
 import { JsonRpcProcess } from './jsonrpc.ts';
 import type { AgentAdapter, AgentFactory, AgentHost, AgentStartOptions } from './types.ts';
+
+interface PromptCapabilities {
+  image?: boolean;
+  audio?: boolean;
+  embeddedContext?: boolean;
+}
+
+/**
+ * The `session/prompt` content: the text (which lists every file's path), then the files the agent
+ * said it takes: images and audio as their own blocks, and other files embedded as resources or,
+ * when the agent takes no embedded context, as resource links, which every ACP agent accepts.
+ * Videos, and images and audio the agent doesn't take as blocks, are only in the text.
+ */
+export function acpPrompt(text: string, attachments: Attachment[] | undefined, caps: PromptCapabilities = {}): unknown[] {
+  const blocks: unknown[] = [{ type: 'text', text }];
+  for (const a of attachments ?? []) {
+    const kind = fileKind(a.mimeType);
+    const uri = pathToFileURL(a.path).href;
+    if (kind === 'video' || (kind === 'image' && !caps.image)) continue;
+    if ((kind === 'image' || kind === 'audio') && caps[kind]) {
+      const bytes = readForAgent(a);
+      if (bytes) blocks.push({ type: kind, mimeType: a.mimeType, data: bytes.toString('base64'), ...(kind === 'image' ? { uri } : {}) });
+      continue;
+    }
+    const bytes = caps.embeddedContext ? readForAgent(a) : undefined;
+    if (bytes) {
+      const body = kind === 'text' ? { text: bytes.toString('utf8') } : { blob: bytes.toString('base64') };
+      blocks.push({ type: 'resource', resource: { uri, mimeType: a.mimeType, ...body } });
+    } else {
+      blocks.push({ type: 'resource_link', uri, name: a.name, mimeType: a.mimeType, size: a.size });
+    }
+  }
+  return blocks;
+}
 
 interface PermissionOption {
   optionId: string;
@@ -21,6 +57,7 @@ export class AcpAgent implements AgentAdapter {
   private sessionId: string | undefined;
   private config!: AgentConfig;
   private instructions = '';
+  private filesDir: string | undefined;
   private capabilities: any = {};
   private loading = false;
   private closing = false;
@@ -38,6 +75,7 @@ export class AcpAgent implements AgentAdapter {
 
   private async boot(o: AgentStartOptions): Promise<JsonRpcProcess> {
     this.config = o.config;
+    this.filesDir = o.sessionFilesDir;
     this.instructions = o.instructions ?? '';
     this.closing = false;
     const rpc = new JsonRpcProcess(this.agent.command, this.agent.args ?? [], { cwd: o.cwd, env: { ...process.env, ...o.env } });
@@ -97,11 +135,12 @@ export class AcpAgent implements AgentAdapter {
     }
   }
 
-  async startTurn(text: string): Promise<void> {
+  async startTurn(text: string, _messageId: string, attachments?: Attachment[]): Promise<void> {
     this.interrupted = false;
     const rpc = this.rpc!;
+    const message = this.instructions ? `[Confidence application guidance]\n${this.instructions}\n[Message]\n${text}` : text;
     rpc
-      .request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: this.instructions ? `[Confidence application guidance]\n${this.instructions}\n[Message]\n${text}` : text }] })
+      .request('session/prompt', { sessionId: this.sessionId, prompt: acpPrompt(message, attachments, this.capabilities?.promptCapabilities) })
       .then((res) => {
         this.endText();
         const reason = res?.stopReason as string;
@@ -202,8 +241,10 @@ export class AcpAgent implements AgentAdapter {
       case 'tool_call_update':
         this.diffs(u);
         if (u.status === 'completed' || u.status === 'failed') {
-          const text = (u.content ?? []).map((c: any) => (c.type === 'content' && c.content?.type === 'text' ? c.content.text : '')).join('');
-          this.host.emit({ type: 'toolResult', itemId: u.toolCallId, ...(text ? { output: text.slice(0, 20000) } : {}), ...(u.status === 'failed' ? { isError: true } : {}) });
+          const content: any[] = u.content ?? [];
+          const text = content.map((c: any) => (c.type === 'content' && c.content?.type === 'text' ? c.content.text : '')).join('');
+          const images = saveImageBlocks(this.filesDir, content.flatMap((c: any) => (c.type === 'content' ? [c.content] : [])));
+          this.host.emit({ type: 'toolResult', itemId: u.toolCallId, ...(text ? { output: text.slice(0, 20000) } : {}), ...(images.length ? { images } : {}), ...(u.status === 'failed' ? { isError: true } : {}) });
         }
         return;
       case 'session_info_update':

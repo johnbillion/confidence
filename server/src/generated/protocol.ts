@@ -372,6 +372,8 @@ export type ToolResultEvent = {
   itemId: string;
   output?: string;
   searchResults?: SearchResult[];
+  /** Images the tool returned or the agent made, saved in the session's attachments folder. Read them with `sessions.attachment`. */
+  images?: Attachment[];
   isError?: boolean;
 };
 
@@ -1206,7 +1208,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest user interaction first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
   "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session, with a link that opens it in the app.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
-  "sessions.attachment": {"name":"sessions.attachment","kind":"read","agent":"deny","setting":false,"description":"Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.","inputType":"SessionsAttachmentInput","outputType":"SessionsAttachmentOutput"},
+  "sessions.attachment": {"name":"sessions.attachment","kind":"read","agent":"deny","setting":false,"description":"Get a file attached to a message in this session (or to its schedule), or an image in one of its tool results, base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.","inputType":"SessionsAttachmentInput","outputType":"SessionsAttachmentOutput"},
   "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt`, or until the `afterSettled` session is settled (the session is `scheduled` until then), and may repeat.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
   "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
   "sessions.runNow": {"name":"sessions.runNow","kind":"change","agent":"deny","setting":false,"description":"Send a session's scheduled prompt now. A one-off schedule is consumed. A repeat runs once extra and keeps its existing next run time and recurrence, in a new scheduled session when repeat is newSession.","inputType":"SessionsRunNowInput","outputType":"SessionsRunNowOutput"},
@@ -2317,6 +2319,13 @@ export const schemaTypes: Record<string, unknown> = {
         "type": "array",
         "items": {
           "$ref": "#/$defs/SearchResult"
+        }
+      },
+      "images": {
+        "type": "array",
+        "description": "Images the tool returned or the agent made, saved in the session's attachments folder. Read them with `sessions.attachment`.",
+        "items": {
+          "$ref": "#/$defs/Attachment"
         }
       },
       "isError": {
