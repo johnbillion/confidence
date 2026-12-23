@@ -11,7 +11,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, ClassType, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem, NSWorkspace};
+use objc2_app_kit::{NSApplication, NSEvent, NSMenu, NSMenuItem, NSWorkspace};
 use objc2_foundation::{NSBundle, NSError, NSString, NSURL};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use objc2_user_notifications::{
@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use crate::desktop::Shortcut;
+use crate::desktop::{ContextItem, Shortcut};
 
 /// Opens a `confidence://` link in the web app and brings the window back. Set once at setup.
 static OPEN_LINK: OnceLock<Box<dyn Fn(String) + Send + Sync>> = OnceLock::new();
@@ -289,6 +289,51 @@ define_class!(
         }
     }
 );
+
+thread_local! {
+    static CHOSEN: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "ConfidenceContextMenuTarget"]
+    struct ContextMenuTarget;
+
+    unsafe impl NSObjectProtocol for ContextMenuTarget {}
+
+    impl ContextMenuTarget {
+        #[unsafe(method(choose:))]
+        fn choose(&self, sender: &NSMenuItem) {
+            CHOSEN.with(|c| c.set(usize::try_from(sender.tag()).ok()));
+        }
+    }
+);
+
+/// Pops up a menu at the pointer and waits until it closes. Runs on the main thread.
+pub fn context_menu(items: &[ContextItem]) -> Option<usize> {
+    let mtm = MainThreadMarker::new()?;
+    let target: Retained<ContextMenuTarget> = unsafe { msg_send![ContextMenuTarget::alloc(mtm), init] };
+    let menu = NSMenu::new(mtm);
+    menu.setAutoenablesItems(false);
+    for (i, entry) in items.iter().enumerate() {
+        let Some(title) = &entry.title else {
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            continue;
+        };
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(title), Some(sel!(choose:)), &NSString::new())
+        };
+        unsafe { item.setTarget(Some(&target)) };
+        item.setTag(i as isize);
+        item.setEnabled(entry.enabled);
+        menu.addItem(&item);
+    }
+    CHOSEN.with(|c| c.set(None));
+    // The menu runs its own event loop, so this returns once it closes, after any action has run.
+    menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
+    CHOSEN.with(|c| c.take())
+}
 
 /// AppKit asks the app delegate for the Dock menu. Tauri's delegate (tao's) doesn't answer, so the
 /// method is added to its class.

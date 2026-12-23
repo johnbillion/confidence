@@ -111,6 +111,10 @@ export class NativeApp {
     void this.call('open_tailscale').catch(() => {});
   }
 
+  async contextMenu(items: { title?: string; enabled?: boolean }[]): Promise<number | null> {
+    return this.call<number | null>('context_menu', { items }).catch(() => null);
+  }
+
   /** The session on screen while the app is in front, so a push for it isn't shown. Android only. */
   onScreen(session: string | null) {
     if (this.kind === 'android') void this.call('on_screen', { session }).catch(() => {});

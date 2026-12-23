@@ -16,4 +16,5 @@ permissions = [
   "allow-remove-listener",
   "allow-notify",
   "allow-set-launch-at-login",
+  "allow-context-menu",
 ]

@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     // Desktop only.
     "notify",
     "set_launch_at_login",
+    "context_menu",
 ];
 
 fn main() {

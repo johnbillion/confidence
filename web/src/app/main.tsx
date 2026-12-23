@@ -51,6 +51,7 @@ const platform: Platform = native
       openScreen: (screen) => native.openScreen(screen),
       openTailscale: () => native.openTailscale(),
       requestNotifications: () => native.requestNotifications(),
+      ...(native.kind === 'macos' ? { contextMenu: (items) => native.contextMenu(items) } : {}),
     }
   : browserPlatform;
 

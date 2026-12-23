@@ -19,6 +19,7 @@ Every command: the plugin only serves the app's own bundled web app.
 - `allow-remove-listener`
 - `allow-notify`
 - `allow-set-launch-at-login`
+- `allow-context-menu`
 
 ## Permission Table
 
@@ -51,6 +52,32 @@ Enables the colors command without any pre-configured scope.
 <td>
 
 Denies the colors command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:allow-context-menu`
+
+</td>
+<td>
+
+Enables the context_menu command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:deny-context-menu`
+
+</td>
+<td>
+
+Denies the context_menu command without any pre-configured scope.
 
 </td>
 </tr>

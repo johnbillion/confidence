@@ -155,6 +155,38 @@ pub fn shortcuts<R: Runtime>(app: AppHandle<R>, items: Vec<Shortcut>) -> Value {
     json!({ "ok": true })
 }
 
+/// A right-click menu entry; no title makes a separator.
+#[derive(Deserialize)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct ContextItem {
+    pub title: Option<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Shows a native menu at the pointer and answers the index of the item picked, if any. Mac only.
+#[tauri::command]
+pub async fn context_menu<R: Runtime>(app: AppHandle<R>, items: Vec<ContextItem>) -> Option<usize> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(crate::macos::context_menu(&items));
+        })
+        .ok()?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten()).await.ok().flatten()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, items);
+        None
+    }
+}
+
 #[tauri::command]
 pub fn set_launch_at_login(enabled: bool) {
     #[cfg(target_os = "macos")]

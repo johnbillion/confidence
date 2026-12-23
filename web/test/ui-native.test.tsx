@@ -18,8 +18,20 @@ class FakePlatform implements Platform {
   readonly opened: string[] = [];
   tailscaleOpened = 0;
   notificationRequests = 0;
+  readonly menus: string[][] = [];
+  /** The title the next native menu picks. */
+  pick: string | null = null;
+  contextMenu?: Platform['contextMenu'];
   constructor(kind: Platform['kind']) {
     this.kind = kind;
+    if (kind === 'macos') {
+      this.contextMenu = async (items) => {
+        const titles = items.map((i) => i.title ?? '-');
+        this.menus.push(titles);
+        const n = this.pick === null ? -1 : titles.indexOf(this.pick);
+        return n < 0 ? null : n;
+      };
+    }
   }
   openScreen(screen: string) {
     this.opened.push(screen);
@@ -123,6 +135,28 @@ await run(
       fireEvent.keyDown(document.body, { key: '.', metaKey: true });
       assert.ok(t.server.received.some((c) => c.op === 'sessions.stop'));
     });
+  },
+  {},
+  'macos',
+);
+
+await run(
+  'the Mac app shows a native menu when a session row is right-clicked',
+  async (t, platform) => {
+    await pairWithLink(t);
+    fireEvent.click(byTestId('new-session'));
+    await eventually(() => byTestId('message-input'));
+    type('message-input', 'hello');
+    fireEvent.keyDown(byTestId('message-input'), { key: 'Enter' });
+    await eventually(() => assert.equal(t.server.sessions.size, 1));
+    fireEvent.click(byTestId('back'));
+    const row = await eventually(() => byTestId('session-row'));
+    fireEvent.contextMenu(row);
+    await eventually(() => assert.deepEqual(platform.menus, [['Settle', 'Delete', 'New session', 'Copy link']]));
+    gone('context-menu');
+    platform.pick = 'Delete';
+    fireEvent.contextMenu(row);
+    await eventually(() => assert.ok([...t.server.sessions.values()][0]!.trashedAt));
   },
   {},
   'macos',

@@ -135,10 +135,12 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
 }
 
 /**
- * A right-click menu: `onContextMenu` goes on the element, and `menu` is rendered beside it.
- * Only with a mouse, since a long press on a touch screen is left to the row's own gestures.
+ * A right-click menu: `onContextMenu` goes on the element, and `menu` is rendered beside it. The
+ * Mac app shows a native menu instead. Only with a mouse, since a long press on a touch screen is
+ * left to the row's own gestures.
  */
 export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
+  const platform = usePlatform();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(at !== null, ref, () => setAt(null));
@@ -155,6 +157,15 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
     const type = (e as Partial<PointerEvent>).pointerType;
     if (type === 'touch' || type === 'pen') return;
     e.preventDefault();
+    if (platform.contextMenu) {
+      const list = items();
+      const entries = list.map((i) => (i === 'divider' ? {} : { title: i.label, enabled: !i.disabled && !i.header }));
+      void platform.contextMenu(entries).then((n) => {
+        const picked = n === null ? undefined : list[n];
+        if (picked && picked !== 'divider') picked.onClick();
+      });
+      return;
+    }
     setAt({ x: e.clientX, y: e.clientY });
   };
   const menu = at && (
