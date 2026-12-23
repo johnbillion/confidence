@@ -2,7 +2,7 @@
 // tables and rules. It builds Preact elements, never HTML strings, so message text can't inject markup.
 import type { ComponentChildren, JSX } from 'preact';
 import { useState } from 'preact/hooks';
-import { copyText } from './common.tsx';
+import { copyText, Dialog } from './common.tsx';
 
 function CodeBlock({ text }: { text: string }) {
   const [result, setResult] = useState('');
@@ -52,6 +52,22 @@ function A({ href, children }: { href: string; children: ComponentChildren }) {
       {children}
     </a>
   );
+}
+
+function MarkdownTable({ header, rows }: { header: string[]; rows: string[][] }) {
+  const [expanded, setExpanded] = useState(false);
+  const table = <table>
+    <thead><tr>{header.map(h => <th>{inline(h)}</th>)}</tr></thead>
+    <tbody>{rows.map(row => <tr>{header.map((_, c) => <td>{inline(row[c] ?? '')}</td>)}</tr>)}</tbody>
+  </table>;
+  return <div class="md-table-block">
+    <button type="button" class="text-button" aria-label="Maximise table" onClick={() => setExpanded(true)}>Maximise table</button>
+    <div class="md-table">{table}</div>
+    {expanded && <Dialog title="Table" testid="expanded-table" onDismiss={() => setExpanded(false)}
+      actions={<button type="button" class="text-button" onClick={() => setExpanded(false)}>Close</button>}>
+      <div class="md-table md-table-expanded">{table}</div>
+    </Dialog>}
+  </div>;
 }
 
 // ------------------------------------------------------------------ inline
@@ -269,28 +285,7 @@ function blocks(lines: string[]): JSX.Element[] {
       const rows: string[][] = [];
       i += 2;
       while (i < lines.length && lines[i]!.trim() && lines[i]!.includes('|')) rows.push(splitRow(lines[i++]!));
-      out.push(
-        <div class="md-table">
-          <table>
-            <thead>
-              <tr>
-                {header.map((h) => (
-                  <th>{inline(h)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr>
-                  {header.map((_, c) => (
-                    <td>{inline(r[c] ?? '')}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      );
+      out.push(<MarkdownTable header={header} rows={rows} />);
       continue;
     }
     const para: string[] = [];
