@@ -51,9 +51,13 @@ export function transcript(events: StoredEvent[]): string {
         texts.set(b.itemId, (texts.get(b.itemId) ?? '') + b.delta);
         lines.push(`Assistant: ${texts.get(b.itemId)}`);
         break;
-      case 'toolCall':
-        lines.push(`Assistant used tool ${b.name}${b.title ? `: ${b.title}` : ''}`);
+      case 'toolCall': {
+        // The title's path is shortened for people; the next agent needs the full one.
+        const path = (b.input as { file_path?: unknown } | null | undefined)?.file_path;
+        const what = b.title && typeof path === 'string' ? path : b.title;
+        lines.push(`Assistant used tool ${b.name}${what ? `: ${what}` : ''}`);
         break;
+      }
       case 'fileChange':
         lines.push(`Files changed: ${b.changes.map((c) => c.path).join(', ')}`);
         break;

@@ -297,7 +297,9 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
 - **Tool calls:** rows in the activity bubble, `extraSmall` shape, on `surfaceContainerHigh` when
   open or hovered. A spinner shows while the tool runs, then a 7 dot in the unsettled `accent`, or
   an error icon on an `errorContainer` row. Tapping a row shows the output in
-  monospace. The row's label is the tool's title, else its name. An MCP tool
+  monospace. The row's label is the tool's title, else its name. A Claude file read, edit or write
+  says "Read", "Edit" or "Write" and the path, relative to the session's folder or the file's own
+  git worktree: "Read server/src/app.ts". A file outside both shows its full path. An MCP tool
   (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
   word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
   Tool output uses a native disclosure; its summary toggles it with a tap, Enter or Space.

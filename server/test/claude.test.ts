@@ -238,8 +238,9 @@ test("an MCP tool call's card takes no title from its input, so it shows the too
   });
   feed(agent, tool('t1', 'mcp__web__fetch', { url: 'https://example.com' }));
   feed(agent, tool('t2', 'WebFetch', { url: 'https://example.com' }));
+  feed(agent, tool('t3', 'Read', { file_path: '/nowhere/a.ts' }));
   const calls = events.filter((e) => e.type === 'toolCall');
-  assert.deepEqual(calls.map((e) => [e.name, e.title]), [['mcp__web__fetch', undefined], ['WebFetch', 'https://example.com']]);
+  assert.deepEqual(calls.map((e) => [e.name, e.title]), [['mcp__web__fetch', undefined], ['WebFetch', 'https://example.com'], ['Read', 'Read /nowhere/a.ts']]);
 });
 
 test("the approval for another server's MCP tool names it readably", async () => {

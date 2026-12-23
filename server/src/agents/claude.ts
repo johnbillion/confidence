@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { AgentConfig, AgentInfo, Attachment, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
 import { fileKind, readForAgent, saveAgentImage } from '../attachments.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { fileToolTitle } from './file-title.ts';
 import { cachedAgentInfo, type CachedAgentInfo } from './info-cache.ts';
 import { agentUsage, claudeLimitType, claudeWindows } from '../usage-limits.ts';
 import { claudeModels } from './model-tiers.ts';
@@ -475,7 +476,7 @@ export class ClaudeAgent implements AgentAdapter {
   private toolUse(block: { id: string; name: string; input: Record<string, unknown> }, ref: string | undefined) {
     const input = block.input ?? {};
     // These input fields belong to Claude's built-in tools; an MCP tool's card shows its name instead.
-    const title = block.name.startsWith('mcp__') ? '' : block.name === 'Bash' ? String(input.description ?? input.command ?? '') : block.name === 'WebSearch' ? String(input.query ?? '') : String(input.file_path ?? input.pattern ?? input.url ?? '');
+    const title = block.name.startsWith('mcp__') ? '' : block.name === 'Bash' ? String(input.description ?? input.command ?? '') : block.name === 'WebSearch' ? String(input.query ?? '') : fileToolTitle(block.name, input, this.cwd) ?? String(input.file_path ?? input.pattern ?? input.url ?? '');
     if (block.name === 'WebSearch') this.searchCalls.add(block.id);
     const searchMode = typeof input.mode === 'string' ? input.mode : Array.isArray(input.allowed_domains) ? `Only ${input.allowed_domains.join(', ')}` : Array.isArray(input.blocked_domains) ? `Excluding ${input.blocked_domains.join(', ')}` : 'Web';
     this.host.emit({ type: 'toolCall', itemId: block.id, name: block.name, ...(title ? { title } : {}), ...(block.name === 'WebSearch' ? { searchMode: searchMode.slice(0, 200) } : {}), input }, ref);
