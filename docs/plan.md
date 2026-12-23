@@ -118,7 +118,7 @@ The client tells these apart and shows each plainly:
 
 **When the app isn’t in front**
 
-- Android: a background job that runs when the network returns flushes the outbox. An FCM push also starts a sync.
+- Android: the outbox flushes while the app's process runs, in front or behind. Once Android has killed it, queued messages wait until the app is opened, and an FCM push only shows its notification. (The Kotlin app also flushed from a background job and synced on a push.)
 - macOS: the outbox flushes when the app is running and the network or Tailscale comes back, including after sleep.
 
 **Same behaviour on both clients**
@@ -149,7 +149,7 @@ The client tells these apart and shows each plainly:
 1. [x] Clients catch up from `afterSequence`; snapshot when the gap is too big (server)
 1. [x] Local cache readable offline
 1. [x] App: settings and the server's agent list are cached on the device, so settings show and a session's agent options can be changed while offline
-1. [x] WorkManager job with a network constraint flushes the outbox in the background
+1. [x] WorkManager job with a network constraint flushes the outbox in the background. Kotlin app only: the Tauri app sends the outbox only while its process runs (see Tauri apps)
 1. [x] Android: `SyncEngine.onForeground` skips the ping and second socket while one from an earlier foreground is still running, so a quick background and foreground doesn't open a third socket and lose track of the second (fixed on the web in #40)
 1. [ ] macOS: the same guard in `SyncEngine.onForeground` in `ConfidenceCore` (fixed on the web in #40 and Android in #42)
 1. [ ] Close the WebSocket shortly after the app goes to the background, and rely on FCM pushes to wake it. Now the socket stays open, with the app's ping every 20 s and the server's every 15 s keeping the radio awake. Real FCM push is now built
@@ -259,7 +259,7 @@ The event log (highlighted) is what lets clients recover: every client resumes f
 
 - **Server:** Node, run as a systemd user service. `tailscale serve` gives it an HTTPS address on the tailnet and forwards to Node on localhost.
 - **Wire:** one WebSocket per client per server, JSON messages defined in one JSON Schema.
-- **Push:** the server sends FCM data messages through the owner’s Firebase project. Android wakes, syncs, then shows the notification. Clients report presence, and a notification goes only to the client you are using, or to every client after 30 s when you are using none.
+- **Push:** the server sends FCM data messages through the owner’s Firebase project. Android shows the notification, even with the app's process dead. Clients report presence, and a notification goes only to the client you are using, or to every client after 30 s when you are using none.
 - **Several servers:** each client keeps a list of servers, each with its own connection, cursors and cache. Session and project IDs are only unique within one server, so clients key everything by server.
 
 **Status**
@@ -527,7 +527,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 1. [x] Push sender behind an interface, with a fake FCM sender
 1. [x] Android push token registration as a stub behind the same interface
-1. [x] Real FCM push. The server sends high priority data messages with the FCM HTTP v1 API, signed in with the service account key at `~/.confidence/firebase-service-account.json` (no Firebase SDK on the server). It sends to every registered device even while devices are connected, since Android keeps its socket in the background, and drops a token Firebase reports as `UNREGISTERED` or `SENDER_ID_MISMATCH`. Android registers its token on each connect and when Firebase changes it; a push starts the app's sync and shows a notification per session that opens it, unless the app is on screen. The owner's `google-services.json` stays out of git, and a build without it has push off. Setup steps are in the README
+1. [x] Real FCM push. The server sends high priority data messages with the FCM HTTP v1 API, signed in with the service account key at `~/.confidence/firebase-service-account.json` (no Firebase SDK on the server). It sends to every registered device even while devices are connected, since Android keeps its socket in the background, and drops a token Firebase reports as `UNREGISTERED` or `SENDER_ID_MISMATCH`. Android registers its token on each connect and when Firebase changes it; a push starts the app's sync (Kotlin app only; the Tauri app doesn't sync on a push) and shows a notification per session that opens it, unless the app is on screen. The owner's `google-services.json` stays out of git, and a build without it has push off. Setup steps are in the README
 1. [x] Two notification settings: `push.enabled` turns notifications on or off, and `push.onlyNeedsYou` limits them to sessions that need you (an approval, a question or a failed turn), leaving out finished turns. Both apply to FCM pushes and to the macOS and web apps' own notifications
 1. [x] Presence and delayed delivery: notifications go only to the client you are using. Each client sends a `presence` message (active, and the session on screen) when it changes and every minute while active: Android while in front, the web app while the tab is visible and focused with input in the last 5 minutes, the Mac app while it is the active app with input in the last 5 minutes. The server picks the active, connected device that became active last, and skips the session on screen. With no active device it waits 30 s, then notifies every device; coming back to a client in that time shows what waited there instead, and an approval answered or a session opened meanwhile isn't notified. A device with a push token gets FCM; any other gets a `notify` message on its socket. The web and Mac apps show notifications only from `notify`, no longer from session status changes. Pending notices are lost if the server restarts
 1. [x] A question asked in plain text needs you too. When a turn completes, the server reads the agent's last message: if its last paragraph ends with "?", or it ends with a list of choices right after a paragraph that does, the notification has kind `question`, its text is the question, and it goes out even with `push.onlyNeedsYou` on. Code blocks and questions earlier in the reply don't count
