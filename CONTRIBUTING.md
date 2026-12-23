@@ -395,7 +395,7 @@ the host's Tailscale, so the server's Tailscale check sees the host, which is yo
 is let in. That is why Chrome on the emulator can open the web app.
 
 The Tauri app is different. It looks for a VPN on the device before it connects, and the emulator
-has none, so it shows "Tailscale is off". A debug build takes the VPN as on when a system property
+has none, so it shows "Tailscale is disconnected". A debug build takes the VPN as on when a system property
 says so. Set it after each emulator start, then pair from a test-mode server's link:
 
 ```sh

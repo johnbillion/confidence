@@ -380,13 +380,13 @@ export function ConnectionBanner({ server }: { server: ServerState | undefined }
       text = "No network. Changes are saved and sent when you're back online.";
       break;
     case 'tailscaleDown':
-      text = "You're online but Tailscale is off, so the server can't be reached.";
+      text = "You're online but Tailscale is disconnected, so the server can't be reached.";
       break;
     case 'connecting':
       text = 'Connecting…';
       break;
     case 'serverUnreachable':
-      text = `Can't reach the server. It may be down, not running, or Tailscale may be off on ${tailscaleDeviceName(platform.kind)}. Trying again.`;
+      text = `Can't reach the server. It may be down, not running, or Tailscale may be disconnected on ${tailscaleDeviceName(platform.kind)}. Trying again.`;
       break;
   }
   const last = useRef<{ text: string; tailscale: boolean } | null>(null);

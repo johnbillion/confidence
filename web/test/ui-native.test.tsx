@@ -211,10 +211,10 @@ await run(
 );
 
 await run(
-  "with no VPN, the banner says Tailscale is off and opens the Tailscale app",
+  "with no VPN, the banner says Tailscale is disconnected and opens the Tailscale app",
   async (t, platform) => {
     t.hub.pairText(LINK);
-    await eventually(() => byTestId('open-tailscale'), 10_000);
+    await eventually(() => assert.match(byTestId('connection-banner').textContent ?? '', /Tailscale is disconnected/), 10_000);
     fireEvent.click(byTestId('open-tailscale'));
     assert.equal(platform.tailscaleOpened, 1);
   },
@@ -222,7 +222,7 @@ await run(
 );
 
 await run(
-  "with the VPN up but the server's name not resolving, Tailscale is off too",
+  "with the VPN up but the server's name not resolving, Tailscale is disconnected too",
   async (t) => {
     t.hub.pairText(LINK);
     await eventually(() => assert.equal(t.hub.state.servers[0]?.connection.status, 'tailscaleDown'));
