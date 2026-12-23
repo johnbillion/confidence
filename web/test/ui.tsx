@@ -3,7 +3,8 @@ import './dom.ts';
 import { cleanup, render, screen, waitFor } from '@testing-library/preact/pure';
 import { FakeServer } from '../src/core/fake-server.ts';
 import { Network, realClock, type NetworkState } from '../src/core/platform.ts';
-import { Hub, type NetworkSource, type Notifier } from '../src/app/hub.ts';
+import { Hub, type HubOptions, type NetworkSource, type Notifier } from '../src/app/hub.ts';
+import type { Platform } from '../src/app/ui/platform.ts';
 import { MemoryPersistence } from '../src/app/persist.ts';
 import { App, browserRouter, memoryRouter, type Router } from '../src/app/ui/app.tsx';
 import { QrDecoderContext, type QrDecoder } from '../src/app/ui/pairing.tsx';
@@ -79,6 +80,10 @@ export interface LaunchOptions {
   qr?: QrDecoder;
   permissions?: NotificationPermissions;
   visible?: boolean;
+  /** The Android or Mac app instead of a browser. */
+  platform?: Platform;
+  /** The native apps' hub options. */
+  native?: Partial<Pick<HubOptions, 'deviceActual' | 'pushToken' | 'resolveHost' | 'onScreen' | 'shortcuts' | 'deviceSettings'>>;
 }
 
 export async function launch(o: LaunchOptions = {}): Promise<Launched> {
@@ -93,16 +98,18 @@ export async function launch(o: LaunchOptions = {}): Promise<Launched> {
     transport: () => server,
     clock: realClock,
     network,
-    selfUrl: o.selfUrl === undefined ? SELF_URL : o.selfUrl,
+    selfUrl: o.selfUrl === undefined ? (o.platform ? null : SELF_URL) : o.selfUrl,
+    ...(o.platform ? { client: null } : {}),
     notifier,
     visible: () => o.visible ?? true,
     openSession: (serverKey, sessionId) => router.open(`/session/${serverKey}/${sessionId}`),
+    ...o.native,
   });
   await hub.start();
   const view = render(
     <QrDecoderContext.Provider value={o.qr ?? { decode: async () => null }}>
       <PermissionsContext.Provider value={o.permissions ?? new FakePermissions()}>
-        <App hub={hub} router={router} />
+        <App hub={hub} router={router} {...(o.platform ? { platform: o.platform } : {})} />
       </PermissionsContext.Provider>
     </QrDecoderContext.Provider>,
   );

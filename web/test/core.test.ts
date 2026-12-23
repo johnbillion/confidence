@@ -7,7 +7,7 @@ import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, type Pa
 import { Network } from '../src/core/platform.ts';
 import { PROTOCOL_VERSION, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
 import { buildSessionView } from '../src/core/session-view.ts';
-import { openLink } from '../src/app/desktop.ts';
+import { openLink } from '../src/app/native.ts';
 import { InMemoryCache, InMemoryOutbox, type OutboxItem, type OutboxStatus } from '../src/core/stores.ts';
 import { SyncEngine } from '../src/core/sync-engine.ts';
 
@@ -234,13 +234,18 @@ test('socket address: the web app connects as a web client, the desktop app as a
   assert.equal(socketUrl('https://box.t.ts.net:7443', null), 'wss://box.t.ts.net:7443/ws');
 });
 
-test('desktop links: a session link opens the session, a pairing link pairs, anything else is ignored', () => {
+test('app links: a session link opens the session, confidence://new a new session, a pairing link pairs, anything else is ignored', () => {
   const seen: string[] = [];
-  const target = { pair: (t: string) => seen.push(`pair ${t}`), openSession: (s: string, id: string) => seen.push(`open ${s} ${id}`) };
+  const target = {
+    pair: (t: string) => seen.push(`pair ${t}`),
+    openSession: (s: string, id: string) => seen.push(`open ${s} ${id}`),
+    newSession: () => seen.push('new'),
+  };
   const pairLink = 'confidence://pair?v=1&url=https%3A%2F%2Fbox.t.ts.net&name=box&id=srv-abc';
   openLink('confidence://session?server=srv-abc&id=s-1', target);
   openLink(pairLink, target);
+  openLink('confidence://new', target);
   openLink('confidence://pair?v=1', target);
   openLink('https://example.com', target);
-  assert.deepEqual(seen, ['open srv-abc s-1', `pair ${pairLink}`]);
+  assert.deepEqual(seen, ['open srv-abc s-1', `pair ${pairLink}`, 'new']);
 });

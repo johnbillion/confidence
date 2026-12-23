@@ -2,39 +2,84 @@ import { render } from 'preact';
 import { screenPath } from './ui/context.ts';
 import { realClock } from '../core/platform.ts';
 import { browserNetwork, browserNotifier, watchPage, webSocketTransport } from './browser.ts';
-import { inDesktopApp, watchLinks } from './desktop.ts';
+import { applyColors, nativeApp } from './native.ts';
 import { Hub } from './hub.ts';
 import { IndexedDbPersistence } from './persist.ts';
 import { App, browserRouter } from './ui/app.tsx';
+import { browserPlatform, type Platform } from './ui/platform.ts';
 
 const router = browserRouter();
 const visible = () => document.visibilityState === 'visible';
-// The desktop app isn't served by a server, so it pairs from a link, and it is the computer's
-// native app rather than a browser.
-const desktop = inDesktopApp();
+// The Android and Mac apps aren't served by a server, so they pair from a link or QR code, and
+// they connect as the device's native app rather than as a browser.
+const native = nativeApp();
+const openSession = (serverKey: string, sessionId: string) => router.open(screenPath({ name: 'session', serverKey, sessionId }));
+// The Mac app applies launch at login itself, once per wanted value.
+const appliedLaunchAtLogin = new Map<string, boolean>();
 
 const hub = new Hub({
   persistence: new IndexedDbPersistence(),
   transport: () => webSocketTransport,
   clock: realClock,
-  network: browserNetwork,
-  selfUrl: desktop ? null : location.origin,
-  client: desktop ? null : 'web',
-  notifier: browserNotifier,
+  network: native ? native.network() : browserNetwork,
+  selfUrl: native ? null : location.origin,
+  client: native ? null : 'web',
+  notifier: native ? native.notifier() : browserNotifier,
   // A session's notification shows unless the user is looking at that session now.
   visible: () => visible() && document.hasFocus(),
-  openSession: (serverKey, sessionId) => router.open(screenPath({ name: 'session', serverKey, sessionId })),
+  openSession,
+  ...(native
+    ? {
+        deviceActual: () => native.state(),
+        pushToken: () => native.pushToken(),
+        resolveHost: (host: string) => native.resolves(host),
+        onScreen: (session: string | null) => native.onScreen(session),
+        shortcuts: (items) => native.shortcuts(items),
+        deviceSettings: (serverKey, entries) => {
+          const wanted = entries.find((e) => e.key === 'app.launchAtLogin');
+          if (native.kind !== 'macos' || typeof wanted?.value !== 'boolean' || appliedLaunchAtLogin.get(serverKey) === wanted.value) return;
+          appliedLaunchAtLogin.set(serverKey, wanted.value);
+          if (wanted.actual !== wanted.value) void native.setLaunchAtLogin(wanted.value).then(() => hub.reportDevice(serverKey));
+        },
+      }
+    : {}),
 });
+
+const platform: Platform = native
+  ? {
+      kind: native.kind,
+      openScreen: (screen) => native.openScreen(screen),
+      openTailscale: () => native.openTailscale(),
+      requestNotifications: () => native.requestNotifications(),
+    }
+  : browserPlatform;
 
 watchPage(hub, window, document);
 
+if (native) {
+  void native.colors().then((c) => c && applyColors(c, document));
+  native.onPushToken((push) => hub.registerPushToken(push));
+  native.onMenu((command) => router.open(screenPath(command === 'settings' ? { name: 'settings' } : { name: 'newSession' })));
+  // What the OS allows can change while the app is in the background, in the system settings.
+  document.addEventListener('visibilitychange', () => visible() && hub.reportDevice());
+}
+
 void hub.start().then(() => {
   hub.setForeground(visible());
-  if (desktop) {
-    void watchLinks({
-      pair: (text) => hub.pairText(text),
-      openSession: (serverId, sessionId) => router.open(screenPath({ name: 'session', serverKey: serverId, sessionId })),
-    });
-  }
+  if (!native) return;
+  native.ready();
+  // As the Android and Mac apps did: ask to notify at start once paired, and on pairing.
+  let paired = hub.state.servers.length > 0;
+  const ask = () => void native.requestNotifications().then(() => hub.reportDevice());
+  if (paired) ask();
+  hub.subscribe(() => {
+    if (!paired && hub.state.servers.length > 0) ask();
+    paired = hub.state.servers.length > 0;
+  });
+  void native.watchLinks({
+    pair: (text) => hub.offerPair(text),
+    openSession,
+    newSession: () => router.open(screenPath({ name: 'newSession' })),
+  });
 });
-render(<App hub={hub} router={router} />, document.getElementById('app')!);
+render(<App hub={hub} router={router} platform={platform} />, document.getElementById('app')!);

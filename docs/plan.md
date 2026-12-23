@@ -731,7 +731,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 
 1. [x] Spike: Firebase push in a Tauri Android build. A Kotlin plugin got a Firebase installation ID, a push from the server's `FcmSender` reached the app with its process dead and showed a notification, and its `confidence://session` link opened the session in the web app. Checked on a phone
 1. [x] The Tauri app moves from `desktop/src-tauri` to `tauri/`, with the id `com.johnbillion.confidence`, and builds for Android from `tauri/gen/android` (checked in), with minSdk and targetSdk 37
-1. [ ] Web app: one native bridge (`web/src/app/native.ts`) for the Android and Mac apps, used only inside Tauri
+1. [x] Web app: one native bridge (`web/src/app/native.ts`) for the Android and Mac apps, used only inside Tauri. The hub takes the native parts as options (device state, push token, name resolution, the session on screen, shortcuts, device settings to apply), and the screens read a `Platform` context, so the browser and the tests leave them out. `ui-native.test.tsx` covers them with a fake platform
 1. [ ] Android: Firebase token registered with each server on connect and when Firebase changes it; a push shows a notification per session that opens it, unless that session is on screen
 1. [ ] Android: device settings report the notification permission, the Sessions channel's importance and battery optimisation, with Open Android settings; the app asks for the notification permission
 1. [ ] Android and Mac: Tailscale down is told apart from no network and server down (no VPN or tunnel, or the server's name doesn't resolve), with an Open Tailscale button

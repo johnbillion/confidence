@@ -6,6 +6,7 @@ import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
 import { UNDO_TOAST_MS, useActionsState, useHub, useLayout, useNav } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
+import { usePlatform } from './platform.ts';
 
 export function IconButton(props: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; testid?: string; disabled?: boolean; class?: string; size?: number }) {
   return (
@@ -297,19 +298,25 @@ export function ConnectionBanner({ server }: { server: ServerState | undefined }
       text = "Can't reach the server. It may be down, not running, or Tailscale may be off on this computer. Trying again.";
       break;
   }
-  const last = useRef<string | null>(null);
-  if (text) last.current = text;
+  const platform = usePlatform();
+  const last = useRef<{ text: string; tailscale: boolean } | null>(null);
+  if (text) last.current = { text, tailscale: c?.status === 'tailscaleDown' };
   const shown = !!text && due;
   return (
     <>
       {server?.serverNewer && (
         <div class="banner banner-error" data-testid="version-banner">
-          This server runs a newer version of Confidence than this app, so some things may not work. Reload the page to update it.
+          This server runs a newer version of Confidence than this app, so some things may not work. {platform.kind === 'browser' ? 'Reload the page to update it.' : 'Update the app.'}
         </div>
       )}
       <div class={`banner-slide${shown ? ' open' : ''}`} aria-hidden={!shown}>
         <div class="banner" data-testid={shown ? 'connection-banner' : undefined} role={shown ? 'status' : undefined}>
-          {last.current}
+          {last.current?.text}
+          {last.current?.tailscale && platform.openTailscale && (
+            <button type="button" class="text-button banner-action" data-testid="open-tailscale" tabIndex={shown ? 0 : -1} onClick={() => platform.openTailscale?.()}>
+              Open Tailscale
+            </button>
+          )}
         </div>
       </div>
     </>

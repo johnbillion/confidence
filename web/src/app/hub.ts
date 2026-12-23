@@ -1,6 +1,6 @@
 // Owns one sync engine per server and publishes an immutable AppState for the screens.
 // A port of the Android `Hub`.
-import { parsePairingLink, socketUrl, type PairingLink } from '../core/links.ts';
+import { parsePairingLink, serverUrl, socketUrl, type PairingLink } from '../core/links.ts';
 import { Network, type Cancellable, type Clock, type NetworkState, type Transport } from '../core/platform.ts';
 import type {
   AgentConfig,
@@ -19,6 +19,7 @@ import type {
   StoredEvent,
   WelcomeMessage,
 } from '../core/protocol.ts';
+import { sessionShortcuts, type ShortcutItem } from '../core/shortcuts.ts';
 import type { OutboxItem } from '../core/stores.ts';
 import { RequestError, SyncEngine, type ConnectionState, type PendingConfirmation, type UndoOffer, type UndoResult } from '../core/sync-engine.ts';
 import { PersistentCache, PersistentOutbox, type Persistence, type ServerRow } from './persist.ts';
@@ -54,6 +55,8 @@ export interface AppState {
   prefs: ReadonlyMap<string, string>;
   /** Pairing with the server that served the app, before it is known. */
   pairingSelf: { error: string | null } | null;
+  /** A pairing link opened from outside the app, waiting for "Pair with <name>?". */
+  pairOffer: PairingLink | null;
 }
 
 export const currentServer = (s: AppState): ServerState | undefined => s.servers.find((x) => x.key === s.currentKey) ?? s.servers[0];
@@ -120,7 +123,26 @@ export interface HubOptions {
   visible?: () => boolean;
   /** Opens a session on screen, when its notification is clicked. */
   openSession?: (serverKey: string, sessionId: string) => void;
+  /**
+   * The native apps' side, all optional, so the browser and tests leave them out.
+   * `deviceActual`: what the OS allows, reported as this device's `actual` settings in place of
+   * the browser's notification permission.
+   */
+  deviceActual?: () => Promise<Record<string, unknown>>;
+  /** A push token, registered with each server on connect. Resolves null when push is off. */
+  pushToken?: () => Promise<{ token: string; platform: string } | null>;
+  /** Whether a server's name resolves, which tells Tailscale's DNS being off from the server being down. */
+  resolveHost?: (host: string) => Promise<boolean>;
+  /** The session you are looking at (`serverKey/sessionId`), or null, as presence changes. */
+  onScreen?: (session: string | null) => void;
+  /** The current server's sessions waiting for you, then working, when they change. */
+  shortcuts?: (items: ShortcutItem[]) => Promise<boolean>;
+  /** This device's settings, each time they are fetched, so the app can apply what it may change itself. */
+  deviceSettings?: (serverKey: string, entries: SettingEntry[]) => void;
 }
+
+/** Launcher shortcuts and Dock menu items at most. Android allows fewer, and takes as many as it can. */
+const SHORTCUT_LIMIT = 10;
 
 /** With no key press, click or touch for this long, you are no longer using this client. */
 const IDLE_MS = 5 * 60_000;
@@ -216,7 +238,8 @@ export class Hub {
   private readonly presenceSent = new Map<string, string>();
   private presenceHeartbeat: Cancellable | null = null;
 
-  state: AppState = { loaded: false, servers: [], currentKey: null, prefs: new Map(), pairingSelf: null };
+  state: AppState = { loaded: false, servers: [], currentKey: null, prefs: new Map(), pairingSelf: null, pairOffer: null };
+  private pairOffer: PairingLink | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly undoListeners = new Set<(o: UndoOfferUi) => void>();
   private readonly terminalListeners = new Set<(e: TerminalEvent) => void>();
@@ -259,7 +282,7 @@ export class Hub {
     for (const [k, v] of s.files) this.files.set(k, v);
     for (const row of s.servers.sort((a, b) => a.position - b.position)) this.addEngine(row);
     this.o.network.subscribe((n) => {
-      for (const e of this.engines.values()) e.onNetworkChanged(n);
+      for (const e of this.engines.values()) this.networkChanged(e, n);
       if (this.pairingSelf) this.pairWithSelf();
     });
     if (this.rows.size === 0 && this.o.selfUrl) this.pairWithSelf();
@@ -309,6 +332,49 @@ export class Hub {
     this.schedulePublish();
   }
 
+  /**
+   * The hidden fallback for when there's no link or QR code: connects to a typed address and pairs
+   * with what answers there. Resolves the reason it failed, or null once paired.
+   */
+  pairWithAddress(address: string): Promise<string | null> {
+    const trimmed = address.trim();
+    const url = serverUrl(/^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    if (!url) return Promise.resolve('Enter the server’s https address, for example https://box.tail1234.ts.net.');
+    return new Promise((resolve) => {
+      let done = false;
+      let timeout: Cancellable | null = null;
+      const finish = (error: string | null) => {
+        if (done) return;
+        done = true;
+        timeout?.cancel();
+        resolve(error);
+      };
+      const transport = this.o.transport({ key: 'address', url, name: '', position: 0 });
+      const socket = transport.connect(socketUrl(url, this.o.client), {
+        onOpen: (s) => s.send(JSON.stringify({ type: 'hello', protocol: 1 } satisfies ClientMessage)),
+        onMessage: (s, text) => {
+          let m: ServerMessage;
+          try {
+            m = JSON.parse(text) as ServerMessage;
+          } catch {
+            return;
+          }
+          if (m.type !== 'welcome' || done) return;
+          s.close();
+          this.pair({ url, name: m.serverName, serverId: m.serverId });
+          finish(null);
+        },
+        onClosed: (_s, reason) => finish(`Couldn't connect: ${reason ?? "can't reach the server"}`),
+      });
+      if (!done) {
+        timeout = this.o.clock.schedule(15_000, () => {
+          socket.close();
+          finish("Couldn't connect: the server didn't answer.");
+        });
+      }
+    });
+  }
+
   private addEngine(row: ServerRow) {
     this.rows.set(row.key, row);
     const engine = new SyncEngine({
@@ -335,7 +401,23 @@ export class Hub {
     this.engines.set(row.key, engine);
     if (!this.foreground) engine.onForeground(false);
     engine.start(Network.offline);
-    engine.onNetworkChanged(this.o.network.current());
+    this.networkChanged(engine, this.o.network.current());
+  }
+
+  /**
+   * Applies a network change. With Tailscale's VPN up, a server name that doesn't resolve means
+   * its DNS is off, so the app says Tailscale is down rather than that the server is.
+   */
+  private networkChanged(engine: SyncEngine, n: NetworkState) {
+    const resolve = this.o.resolveHost;
+    const host = this.rows.get(engine.serverKey)?.url.replace(/^https:\/\//, '').replace(/:\d+$/, '');
+    if (!resolve || !host || !n.hasNetwork || !n.hasVpn) {
+      engine.onNetworkChanged(n);
+      return;
+    }
+    void resolve(host).then((serverResolves) => {
+      if (this.engines.get(engine.serverKey) === engine) engine.onNetworkChanged({ ...n, serverResolves });
+    });
   }
 
   private welcomed(key: string, welcome: WelcomeMessage) {
@@ -352,14 +434,27 @@ export class Hub {
     });
     this.refreshSettingsNow(key);
     this.reportDevice(key);
+    void this.o.pushToken?.().then((push) => {
+      if (push) this.engines.get(key)?.request('push.register', push, () => {});
+    });
   }
 
-  /** Tells the server what the browser allows: whether notifications can show. */
+  /** Firebase changed this device's token: every connected server gets the new one. */
+  registerPushToken(push: { token: string; platform: string }) {
+    for (const e of this.engines.values()) if (e.isConnected) e.request('push.register', push, () => {});
+  }
+
+  /**
+   * Tells the server what the device allows. In a browser that is whether notifications can show;
+   * the native apps report every device setting the OS decides, then refetch the settings to show it.
+   */
   reportDevice(serverKey?: string) {
-    const allowed = this.o.notifier?.allowed() ?? false;
-    for (const e of serverKey ? [this.engines.get(serverKey)].filter(Boolean) : [...this.engines.values()]) {
-      e!.request('devices.report', { actual: { 'notifications.enabled': allowed } }, () => {});
-    }
+    const engines = (serverKey ? [this.engines.get(serverKey)] : [...this.engines.values()]).filter((e): e is SyncEngine => !!e);
+    const report = (actual: Record<string, unknown>) => {
+      for (const e of engines) e.request('devices.report', { actual }, () => (this.o.deviceActual ? this.refreshSettingsNow(e.serverKey) : undefined));
+    };
+    if (this.o.deviceActual) void this.o.deviceActual().then(report);
+    else report({ 'notifications.enabled': this.o.notifier?.allowed() ?? false });
   }
 
   private schedulePublish() {
@@ -417,7 +512,15 @@ export class Hub {
       };
     });
     this.collectFiles(servers.flatMap((s) => s.outbox));
-    this.state = { loaded: true, servers, currentKey: this.prefs.get('currentServer') ?? null, prefs: new Map(this.prefs), pairingSelf: this.pairingSelf };
+    this.state = {
+      loaded: true,
+      servers,
+      currentKey: this.prefs.get('currentServer') ?? null,
+      prefs: new Map(this.prefs),
+      pairingSelf: this.pairingSelf,
+      pairOffer: this.pairOffer,
+    };
+    this.publishShortcuts(servers, this.state.currentKey);
     for (const l of [...this.listeners]) l();
   }
 
@@ -508,6 +611,22 @@ export class Hub {
     if (!r.ok) return r;
     this.pair(r.link);
     return { ok: true, name: r.link.name };
+  }
+
+  /** A pairing link opened from outside the app asks before pairing. False when it isn't one. */
+  offerPair(text: string): boolean {
+    const r = parsePairingLink(text);
+    if (!r.ok) return false;
+    this.pairOffer = r.link;
+    this.schedulePublish();
+    return true;
+  }
+
+  answerPairOffer(pair: boolean) {
+    const link = this.pairOffer;
+    this.pairOffer = null;
+    if (pair && link) this.pair(link);
+    else this.schedulePublish();
   }
 
   setCurrentServer(key: string) {
@@ -619,7 +738,11 @@ export class Hub {
 
   private refreshSettingsNow(key: string) {
     this.engines.get(key)?.request('settings.list', {}, (r) => {
-      if (r.ok && r.output) this.setPref(`settings:${key}`, JSON.stringify(r.output));
+      if (!r.ok || !r.output) return;
+      this.setPref(`settings:${key}`, JSON.stringify(r.output));
+      const deviceId = this.prefs.get(`deviceId:${key}`);
+      const entries = (r.output as SettingsListOutput).settings.filter((e) => e.scope === `device:${deviceId}`);
+      if (deviceId) this.o.deviceSettings?.(key, entries);
     });
     // A new connection starts with no presence on the server.
     this.presenceSent.delete(key);
@@ -642,6 +765,7 @@ export class Hub {
    * sends notifications only here. Repeated every minute while active, which also notices going idle.
    */
   reportPresence(again = false) {
+    this.reportOnScreen();
     const active = this.isActive();
     for (const e of this.engines.values()) {
       const sessionId = active ? [...(this.open.get(e.serverKey)?.keys() ?? [])].at(-1) : undefined;
@@ -659,6 +783,38 @@ export class Hub {
         this.reportPresence(true);
       });
     }
+  }
+
+  private onScreenSent: string | null | undefined;
+
+  /** The session on screen while the app is in front, whether or not you have used it lately. */
+  private reportOnScreen() {
+    if (!this.o.onScreen) return;
+    let session: string | null = null;
+    if (this.foreground && (this.o.visible?.() ?? true)) {
+      for (const [key, counts] of this.open) {
+        const id = [...counts.keys()].at(-1);
+        if (id) session = `${key}/${id}`;
+      }
+    }
+    if (session === this.onScreenSent) return;
+    this.onScreenSent = session;
+    this.o.onScreen(session);
+  }
+
+  private shortcutsSent: string | undefined;
+
+  private publishShortcuts(servers: ServerState[], currentKey: string | null) {
+    if (!this.o.shortcuts) return;
+    const server = servers.find((s) => s.key === currentKey) ?? servers[0];
+    const items = server ? sessionShortcuts(server.key, server.sessions, SHORTCUT_LIMIT) : [];
+    const text = JSON.stringify(items);
+    if (text === this.shortcutsSent) return;
+    this.shortcutsSent = text;
+    // Android refuses while rate limited in the background; the next change tries again.
+    void this.o.shortcuts(items).then((ok) => {
+      if (!ok && this.shortcutsSent === text) this.shortcutsSent = undefined;
+    });
   }
 
   private showNotification(serverKey: string, m: NotifyMessage) {
