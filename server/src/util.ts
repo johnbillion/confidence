@@ -31,8 +31,11 @@ export const systemClock: Clock = {
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** A title from the first prompt: the first line, cut at a word boundary. */
-export function titleFromPrompt(prompt: string, max = 60): string {
+/**
+ * A title from the first prompt: the first line, cut at a word boundary. The limit is generous
+ * because clients truncate titles with CSS to the width they have.
+ */
+export function titleFromPrompt(prompt: string, max = 200): string {
   const line = prompt.trim().split('\n').find((l) => l.trim()) ?? 'New session';
   const clean = line.replace(/\s+/g, ' ').trim();
   if (clean.length <= max) return clean;
