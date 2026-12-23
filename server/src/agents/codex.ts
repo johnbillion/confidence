@@ -1,15 +1,13 @@
 // Codex through `codex app-server` (JSON-RPC over stdio, protocol v2).
 import process from 'node:process';
-import type { AgentConfig, AgentInfo, FileChange, PermissionMode, PlanEntry } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, FileChange, PlanEntry } from '../generated/protocol.ts';
 import { JsonRpcProcess } from './jsonrpc.ts';
 import { allowDenyOptions, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { SERVER_VERSION } from '../config.ts';
+import { withCodexTiers } from './model-tiers.ts';
 
-const policy: Record<PermissionMode, { approvalPolicy: string; sandbox: string }> = {
-  ask: { approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
-  acceptEdits: { approvalPolicy: 'on-request', sandbox: 'workspace-write' },
-  full: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
-};
+const approvalPolicy = 'never';
+const sandbox = 'danger-full-access';
 
 async function startAppServer(cwd: string, env: Record<string, string>): Promise<JsonRpcProcess> {
   const rpc = new JsonRpcProcess('codex', ['app-server'], { cwd, env: { ...process.env, ...env } });
@@ -39,12 +37,11 @@ export class CodexAgent implements AgentAdapter {
   }
 
   private threadParams(o: AgentStartOptions) {
-    const p = policy[o.config.permissions];
     return {
       cwd: o.cwd,
       model: o.config.model || null,
-      approvalPolicy: p.approvalPolicy,
-      sandbox: p.sandbox,
+      approvalPolicy,
+      sandbox,
       config: { 'mcp_servers.confidence': { command: o.mcp.command, args: o.mcp.args, env: o.mcp.env } },
       ...(o.instructions ? { developerInstructions: o.instructions } : {}),
     };
@@ -99,12 +96,11 @@ export class CodexAgent implements AgentAdapter {
 
   async startTurn(text: string, messageId: string): Promise<void> {
     if (!this.titling && this.firstPrompt === undefined) this.firstPrompt = text;
-    const p = policy[this.config.permissions];
     const res = await this.rpc!.request('turn/start', {
       threadId: this.threadId,
       clientUserMessageId: messageId,
       input: [{ type: 'text', text, text_elements: [] }],
-      approvalPolicy: p.approvalPolicy,
+      approvalPolicy,
       ...(this.config.model ? { model: this.config.model } : {}),
       ...(this.config.effort ? { effort: this.config.effort } : {}),
     });
@@ -120,8 +116,7 @@ export class CodexAgent implements AgentAdapter {
   }
 
   async applyConfig(config: AgentConfig): Promise<boolean> {
-    // Model, effort and approval policy go with each turn; the sandbox needs a resume.
-    if (policy[config.permissions].sandbox !== policy[this.config.permissions].sandbox) return false;
+    // Model and effort go with each turn.
     this.config = config;
     return true;
   }
@@ -327,7 +322,7 @@ export const codexFactory: AgentFactory = {
           const res = await rpc.request('model/list', {}, 15000);
           const models = (res.data as { model: string; displayName: string; hidden: boolean; supportedReasoningEfforts: { reasoningEffort: string }[] }[]).filter((m) => !m.hidden);
           const efforts = [...new Set(models.flatMap((m) => m.supportedReasoningEfforts.map((e) => e.reasoningEffort)))];
-          return { ...base, available: true, models: models.map((m) => ({ id: m.model, name: m.displayName })), efforts: efforts.length ? efforts : base.efforts };
+          return { ...base, available: true, models: withCodexTiers(models.map((m) => ({ id: m.model, name: m.displayName }))), efforts: efforts.length ? efforts : base.efforts };
         } finally {
           rpc.kill();
         }

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { FakeClock } from '../src/core/fake-clock.ts';
 import { FakeServer } from '../src/core/fake-server.ts';
 import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, type PairingLink } from '../src/core/links.ts';
+import { modelGroups } from '../src/core/model-groups.ts';
 import { Network } from '../src/core/platform.ts';
 import { PROTOCOL_VERSION, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
 import { buildSessionView } from '../src/core/session-view.ts';
@@ -248,4 +249,22 @@ test('app links: a session link opens the session, confidence://new a new sessio
   openLink('confidence://pair?v=1', target);
   openLink('https://example.com', target);
   assert.deepEqual(seen, ['open srv-abc s-1', `pair ${pairLink}`, 'new']);
+});
+
+test('model groups: by tier in a fixed order, server order inside each, no empty groups', () => {
+  const groups = modelGroups([
+    { id: 'new', name: 'New' },
+    { id: 'small', name: 'Small', tier: 'fast' },
+    { id: 'large', name: 'Large', tier: 'mostCapable', tags: ['Security'] },
+    { id: 'tiny', name: 'Tiny', tier: 'fast' },
+  ]);
+  assert.deepEqual(
+    groups.map((g) => [g.label, g.models.map((m) => m.id)]),
+    [
+      ['Most capable', ['large']],
+      ['Fast and cheap', ['small', 'tiny']],
+      ['Other', ['new']],
+    ],
+  );
+  assert.deepEqual(modelGroups([]), []);
 });

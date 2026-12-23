@@ -62,6 +62,9 @@ export interface MenuItem {
   disabled?: boolean;
   selected?: boolean;
   header?: boolean;
+  /** A heading inside a section, such as a model tier under Model. */
+  subheader?: boolean;
+  badges?: string[];
   icon?: ComponentChildren;
 }
 
@@ -89,8 +92,8 @@ function MenuItems(props: { items: (MenuItem | 'divider')[]; close: () => void }
       {props.items.map((item, i) =>
         item === 'divider' ? (
           <hr key={i} />
-        ) : item.header ? (
-          <div key={i} class="menu-header">
+        ) : item.header || item.subheader ? (
+          <div key={i} class={item.subheader ? 'menu-subheader' : 'menu-header'}>
             {item.label}
           </div>
         ) : (
@@ -110,6 +113,11 @@ function MenuItems(props: { items: (MenuItem | 'divider')[]; close: () => void }
           >
             <span class="menu-check">{item.selected ? <Icon name="check" size={18} label="Selected" /> : item.icon}</span>
             {item.label}
+            {item.badges?.map((b) => (
+              <span key={b} class="tag-badge">
+                {b}
+              </span>
+            ))}
           </button>
         ),
       )}
@@ -119,10 +127,14 @@ function MenuItems(props: { items: (MenuItem | 'divider')[]; close: () => void }
 
 /** Shows the items as a native menu and runs the one picked. */
 function showNative(platform: Platform, items: (MenuItem | 'divider')[], anchor?: MenuAnchor) {
-  const entries = items.map((i) => (i === 'divider' ? {} : { title: i.label, enabled: !i.disabled, checked: !!i.selected, header: !!i.header }));
+  const entries = items.map((i) =>
+    i === 'divider'
+      ? {}
+      : { title: [i.label, ...(i.badges ?? [])].join(' · '), enabled: !i.disabled, checked: !!i.selected, header: !!(i.header || i.subheader) },
+  );
   void platform.contextMenu?.(entries, anchor).then((n) => {
     const picked = n === null ? undefined : items[n];
-    if (picked && picked !== 'divider' && !picked.header) picked.onClick();
+    if (picked && picked !== 'divider' && !picked.header && !picked.subheader) picked.onClick();
   });
 }
 

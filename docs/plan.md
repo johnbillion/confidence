@@ -36,6 +36,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 1. [x] Tests: Android unit tests for link parsing and bad links, and ZXing decoding of the exact QR text the server prints (a server test keeps that fixture in sync)
 1. [x] Tests: Compose `PairingTest` with a fake scanner (first run, scan, paste, deep link confirm, re-pair, cancel)
 1. [ ] Every client (Android, macOS, web) can show a paired server's pairing link and QR code from its settings (from `server.pair`), with Copy link and, where the platform allows, Share and Save image, so the next device can pair from it
+1. [ ] Every client can disconnect from (unpair) a server in settings, even when it's the only one, which takes the app back to the first-run pairing screen. The web app can't remove the server it's served from, since that one comes from its own URL (open question: hide the action for it, or allow hiding it until re-added)
 
 **Status: Android 17**
 
@@ -287,7 +288,7 @@ Every server and client feature, settings included, is an operation in one regis
 
 - Each operation has a kind: read, create, change, reversible or permanent (see Undo and confirmation).
 - Read runs freely. Reversible actions never need approval; they run and show Undo. The exception is an agent changing a setting, which always asks first (see Settings). Permanent always asks for your confirmation in a client, through the same approval flow as agent tool calls.
-- An agent can never change guard rails or its own permission level.
+- An agent can never change guard rails.
 - Every operation run by an agent is recorded in an audit log with the session that ran it, viewable in the clients.
 - Permanent operations support a dry run that shows what would be lost.
 
@@ -303,8 +304,8 @@ Every server and client feature, settings included, is an operation in one regis
 1. [x] Reversible operations run without approval and show Undo
 1. [x] Permanent operations always ask for confirmation in a client
 1. [x] An agent changing any setting always asks first, checked server-side before the operation runs
-1. [x] Codex and ACP sessions with approvals off do not get the settings tools
-1. [x] Agents can never change guard rails or their own permissions
+1. [x] Codex and ACP sessions do not get the settings tools, since they never ask before running a tool
+1. [x] Agents can never change guard rails
 1. [x] Audit log of agent-run operations
 
 ## Settings
@@ -323,12 +324,12 @@ Every setting, server or device, is a typed entry on the server that explains it
 
 One server-side check sits in front of every agent tool call. When a call looks like a settings change, the server pauses it and asks you to confirm in the clients. It is not foolproof, but it catches ordinary mistakes and careless agents.
 
-- **Where it runs:** in the adapter layer, before the agent’s tool runs. Claude: the Agent SDK’s `canUseTool` callback or a PreToolUse hook. Codex and ACP: their approval requests, when the session’s approval mode sends them.
+- **Where it runs:** in the adapter layer, before the agent’s tool runs. Claude: a PreToolUse hook (sessions run with `bypassPermissions`, so the SDK's `canUseTool` callback is not called for ordinary tools). Codex and ACP never ask, so they have no such point (see Known gaps).
 - **What it catches:** calls to the app’s own settings operations through the CLI or MCP, and shell commands or file edits that touch the server’s config, database or settings paths.
 - **The confirmation:** goes through the normal approval flow, showing the session, the setting, and its before and after values. Device setting changes are confirmed on that device; server setting changes on any client.
 - **Changes from a client screen:** apply directly. Only changes coming from an agent session are checked.
 - **History and undo:** every change records who made it (a device or a session) and can be reverted from a client.
-- **Known gaps:** an agent that deliberately hides what it is doing can get past a pattern check, and Codex and ACP agents with approvals off may never ask before running a tool, so those sessions do not get the settings tools at all.
+- **Known gaps:** an agent that deliberately hides what it is doing can get past a pattern check, and Codex and ACP agents never ask before running a tool, so those sessions do not get the settings tools at all.
 
 **Status**
 
@@ -370,7 +371,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 - One shared event model: messages, reasoning, tool calls and results, file changes, plans and todos, approvals and questions, turn start and end.
 - Send a message; send during a turn (steer or queue); stop a turn; force stop.
 - Answer approvals and questions from any client.
-- Choose model, permission mode and working directory per session.
+- Choose model and working directory per session. There is no permission mode: every agent runs without asking before edits and commands (Claude with `bypassPermissions`, Codex with approval policy `never` and full access, ACP agents get the first allow option). Agents still ask questions, and permanent operations and setting changes still ask for confirmation.
 - Background status: when a turn ends while the agent is waiting on background work (a shell command or a watcher, for example one waiting on a pull request's checks), the session shows `background` instead of `idle`, and goes to `idle` when that work ends. A task the agent left running without waiting on it (an emulator, a dev server) doesn't count. Claude sessions get an in-process `wait_for_tasks` tool, and the agent calls it with the task ids it is waiting on. Those tasks count until they leave the SDK's `background_tasks_changed` set; tasks marked `ambient` can't be waited on. Background subagents (`local_agent` tasks) count without the tool, because each one reports back and starts a new turn, and agents don't think to call it for them. If the agent doesn't call the tool and no subagent is running, the session shows `idle`. Codex and ACP agents have no equivalent, so their sessions never show it. Decided against a `trashed` status: trash stays the separate `trashedAt` field.
 
 **Status**
@@ -393,15 +394,16 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 1. [x] Approvals and questions answered from the client (server side)
 1. [x] App UI for approvals and questions
+1. [x] No permission choice: every session runs as "Never ask". The `permissions` field, the Permissions section of the agent dropdown on Android, web and macOS, and the `defaults.permissions` setting are gone, and a database migration drops them from stored sessions and settings
 
 **Session flow (modelled on T3 Code)**
 
 Sessions are cheap and short-lived: pick a project, type a prompt, send, and mark it settled when done. Starting or closing one never goes through a settings form.
 
-- **Start:** choose a project (the last one used is preselected), type, send. Agent, model, effort and permissions default to the project’s last choice.
+- **Start:** choose a project (the last one used is preselected), type, send. Agent, model and effort default to the project’s last choice.
 - **Title:** generated from the first prompt; editable.
 - **No project:** a session can start without choosing a project. It runs in one fixed hidden folder in the home folder on the server, shared by every session without a project. That folder holds its own AGENTS.md (read by Claude, Codex and ACP agents), skills and memory files, so those sessions keep what they learn. It is a git repository with a commit after each turn, so changes to memory and instructions can be undone. It shows in the session list as “No project” and can’t be removed.
-- **Session options:** agent, model, effort and permissions can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s header, as a pill under the title, never in or attached to the message box. Model, effort and permission changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
+- **Session options:** agent, model and effort can be changed when starting a session and at any time during it. They sit behind one small dropdown in the session’s header, as a pill under the title, never in or attached to the message box. Model and effort changes apply from the next turn. Changing the agent mid-session continues the same chat on the new agent by replaying the history, as fork does.
 - **Settle:** one action in the session list or session view. It stops the agent process and closes the session’s terminals; its history and any worktree are kept. The session leaves the active list but stays searchable and can be reopened. Sending a new message to it reopens it. Settling has Undo, which reopens the session (`sessions.reopen`) without starting the agent; the closed terminals stay closed. On Android, swiping a session left to right in a session list settles it. Swiping a settled session left to right unsettles it, and right to left moves it to the trash. Swiping an active session right to left has no action yet. A settled session's menu has Unsettle in place of Settle. A scheduled session that hasn't started can't be settled: its menu has no Settle, and swiping it left to right cancels it (moves it to the trash, with Undo).
 - **Delete:** a separate action from the list (context menu on macOS; on Android, the session menu, or a right-to-left swipe on a settled session). It moves the session to the trash, with Undo; deleting it for good from the trash asks first.
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
@@ -418,8 +420,8 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] It holds its own AGENTS.md (no CLAUDE.md), skills and memory files
 1. [x] It is a git repo with a commit after each turn
 1. [x] It shows as "No project" and cannot be removed
-1. [x] Agent, model, effort and permissions changeable at start and any time; changes apply from the next turn
-1. [x] App: those four behind one small dropdown in the session toolbar, never in or attached to the message box
+1. [x] Agent, model and effort changeable at start and any time; changes apply from the next turn
+1. [x] App: those three behind one small dropdown in the session toolbar, never in or attached to the message box
 1. [x] App: the dropdown moves out of the crowded top bar to a pill under the session title, next to a project pill
 1. [x] Changing agent mid-session continues on the new agent by replaying history
 1. [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
@@ -434,7 +436,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] App: an unsent new session is saved as a draft, listed as a draft, and reopens with its text, project and agent options
 1. [x] App: a settled session's menu has Unsettle (`sessions.reopen`) in place of Settle; in a session list, swipe a settled session left to right to unsettle it and right to left to delete it
 1. [x] App: an unsent message in an existing session is saved and put back in the message box
-1. [x] App: a new session's agent, model, effort and permissions start from the server's `defaults.*` settings (not yet the project's last choice, as Start above says)
+1. [x] App: a new session's agent, model and effort start from the server's `defaults.*` settings (not yet the project's last choice, as Start above says)
 1. [x] Attach files to a message from the file picker or by pasting; drafts and queued messages keep them (app)
 1. [x] `sessions.create` and `sessions.send` take attachments; the server saves them, records them on the message and gives the agent their paths
 1. [x] App: a row swiped out of a session list collapses its height to nothing instead of vanishing
@@ -500,6 +502,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 1. [x] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
 1. [x] Chat scrolling: while a turn runs, the chat always follows the bottom, and only scrolling up pauses it. When the turn ends (finished or waiting for the user) on an agent message taller than the screen, the chat scrolls back once to the message's top. Replaces the stop at the top of the latest agent message
 1. [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
+1. [ ] Each code block in a message has its own copy button that copies the block's contents without the fences or language tag, on Android, web and macOS
 1. [x] Question cards show the question text once, not as both the title and the prompt
 1. [x] Answered question cards show the chosen answers, not "Send"
 1. [x] Several questions in one request show one at a time as a carousel (swipe, tabs named by each question's `header`, Back and Next; picking a single choice moves on), instead of stacked
@@ -507,6 +510,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 1. [x] A question's Send button stays off until every question in the request has an answer, on Android, web and macOS, and the server refuses Send with a missing or blank answer. Skip still works without one. Before this, Send with nothing picked told the agent the user didn't answer
 1. [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
 1. [ ] Group runs of tool call and file change cards between agent messages into one collapsed card with a summary (for example "Read 4 files, edited 3 files"; repeated calls on the same file counted once), tap to open the full list. A running call shows in the summary line, and errors and approvals stay visible outside the group. Replaces a long stack of near-identical cards like read, update, read, update on the same file
+1. [ ] The chat gives priority to what the user needs to read or act on: the agent's text messages, its questions and permission requests stand out, and everything else (tool calls, tool searches, file edits and diffs, reasoning, plans) is played down, for example smaller, lower contrast and more compact, so the conversation reads at a glance. On Android, web and macOS, with the look added to `docs/design.md`. Goes with grouping tool call cards above
 1. [x] MCP tool calls show a readable name instead of the raw tool name: `mcp__confidence_session__wait_for_tasks` shows as "**confidence** session: wait for tasks" (the server's first word in bold, then the rest with underscores as spaces), on Android, web and macOS. Codex MCP calls are named `mcp__<server>__<tool>` like Claude's, a Claude MCP call takes no title from its input, and the approval for one says "Use github: create issue?"
 1. [x] Server op to fetch an attachment's bytes by session and attachment id (read only), so clients can show files they did not send themselves. Built: `sessions.attachment` (`sessionId`, `attachmentId`) returns the name, MIME type, size and base64 data, like `projects.icon`. The id is looked up in the session's own user messages and its schedule, so a fork can read files its parent's events point at, and the saved path must resolve (symlinks followed) to a file inside the attachments folder. One file is at most 10 MB, the upload limit, so its base64 fits the 16 MiB WebSocket limit. Agents can't run it (`agent: deny`); they read the path they were given
 1. [ ] Image and video attachments on user messages show inline as a preview (tap for full screen, videos play in place), in place of the file chip; other files keep the chip. The sending device uses its local copy, other devices fetch and cache the file
@@ -565,6 +569,7 @@ To be added from the owner’s list.
 1. [x] Scheduled sessions: scheduling UI in the macOS app. Built: the same picker ("Start Now" next to the project picker, with a button to go back to starting now), "Schedule…" in the menu next to Send in New session and in a started session, and a schedule card in the session to edit, cancel or stop it. The schedule sheet is a native form: date and time pickers, Now or At a time for a repeat (Now sends no `runAt`), Once or every N minutes, hours, days, weeks (with weekdays) or months, New session each time or Same session before it starts, and the message when editing. A session that hasn't started has no message box and no Settle in its menu or swipe. The draft keeps the picked schedule, and a session waiting in the outbox shows as Scheduled. The choice and its wording live in `ConfidenceCore` (`ScheduleText.swift`), tested by `ScheduleTextTests`; `FlowsTests` covers scheduling a new session, editing and cancelling it, and scheduling a message and stopping it
 1. [x] Scheduled sessions: a repeat's start time is optional. The Android and web pickers offer "Now" or "At a time" for a repeat, defaulting to now, and starting now sends no `runAt` so the server starts it on save
 1. [ ] Scheduled sessions: a "Run now" button on a scheduled session's screen that sends the scheduled message straight away. For a repeat it runs once now and keeps the schedule
+1. [ ] Scheduled sessions: schedule a session to start when another chosen session in the same project is marked as settled, instead of at a set time
 1. [x] Scheduled sessions: a scheduled session can't be settled. Swiping it left to right in a session list cancels its schedule instead, with Undo, and its menu has no Settle. Built: a session that hasn't started needs its schedule (`sessions.schedule` refuses to clear it), so the swipe uses the schedule card's Cancel path, `sessions.delete` ("Cancelled"). The session stays `scheduled` in the trash, so Undo (`sessions.restore`) brings it back with its schedule. The swipe shows Cancel in the neutral tone on Android and the web; the web row menu drops Settle (the session screen's menu already had none). The server already refused `sessions.settle` on a scheduled session with `invalid_input`; it keeps doing so, now with a contract test. The web and Android fake servers do the same, and their delete keeps a scheduled session scheduled, as the server does. macOS drops Settle from a scheduled session's menu and swipe, but has no Cancel swipe yet
 1. [ ] Time zones: when the server's time zone differs from the client's, the client shows times in its own time zone followed by the time zone identifier (such as `Europe/London`)
 1. [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
@@ -583,8 +588,16 @@ To be added from the owner’s list.
 1. [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
 1. [x] Web: path-based URLs (such as `/sessions/<id>`) instead of URL hashes. Every screen has a path (`/session/<server id>/<session id>`, `/project/<id>`, `/new?project=…`, `/settings` and so on) kept with the History API. An old `/#/…` address is replaced with its path on load. The server sends index.html for any path without a file extension it has no file for; a missing file with an extension, such as a script, is a 404
 1. [ ] Session options: drop the separate agent picker. The model list shows every model from every agent, and picking a model picks its agent, on Android, web and macOS
+1. [ ] Session options: show current usage in the model list: the percentage used of the agent's session limit and of its weekly limit. Limits belong to the agent's account, not to a model, so the figures show once per agent (on the agent's heading in the list, such as "Claude · 42% session · 18% week") rather than repeated on every model row. A model only gets its own figure when it has a limit of its own, such as a separate weekly limit for one model. Hidden for agents that don't report usage. The server reads it from each agent (find what the Claude Agent SDK and `codex app-server` expose), caches it, and sends it with `agents.list` or as an update, on Android, web and macOS
+1. [x] Session options: group the model list by what each model is good for rather than by name. Groups are one tier per model: Most capable, Balanced, and Fast and cheap (speed and cost go together closely enough to share a group), with Other for models the server doesn't know yet. Specialties such as security work are badges on a model, not groups, because a model can have several and they cut across tiers. Each group lists the strongest model first, and each row shows the model name with its agent in smaller text. The server owns the mapping: `AgentModel` gains `tier` and `tags`, set from a table for Claude's fixed list and from id patterns for Codex's live list (such as `-mini`), so clients only render what they're sent. Goes with dropping the agent picker above. Built: `AgentModel` has an optional `tier` (`mostCapable`, `balanced`, `fast`; missing means Other) and optional `tags`, free text shown as given (such as `Security`), so a new tag needs no client change. Both are optional, so older clients and servers still work. The mapping is in `server/src/agents/model-tiers.ts`: a table for Claude (Opus most capable, Sonnet balanced, Haiku fast) and id patterns for Codex (`-astra`, `-pro`, `-max` and plain `gpt-<n>` most capable, `-sol` and `-terra` balanced, `-luna`, `-mini`, `-nano`, `-small`, `-spark` and `-lite` fast), keeping Codex's own order, which is newest first. Fable 5.2 is under Most capable for now, until the owner decides where it belongs. No real model has a tag yet; the fake agent's models cover every tier, Other and a tag. Android, web and macOS show tier headings under Model with the grouping in their core (`modelGroups`), and tags as tag badges (on macOS, the menu item's subtitle). While the agent picker stays, the list shows only the picked agent's models, so rows don't show the agent's name; that comes with dropping the agent picker
 1. [ ] Pinned sessions: pin a session so it stays at the top of the session list, and unpin it, on Android, web and macOS
 1. [ ] Web: detect when an open tab isn't running the latest build the server serves, and reload itself to pick it up
+1. [ ] A draft session's row in the session list shows "Draft" instead of a date
+1. [ ] A draft session's context menu has a Discard option and no New session option
+1. [ ] An existing session with an unsent draft message shows that it has a draft in its row in the session list
+1. [ ] Spawned subagents show much richer detail in the session, on Android, web and macOS: at least the description, plus where available the agent type, model, whether it runs in the background, its status (running, completed, failed, stopped), when it started and finished, and its final result. Now a subagent is only an `Agent` tool card whose result is the launch acknowledgement, and its completion `<task-notification>` and the SDK's `background_tasks_changed` task list are dropped. Claude Code also writes `subagents/agent-<id>.meta.json` next to the transcript, with `agentType`, `model`, `requestShape` and `finished`
+1. [ ] Save subagent activity to the database the way primary session activity is saved: its messages, reasoning, tool calls and results, linked to the session and to the `Agent` tool call that spawned it. Now the Claude adapter drops every SDK message with a `parent_tool_use_id`. Decide whether it goes in the `events` table with a subagent id on each row or in a separate table, and how clients fetch and show it without slowing the main session's event stream
+1. [ ] `WebSearch` tool cards show much richer detail, on Android, web and macOS: the query as the card title (now the card shows only the tool name, since the Claude adapter takes a title only from `file_path`, `pattern` or `url`), the search mode, and the results as a list of linked titles with their sites, followed by the summary as Markdown. Now the result is one plain text block with a `Links: [...]` JSON array inside it, so the server parses that into structured results instead of leaving clients to show the raw text
 
 ## macOS app
 
@@ -764,8 +777,10 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
 1. [x] README and CONTRIBUTING: build, run and test the Android app
 1. [x] README holds end user information only; repository layout, architecture and test mode moved to CONTRIBUTING
+1. [x] MIT license in `LICENSE`
 1. [x] README trimmed of technical detail: install internals, pairing link format, MCP and token details
 1. [x] README shows screenshots of the session list, a reply and an approval, taken from the Android app on the emulator against the fake server with sample data, in `docs/screenshots`. They were first taken from the web app, which doesn't follow the design spec yet, so they showed an old look
+1. [ ] Replace the README's approval screenshot (a session waiting for you to allow a command) with a question, since agents no longer ask before running commands
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
 1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
 

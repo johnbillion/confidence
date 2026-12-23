@@ -21,7 +21,6 @@ import com.johnbillion.confidence.protocol.HelloMessage
 import com.johnbillion.confidence.protocol.MessageEvent
 import com.johnbillion.confidence.protocol.Operations
 import com.johnbillion.confidence.protocol.PROTOCOL_VERSION
-import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.PingMessage
 import com.johnbillion.confidence.protocol.PongMessage
 import com.johnbillion.confidence.protocol.Project
@@ -262,10 +261,9 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
         agent = patch.agent ?: base.agent,
         model = patch.model?.ifEmpty { null } ?: if (patch.model == "") null else base.model,
         effort = patch.effort?.ifEmpty { null } ?: if (patch.effort == "") null else base.effort,
-        permissions = patch.permissions ?: base.permissions,
     )
 
-    private fun configPatch(c: AgentConfig) = AgentConfigPatch(agent = c.agent, model = c.model ?: "", effort = c.effort ?: "", permissions = c.permissions)
+    private fun configPatch(c: AgentConfig) = AgentConfigPatch(agent = c.agent, model = c.model ?: "", effort = c.effort ?: "")
 
     /** Runs an operation on the model. Returns the output and, for reversible ones, (undo input, description). */
     private fun apply(op: String, i: JsonObject): Pair<JsonElement, Pair<JsonElement, String>?> {
@@ -325,7 +323,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 val s = Session(
                     id = id, projectId = i.str("projectId"), title = prompt.lineSequence().first().take(60),
                     status = if (scheduled != null) SessionStatus.Scheduled else SessionStatus.Running,
-                    config = mergeConfig(AgentConfig(agent = "claude", permissions = PermissionMode.Ask), patch), createdAt = now, lastActivityAt = now, lastSequence = 0,
+                    config = mergeConfig(AgentConfig(agent = "claude"), patch), createdAt = now, lastActivityAt = now, lastSequence = 0,
                     schedule = scheduled?.let { toSchedule(it, prompt, ScheduleRepeat.NewSession) },
                 )
                 sessions[id] = s
@@ -454,7 +452,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
             }
             "agents.list" -> ProtocolJson.parseToJsonElement(
                 """{"agents":[
-                  {"id":"claude","name":"Claude","available":true,"models":[{"id":"opus","name":"Opus"},{"id":"sonnet","name":"Sonnet"}],"efforts":["low","medium","high"],"canSteer":true,"canFork":true},
+                  {"id":"claude","name":"Claude","available":true,"models":[{"id":"fable","name":"Fable 5.2","tier":"mostCapable"},{"id":"opus","name":"Opus 5.6","tier":"mostCapable","tags":["Security"]},{"id":"opus-5-5","name":"Opus 5.5","tier":"mostCapable"},{"id":"sonnet","name":"Sonnet 5.6","tier":"balanced"},{"id":"haiku","name":"Haiku 5.5","tier":"fast"}],"efforts":["low","medium","high"],"canSteer":true,"canFork":true},
                   {"id":"codex","name":"Codex","available":true,"models":[{"id":"gpt-5","name":"GPT-5"}],"efforts":["low","medium","high"],"canSteer":true,"canFork":true}
                 ]}""",
             ) to null

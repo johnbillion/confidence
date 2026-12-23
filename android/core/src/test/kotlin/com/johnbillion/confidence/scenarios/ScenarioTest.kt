@@ -4,7 +4,6 @@ import com.johnbillion.confidence.protocol.AgentConfig
 import com.johnbillion.confidence.protocol.MessageEvent
 import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
-import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.Project
 import com.johnbillion.confidence.protocol.ProjectKind
 import com.johnbillion.confidence.protocol.Session
@@ -138,7 +137,7 @@ class ScenarioTest(private val id: String, private val scenario: Map<String, Any
             server.sessions[sid] = Session(
                 id = sid, projectId = m["projectId"] as String?, title = m["title"] as String,
                 status = (m["status"] as String?)?.let { w -> SessionStatus.entries.first { it.wire == w } } ?: SessionStatus.Idle,
-                config = AgentConfig(agent = "fake", permissions = PermissionMode.Ask), createdAt = 0, lastActivityAt = 0, lastSequence = 0,
+                config = AgentConfig(agent = "fake"), createdAt = 0, lastActivityAt = 0, lastSequence = 0,
                 trashedAt = if (m["trashed"] == true) 0 else null,
             )
         }

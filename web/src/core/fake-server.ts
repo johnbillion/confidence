@@ -306,7 +306,7 @@ export class FakeServer implements Transport {
   }
 
   private mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
-    const out: AgentConfig = { agent: patch.agent ?? base.agent, permissions: patch.permissions ?? base.permissions };
+    const out: AgentConfig = { agent: patch.agent ?? base.agent };
     const model = patch.model === undefined ? base.model : patch.model || undefined;
     const effort = patch.effort === undefined ? base.effort : patch.effort || undefined;
     if (model) out.model = model;
@@ -315,7 +315,7 @@ export class FakeServer implements Transport {
   }
 
   private sameConfig(a: AgentConfig, b: AgentConfig) {
-    return a.agent === b.agent && a.model === b.model && a.effort === b.effort && a.permissions === b.permissions;
+    return a.agent === b.agent && a.model === b.model && a.effort === b.effort;
   }
 
   /** Runs an operation on the model. Returns the output and, for reversible ones, [undo input, description]. */
@@ -390,7 +390,7 @@ export class FakeServer implements Transport {
           ...(s('projectId') ? { projectId: s('projectId')! } : {}),
           title: (prompt.split('\n')[0] ?? '').slice(0, 60),
           status: scheduled ? 'scheduled' : 'running',
-          config: this.mergeConfig({ agent: 'claude', permissions: 'ask' }, patch),
+          config: this.mergeConfig({ agent: 'claude' }, patch),
           createdAt: now,
           lastActivityAt: now,
           lastSequence: 0,
@@ -415,7 +415,7 @@ export class FakeServer implements Transport {
         const { nextConfig: _n, ...rest } = x;
         const updated: Session = this.sameConfig(next, x.config) ? rest : { ...rest, nextConfig: next };
         this.sessions.set(x.id, updated);
-        const undoPatch: AgentConfigPatch = { agent: before.agent, model: before.model ?? '', effort: before.effort ?? '', permissions: before.permissions };
+        const undoPatch: AgentConfigPatch = { agent: before.agent, model: before.model ?? '', effort: before.effort ?? '' };
         return [{ session: updated }, [{ sessionId: x.id, config: undoPatch }, 'Changed settings']];
       }
       case 'sessions.schedule': {
@@ -549,7 +549,13 @@ export class FakeServer implements Transport {
         return [
           {
             agents: [
-              { id: 'claude', name: 'Claude', available: true, models: [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
+              { id: 'claude', name: 'Claude', available: true, models: [
+                  { id: 'fable', name: 'Fable 5.2', tier: 'mostCapable' },
+                  { id: 'opus', name: 'Opus 5.6', tier: 'mostCapable', tags: ['Security'] },
+                  { id: 'opus-5-5', name: 'Opus 5.5', tier: 'mostCapable' },
+                  { id: 'sonnet', name: 'Sonnet 5.6', tier: 'balanced' },
+                  { id: 'haiku', name: 'Haiku 5.5', tier: 'fast' },
+                ], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
               { id: 'codex', name: 'Codex', available: true, models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
             ],
           },

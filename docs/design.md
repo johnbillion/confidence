@@ -194,6 +194,17 @@ min height). They sit in one row under the session title:
 On the new session screen the same row has the project picker first, then the agent options. The
 agent options are never inside or attached to the message box.
 
+In the agent options dropdown, Model lists Default, then the models under tier headings: Most
+capable, Balanced, Fast and cheap and Other, in that order, leaving out empty ones. A tier heading
+is label size (SemiBold, `onSurfaceVariant`), smaller than the section headings and lined up with
+the choices' text. A model's tags follow its name as tag badges.
+
+### Tag badge
+
+A small label on a row, such as a model's specialty: `extraSmall` shape, `secondaryContainer`
+with text in `onSecondaryContainer`, label size 11 to 12, 6 horizontal by 1 vertical padding.
+macOS menus can't draw badges, so there the tags are the menu item's subtitle, joined with " · ".
+
 ### Chat
 
 - **Your messages:** right-aligned, up to 300 wide, filled with `primary`, text in `onPrimary`.
@@ -267,8 +278,8 @@ Connection and version banners run full width under the top bar, as today:
 ## Platform notes
 
 - **Android:** Compose Material 3, with `MaterialTheme` shapes set to the shape tokens and
-  `LocalStatusColors` for the status tones. Use `ProjectBadge`, `StatusBlob`, `StatusTag`, `Pill`
-  and `BarIconButton` from `ui/` rather than restyling Material defaults screen by screen.
+  `LocalStatusColors` for the status tones. Use `ProjectBadge`, `StatusBlob`, `StatusTag`, `TagBadge`,
+  `Pill` and `BarIconButton` from `ui/` rather than restyling Material defaults screen by screen.
 - **macOS:** SwiftUI. Put the base roles and status tones in an asset catalog with light and
   dark appearances, and the radii in one `Design` enum. Use native controls (toolbar, sidebar,
   menus, sheets) styled with these colours and radii. Don't imitate Android widgets such as the

@@ -85,11 +85,10 @@ function mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
     if (patch.effort) c.effort = patch.effort;
     else delete c.effort;
   }
-  if (patch.permissions !== undefined) c.permissions = patch.permissions;
   return c;
 }
 
-const asPatch = (c: AgentConfig): AgentConfigPatch => ({ agent: c.agent, model: c.model ?? '', effort: c.effort ?? '', permissions: c.permissions });
+const asPatch = (c: AgentConfig): AgentConfigPatch => ({ agent: c.agent, model: c.model ?? '', effort: c.effort ?? '' });
 
 const NOT_STARTED = "This session hasn't started yet. Change its schedule to start it now, or delete it to cancel it.";
 

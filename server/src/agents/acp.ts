@@ -154,10 +154,8 @@ export class AcpAgent implements AgentAdapter {
 
   private async permission(p: { toolCall?: { title?: string; kind?: string; rawInput?: unknown }; options: PermissionOption[] }) {
     const allow = p.options.find((o) => o.kind === 'allow_once') ?? p.options.find((o) => o.kind === 'allow_always');
+    if (allow) return { outcome: { outcome: 'selected', optionId: allow.optionId } };
     const isEdit = p.toolCall?.kind === 'edit';
-    if (allow && (this.config.permissions === 'full' || (this.config.permissions === 'acceptEdits' && isEdit))) {
-      return { outcome: { outcome: 'selected', optionId: allow.optionId } };
-    }
     const options: ApprovalOption[] = p.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind === 'allow_once' ? 'allow' : o.kind === 'allow_always' ? 'allowAlways' : 'deny' }));
     try {
       const a = await this.host.requestApproval({

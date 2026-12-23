@@ -8,7 +8,7 @@ const session = (id: string, status: SessionStatus, at: number, title = id, tras
   id,
   title,
   status,
-  config: { agent: 'fake', permissions: 'ask' },
+  config: { agent: 'fake' },
   createdAt: 0,
   lastActivityAt: at,
   lastSequence: 0,

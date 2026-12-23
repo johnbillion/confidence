@@ -216,7 +216,7 @@ export class App {
 
   defaultConfig(agent?: string): AgentConfig {
     const a = agent ?? this.settings.get<string>('defaults.agent');
-    const c: AgentConfig = { agent: this.agents.has(a) ? a : [...this.agents.keys()][0], permissions: this.settings.get('defaults.permissions') };
+    const c: AgentConfig = { agent: this.agents.has(a) ? a : [...this.agents.keys()][0] };
     if (!agent || agent === this.settings.get<string>('defaults.agent')) {
       const model = this.settings.get<string>('defaults.model');
       const effort = this.settings.get<string>('defaults.effort');
@@ -226,9 +226,9 @@ export class App {
     return c;
   }
 
-  /** Codex and ACP sessions that run without approvals do not get the settings tools. */
+  /** Codex and ACP agents never ask before running a tool, so their sessions do not get the settings tools. */
   settingsToolsAllowed(s: SessionRecord): boolean {
-    return s.config.agent === 'claude' || s.config.permissions !== 'full';
+    return s.config.agent !== 'codex' && !s.config.agent.startsWith('acp:');
   }
 
   /** Derived from the local token, so an agent that outlives a server restart keeps a valid token. */

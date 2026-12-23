@@ -1,7 +1,14 @@
 package com.johnbillion.confidence.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -23,8 +30,8 @@ import com.johnbillion.confidence.protocol.AgentConfig
 import com.johnbillion.confidence.protocol.AgentConfigPatch
 import com.johnbillion.confidence.protocol.AgentInfo
 import com.johnbillion.confidence.protocol.AgentsListOutput
-import com.johnbillion.confidence.protocol.PermissionMode
 import com.johnbillion.confidence.protocol.ProtocolJson
+import com.johnbillion.confidence.protocol.modelGroups
 
 /** Agents this server can run, cached from the last connection so they can be picked offline. */
 @Composable
@@ -34,12 +41,6 @@ fun agents(serverKey: String): List<AgentInfo> {
     return remember(raw) { runCatching { ProtocolJson.decodeFromString(AgentsListOutput.serializer(), raw).agents }.getOrDefault(emptyList()) }
 }
 
-fun permissionLabel(p: PermissionMode) = when (p) {
-    PermissionMode.Ask -> "Ask before edits and commands"
-    PermissionMode.AcceptEdits -> "Edit freely, ask before commands"
-    PermissionMode.Full -> "Never ask"
-}
-
 fun configSummary(c: AgentConfig, agents: List<AgentInfo>): String {
     val a = agents.firstOrNull { it.id == c.agent }
     val model = c.model?.let { m -> a?.models?.firstOrNull { it.id == m }?.name ?: m }
@@ -47,7 +48,7 @@ fun configSummary(c: AgentConfig, agents: List<AgentInfo>): String {
 }
 
 /**
- * The one small dropdown for agent, model, effort and permissions. It lives in the toolbar, never
+ * The one small dropdown for agent, model and effort. It lives in the toolbar, never
  * in the message box. Each pick is sent as a patch; for a running session it applies from the next turn.
  */
 @Composable
@@ -67,7 +68,10 @@ fun AgentMenu(config: AgentConfig, pending: Boolean, agents: List<AgentInfo>, on
                 HorizontalDivider()
                 Header("Model")
                 Choice("Default", config.model == null) { onPatch(AgentConfigPatch(model = "")) }
-                for (m in current.models) Choice(m.name, m.id == config.model) { onPatch(AgentConfigPatch(model = m.id)) }
+                for (g in modelGroups(current.models)) {
+                    SubHeader(g.label)
+                    for (m in g.models) Choice(m.name, m.id == config.model, m.tags.orEmpty()) { onPatch(AgentConfigPatch(model = m.id)) }
+                }
             }
             if (current != null && current.efforts.isNotEmpty()) {
                 HorizontalDivider()
@@ -75,9 +79,6 @@ fun AgentMenu(config: AgentConfig, pending: Boolean, agents: List<AgentInfo>, on
                 Choice("Default", config.effort == null) { onPatch(AgentConfigPatch(effort = "")) }
                 for (e in current.efforts) Choice(e, e == config.effort) { onPatch(AgentConfigPatch(effort = e)) }
             }
-            HorizontalDivider()
-            Header("Permissions")
-            for (p in PermissionMode.entries) Choice(permissionLabel(p), p == config.permissions) { onPatch(AgentConfigPatch(permissions = p)) }
         }
     }
 }
@@ -87,12 +88,41 @@ private fun Header(text: String) {
     DropdownMenuItem(text = { Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }, onClick = {}, enabled = false)
 }
 
+/** A heading inside a section, lined up with the choices' text, such as a model tier under Model. */
 @Composable
-private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SubHeader(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 48.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, badges: List<String> = emptyList(), onClick: () -> Unit) {
     DropdownMenuItem(
-        text = { Text(label) },
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(label)
+                for (b in badges) TagBadge(b)
+            }
+        },
         onClick = onClick,
         leadingIcon = { if (selected) Icon(Icons.Default.Check, "Selected") else Box {} },
+    )
+}
+
+/** A small label on a row, such as a model's specialty. */
+@Composable
+fun TagBadge(text: String) {
+    Text(
+        text,
+        Modifier.clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 6.dp, vertical = 1.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        maxLines = 1,
     )
 }
 
@@ -102,6 +132,5 @@ fun AgentConfig.apply(p: AgentConfigPatch): AgentConfig {
     if (p.agent != null && p.agent != agent) c = c.copy(agent = p.agent!!, model = null, effort = null)
     if (p.model != null) c = c.copy(model = p.model!!.ifEmpty { null })
     if (p.effort != null) c = c.copy(effort = p.effort!!.ifEmpty { null })
-    if (p.permissions != null) c = c.copy(permissions = p.permissions!!)
     return c
 }

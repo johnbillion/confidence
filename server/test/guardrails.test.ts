@@ -16,9 +16,9 @@ before(async () => {
 after(() => server.close());
 
 /** A session and a client connected the way its agent's MCP server would connect. */
-async function agentSession(permissions: 'ask' | 'full' = 'ask', agent = 'fake') {
+async function agentSession(agent = 'fake') {
   const sessionId = newId('s-');
-  await phone.run('sessions.create', { sessionId, prompt: script([{ text: 'ready' }]), config: { agent, permissions } });
+  await phone.run('sessions.create', { sessionId, prompt: script([{ text: 'ready' }]), config: { agent } });
   await waitForEvent(server.app, sessionId, turnEnded);
   const launch = (server.app as unknown as { launch(s: unknown, c: unknown): { env: Record<string, string> } }).launch(server.app.store.getSession(sessionId), server.app.store.getSession(sessionId)!.config);
   const agentClient = await Client.connect(server.url, { authorization: `Bearer ${launch.env.CONFIDENCE_TOKEN}` });
@@ -86,12 +86,8 @@ test('permanent operations always ask for confirmation; cancelling changes nothi
   agentClient.close();
 });
 
-test('agents can never change guard rails or their own permissions', async () => {
+test('agents can never change guard rails or answer approvals', async () => {
   const { agentClient, sessionId } = await agentSession();
-  const a = await agentClient.command('settings.set', { key: 'defaults.permissions', scope: 'server', value: 'full' });
-  assert.equal(a.error?.code, 'denied');
-  const b = await agentClient.command('sessions.configure', { sessionId, config: { permissions: 'full' } });
-  assert.equal(b.error?.code, 'denied');
   const c = await agentClient.command('approvals.answer', { sessionId, requestId: 'x', optionId: 'allow' });
   assert.equal(c.error?.code, 'denied');
   const d = await agentClient.command('settings.set', { key: 'notifications.enabled', scope: 'device:nPhone1CNTRL', value: false });
@@ -99,10 +95,15 @@ test('agents can never change guard rails or their own permissions', async () =>
   agentClient.close();
 });
 
-test('sessions that run without approvals (Codex, ACP) do not get the settings tools', async () => {
-  const { agentClient, env } = await agentSession('full');
-  assert.equal(env.CONFIDENCE_SETTINGS_TOOLS, '0');
-  const r = await agentClient.command('settings.set', { key: 'push.enabled', scope: 'server', value: true });
-  assert.equal(r.error?.code, 'denied');
+test('Codex and ACP sessions do not get the settings tools', async () => {
+  const { agentClient, sessionId, env } = await agentSession();
+  assert.equal(env.CONFIDENCE_SETTINGS_TOOLS, '1');
+  for (const agent of ['codex', 'acp:gemini']) {
+    server.app.store.updateSession(sessionId, { config: { agent } });
+    const launch = (server.app as unknown as { launch(s: unknown, c: unknown): { env: Record<string, string> } }).launch(server.app.store.getSession(sessionId), { agent });
+    assert.equal(launch.env.CONFIDENCE_SETTINGS_TOOLS, '0');
+    const r = await agentClient.command('settings.set', { key: 'push.enabled', scope: 'server', value: true });
+    assert.equal(r.error?.code, 'denied');
+  }
   agentClient.close();
 });

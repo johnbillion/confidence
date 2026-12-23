@@ -96,7 +96,8 @@ in `server/src/agents/fake.ts`.
 - ACP agents can also be listed in `~/.confidence/acp-agents.json`.
 - On the server the CLI authenticates with `~/.confidence/local-token`. In agent sessions it uses
   the session's own token, so the agent guard rails apply.
-- Sessions that run Codex or ACP agents with approvals off don't get the settings tools.
+- Every agent runs without asking before edits and commands. Sessions that run Codex or ACP
+  agents don't get the settings tools, because those agents never ask before running a tool.
 - The "No project" folder has its own `AGENTS.md` (Claude gets the same text as extra
   instructions, there is no `CLAUDE.md`), `skills/` and `memory/`. It is a git repository and the
   server commits after each turn.
@@ -118,6 +119,7 @@ in `server/src/agents/fake.ts`.
 - `test/claude.test.ts`: the Claude adapter's turn handling and session titles, fed SDK messages
   directly with no Claude process.
 - `test/codex.test.ts`: the Codex adapter's thread titles, with a fake app-server.
+- `test/model-tiers.test.ts`: the tier each Claude and Codex model is listed under.
 - `test/project-icon.test.ts`: finding a project's icon in its folder.
 - `test/schedule.test.ts`: next-run times for repeats (daylight saving changes, short months,
   chosen weekdays, missed runs), and the scheduler with a fake clock: a scheduled start, a new
@@ -135,6 +137,7 @@ in `server/src/agents/fake.ts`.
 - `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
 - `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
   the QR code as terminal text and as a PNG, and the pairing message printed at start.
+- `test/db.test.ts`: database migrations that change stored data.
 
 ## Android
 
@@ -300,6 +303,7 @@ Run the Docker command from the repository root. The tests:
   `AutolinkTest`.
 - `ScheduleTextTests`: the schedule picker's choice (what it sends, starting a repeat now, restoring
   it from a draft) and how schedules are described, ported from Android's `ScheduleTextTest`.
+- `ModelGroupsTests`: grouping the model list by tier, ported from Android's `ModelGroupsTest`.
 
 The dependencies are swift-markdown (with swift-cmark), which parses chat messages, and Yams, for
 reading the scenario files in tests. Both are pinned to exact versions in `Package.swift` and

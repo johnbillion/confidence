@@ -36,7 +36,7 @@
   "ResultMessage": [
     {"type": "result", "commandId": "c-1", "op": "sessions.send", "ok": true, "output": {"delivery": "started"}},
     {"type": "result", "commandId": "c-2", "op": "sessions.get", "ok": false, "error": {"code": "not_found", "message": "No session with id s-9"}},
-    {"type": "result", "commandId": "c-3", "op": "sessions.delete", "ok": true, "output": {"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3, "trashedAt": 4, "purgeAt": 5}}, "undo": {"undoId": "u-1", "op": "sessions.delete", "description": "Moved \"Hello\" to the trash", "createdAt": 4, "undone": false, "actor": "user"}, "duplicate": true}
+    {"type": "result", "commandId": "c-3", "op": "sessions.delete", "ok": true, "output": {"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3, "trashedAt": 4, "purgeAt": 5}}, "undo": {"undoId": "u-1", "op": "sessions.delete", "description": "Moved \"Hello\" to the trash", "createdAt": 4, "undone": false, "actor": "user"}, "duplicate": true}
   ],
   "SessionEventMessage": [
     {"type": "sessionEvent", "event": {"sessionId": "s-1", "sequence": 43, "at": 1766188800000, "body": {"type": "turnStarted", "turnId": "turn-3"}}}
@@ -44,7 +44,7 @@
   "SnapshotMessage": [
     {
       "type": "snapshot",
-      "session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3},
+      "session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3},
       "events": [
         {"sessionId": "s-1", "sequence": 1, "at": 1, "body": {"type": "userMessage", "messageId": "c-1", "text": "Hello"}},
         {"sessionId": "s-1", "sequence": 3, "at": 2, "body": {"type": "message", "itemId": "m-1", "text": "Hi there"}}

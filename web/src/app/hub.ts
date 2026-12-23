@@ -208,12 +208,10 @@ export function defaultConfig(state: AppState, serverKey: string): AgentConfig {
     const value = settings.find((e) => e.key === key && e.scope === 'server')?.value;
     return typeof value === 'string' && value ? value : undefined;
   };
-  const permissions = v('defaults.permissions');
   return {
     agent: v('defaults.agent') ?? '',
     ...(v('defaults.model') ? { model: v('defaults.model')! } : {}),
     ...(v('defaults.effort') ? { effort: v('defaults.effort')! } : {}),
-    permissions: permissions === 'acceptEdits' || permissions === 'full' ? permissions : 'ask',
   };
 }
 
@@ -486,7 +484,7 @@ export class Hub {
           ...(projectId ? { projectId } : {}),
           title: sessionTitle(d.text, d.attachments.map((a) => a.name)),
           status: 'idle',
-          config: { agent: '', permissions: 'ask' },
+          config: { agent: '' },
           createdAt: d.updatedAt,
           lastActivityAt: d.updatedAt,
           lastSequence: 0,
@@ -567,7 +565,7 @@ export class Hub {
             },
           }
         : {}),
-      config: { agent: '', permissions: 'ask' },
+      config: { agent: '' },
       createdAt: item.createdAt,
       lastActivityAt: item.createdAt,
       lastSequence: 0,

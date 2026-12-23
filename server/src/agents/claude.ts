@@ -1,11 +1,11 @@
-import { query, forkSession, getSessionInfo, createSdkMcpServer, tool, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type PermissionMode as ClaudeMode, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
+import { query, forkSession, getSessionInfo, createSdkMcpServer, tool, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { z } from 'zod';
-import type { AgentConfig, AgentInfo, PermissionMode, PlanEntry } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, PlanEntry } from '../generated/protocol.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { claudeModels } from './model-tiers.ts';
 
-const modes: Record<PermissionMode, ClaudeMode> = { ask: 'default', acceptEdits: 'acceptEdits', full: 'bypassPermissions' };
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /** In-process tools for the session itself, as opposed to the `confidence` server's operations. */
@@ -91,7 +91,7 @@ export class ClaudeAgent implements AgentAdapter {
         ...(o.attachmentsDir ? { additionalDirectories: [o.attachmentsDir] } : {}),
         model: o.config.model || undefined,
         effort: (o.config.effort as EffortLevel) || undefined,
-        permissionMode: modes[o.config.permissions],
+        permissionMode: 'bypassPermissions',
         allowDangerouslySkipPermissions: true,
         includePartialMessages: true,
         resume: o.resume,
@@ -155,9 +155,7 @@ export class ClaudeAgent implements AgentAdapter {
   async applyConfig(config: AgentConfig): Promise<boolean> {
     if (!this.q) return false;
     if ((config.effort ?? '') !== (this.config.effort ?? '')) return false;
-    if ((config.model ?? '') !== (this.config.model ?? '')) await this.q.setModel(config.model || undefined);
-    if (config.permissions !== this.config.permissions) await this.q.setPermissionMode(modes[config.permissions]);
-    this.config = config;
+    if ((config.model ?? '') !== (this.config.model ?? '')) await this.q.setModel(config.model || undefined);    this.config = config;
     return true;
   }
 
@@ -357,12 +355,7 @@ export const claudeFactory: AgentFactory = {
     id: 'claude',
     name: 'Claude',
     available: true,
-    models: [
-      { id: 'claude-opus-5-5', name: 'Opus 5.5' },
-      { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
-      { id: 'claude-haiku-5-5', name: 'Haiku 5.5' },
-      { id: 'claude-fable-5-2', name: 'Fable 5.2' },
-    ],
+    models: claudeModels,
     efforts,
     canSteer: true,
     canFork: true,

@@ -546,14 +546,6 @@ private extension View {
     }
 }
 
-func permissionLabel(_ p: PermissionMode) -> String {
-    switch p {
-    case .ask: "Ask before edits and commands"
-    case .acceptEdits: "Edit freely, ask before commands"
-    case .full: "Never ask"
-    }
-}
-
 func configSummary(_ c: AgentConfig, _ agents: [AgentInfo]) -> String {
     let a = agents.first { $0.id == c.agent }
     let model = c.model.map { m in a?.models.first { $0.id == m }?.name ?? m }
@@ -570,11 +562,10 @@ func applyPatch(_ base: AgentConfig, _ p: AgentConfigPatch) -> AgentConfig {
     }
     if let m = p.model { c.model = m.isEmpty ? nil : m }
     if let e = p.effort { c.effort = e.isEmpty ? nil : e }
-    if let perm = p.permissions { c.permissions = perm }
     return c
 }
 
-/// Agent, model, effort and permissions behind one small menu in the toolbar, never in the message box.
+/// Agent, model and effort behind one small menu in the toolbar, never in the message box.
 struct AgentMenu: View {
     let config: AgentConfig
     let pending: Bool
@@ -593,8 +584,19 @@ struct AgentMenu: View {
             if let current, !current.models.isEmpty {
                 Section("Model") {
                     Toggle("Default", isOn: Binding(get: { config.model == nil }, set: { _ in onPatch(AgentConfigPatch(model: "")) }))
-                    ForEach(current.models, id: \.id) { m in
-                        Toggle(m.name, isOn: Binding(get: { m.id == config.model }, set: { _ in onPatch(AgentConfigPatch(model: m.id)) }))
+                }
+                // Menus can't nest sections, so each tier is its own section after Model.
+                ForEach(modelGroups(current.models), id: \.label) { g in
+                    Section(g.label) {
+                        ForEach(g.models, id: \.id) { m in
+                            Toggle(isOn: Binding(get: { m.id == config.model }, set: { _ in onPatch(AgentConfigPatch(model: m.id)) })) {
+                                Text(m.name)
+                                // A second Text is the menu item's subtitle, the native stand-in for badges.
+                                if let tags = m.tags, !tags.isEmpty {
+                                    Text(tags.joined(separator: " · "))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -604,11 +606,6 @@ struct AgentMenu: View {
                     ForEach(current.efforts, id: \.self) { e in
                         Toggle(e, isOn: Binding(get: { e == config.effort }, set: { _ in onPatch(AgentConfigPatch(effort: e)) }))
                     }
-                }
-            }
-            Section("Permissions") {
-                ForEach(PermissionMode.allCases, id: \.self) { p in
-                    Toggle(permissionLabel(p), isOn: Binding(get: { p == config.permissions }, set: { _ in onPatch(AgentConfigPatch(permissions: p)) }))
                 }
             }
         }
