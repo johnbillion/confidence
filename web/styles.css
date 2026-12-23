@@ -879,6 +879,12 @@ button.filter-chip:hover {
   touch-action: pan-y;
 }
 
+/* The clipping above would cut off an open row menu, and later rows would paint over it. */
+.swipe:has(.menu) {
+  overflow: visible;
+  z-index: 1;
+}
+
 .swipe.collapsed {
   visibility: hidden;
   margin-bottom: 0;
