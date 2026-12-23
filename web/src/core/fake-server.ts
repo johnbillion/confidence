@@ -672,8 +672,8 @@ export class FakeServer implements Transport {
               { id: 'claude', name: 'Claude', available: true, defaultModel: 'sonnet', usage: {
                   readAt: this.clock.now(),
                   windows: [
-                    { period: 'periodic', percent: 42, resetsAt: this.clock.now() + FAKE_RESET_MS },
-                    { period: 'weekly', percent: 18, resetsAt: this.clock.now() + 80 * 3_600_000 },
+                    { period: 'periodic', percent: 42, resetsAt: this.clock.now() + FAKE_RESET_MS, durationMs: 5 * 3_600_000 },
+                    { period: 'weekly', percent: 18, resetsAt: this.clock.now() + 80 * 3_600_000, durationMs: 168 * 3_600_000 },
                     { period: 'weekly', percent: 23, label: 'Opus', models: ['opus', 'opus-5-5'] },
                   ],
                 }, models: [
@@ -683,7 +683,7 @@ export class FakeServer implements Transport {
                   { id: 'sonnet', name: 'Sonnet 5.6', tier: 'balanced' },
                   { id: 'haiku', name: 'Haiku 5.5', tier: 'fast' },
                 ], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
-              { id: 'codex', name: 'Codex', available: true, defaultModel: 'gpt-5', usage: { readAt: this.clock.now(), windows: [{ period: 'weekly', percent: this.codexWeek, resetsAt: this.clock.now() + 80 * 3_600_000 }] },
+              { id: 'codex', name: 'Codex', available: true, defaultModel: 'gpt-5', usage: { readAt: this.clock.now(), windows: [{ period: 'weekly', percent: this.codexWeek, resetsAt: this.clock.now() + 80 * 3_600_000, durationMs: 168 * 3_600_000 }] },
                 models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true,
                 ...(this.codexUpdate ? { update: { ...this.codexUpdate } } : {}) },
             ],

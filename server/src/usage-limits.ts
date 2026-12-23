@@ -10,7 +10,9 @@ import type { AgentUsage } from './generated/protocol.ts';
 
 export type UsagePeriod = 'periodic' | 'weekly';
 /** `resetsAt` is absent for a window the agent gave no reset for, such as an unused one. `label` marks a window for some models only. */
-export interface UsageWindow { period: UsagePeriod; resetsAt?: number; usedPercent: number; label?: string }
+export interface UsageWindow { period: UsagePeriod; resetsAt?: number; usedPercent: number; label?: string; durationMs?: number }
+
+const HOUR = 3_600_000;
 
 /** Choose the reported boundary, allowing any other exhausted window to refill too. */
 export function resetTime(windows: UsageWindow[], period: UsagePeriod, now: number): number {
@@ -25,7 +27,7 @@ export function codexWindows(data: any): UsageWindow[] {
   const limits = data?.rateLimitsByLimitId?.codex ?? data?.rateLimits;
   return [limits?.primary, limits?.secondary].flatMap((w) => {
     if (!w || !Number.isFinite(w.windowDurationMins) || !Number.isFinite(w.usedPercent)) return [];
-    return [{ period: codexPeriod(w.windowDurationMins), usedPercent: w.usedPercent, ...(Number.isFinite(w.resetsAt) ? { resetsAt: w.resetsAt * 1000 } : {}) }];
+    return [{ period: codexPeriod(w.windowDurationMins), usedPercent: w.usedPercent, ...(Number.isFinite(w.resetsAt) ? { resetsAt: w.resetsAt * 1000 } : {}), durationMs: w.windowDurationMins * 60_000 }];
   });
 }
 
@@ -43,7 +45,7 @@ export function claudeWindows(data: any): UsageWindow[] {
     const w = data?.[key];
     if (!Number.isFinite(w?.utilization)) return [];
     const resetsAt = typeof w.resets_at === 'string' ? Date.parse(w.resets_at) : NaN;
-    return [{ period, usedPercent: w.utilization, ...(Number.isFinite(resetsAt) ? { resetsAt } : {}), ...(label ? { label } : {}) }];
+    return [{ period, usedPercent: w.utilization, ...(Number.isFinite(resetsAt) ? { resetsAt } : {}), ...(label ? { label } : {}), durationMs: period === 'weekly' ? 168 * HOUR : 5 * HOUR }];
   });
 }
 
@@ -67,6 +69,7 @@ export function agentUsage(windows: UsageWindow[], modelIds: string[], now: numb
         period: w.period,
         percent: w.usedPercent,
         ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}),
+        ...(w.durationMs !== undefined ? { durationMs: w.durationMs } : {}),
         ...(w.label ? { label: w.label, models } : {}),
       };
     }),

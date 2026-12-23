@@ -1102,9 +1102,9 @@ await run('models select their agent, show named defaults and account usage once
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
   fireEvent.click(byTestId('agent-menu'));
   const headings = [...document.querySelectorAll('.menu-subheader')].map((el) => el.textContent);
-  assert.deepEqual(headings, ['Claude · 42% session · 18% week', 'Codex · 5% week']);
+  assert.deepEqual(headings, ['Claude · 58% session left · 82% week left', 'Codex · 95% week left']);
   assert.ok(screen.getByRole('menuitem', { name: /Default \(Sonnet 5.6\)/ }));
-  assert.ok(screen.getByRole('menuitem', { name: /Opus 5.6.*Security.*23% week/ }));
+  assert.ok(screen.getByRole('menuitem', { name: /Opus 5.6.*Security.*77% week left/ }));
   assert.ok(!screen.queryByRole('menuitem', { name: 'Claude' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'GPT-5' }));
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Codex · GPT-5/));
@@ -1113,27 +1113,32 @@ await run('models select their agent, show named defaults and account usage once
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
 });
 
-await run('home shows each agent’s usage, with reset times, and reads it again when a turn ends', async (t) => {
+await run('home shows each agent’s usage left and its pace, with reset times, and reads it again when a turn ends', async (t) => {
   await home(t);
   await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));
   const entries = () => allTestIds('usage-entry').map((e) => e.querySelector('summary')!.textContent);
-  assert.deepEqual(entries(), ['Claude42%Session18%Week', 'Codex5%Week']);
+  assert.deepEqual(entries(), ['Claude58%Session82%Week', 'Codex95%Week']);
   const claude = allTestIds('usage-entry')[0]!;
   assert.ok(claude.classList.contains('usage-brand-claude'));
-  assert.equal(claude.querySelector('.usage-progress')!.getAttribute('stroke-dasharray'), '42 100');
-  assert.equal(claude.querySelector('.usage-window')!.getAttribute('aria-label'), 'Session: 42% used');
+  assert.equal(claude.querySelector('.usage-progress')!.getAttribute('stroke-dasharray'), '58 100');
+  // 3 of the session's 5 hours are gone, so 42% used is under pace.
+  assert.equal(claude.querySelector('.usage-window')!.getAttribute('aria-label'), 'Session: 58% left, under pace');
+  assert.equal(claude.querySelectorAll('.usage-pace').length, 2);
   assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-brand-codex'));
   const lines = [...claude.querySelectorAll('li')].map((l) => l.textContent ?? '');
   assert.equal(lines.length, 3);
-  assert.match(lines[0]!, /^Session: 42%, resets /);
-  assert.match(lines[2]!, /^Opus week: 23%$/);
+  assert.match(lines[0]!, /^Session: 58% left, under pace, resets /);
+  // No reset time or length, so no pace.
+  assert.match(lines[2]!, /^Opus week: 77% left$/);
 
   t.server.codexWeek = 95;
   await startSession('use some more');
   await said('use some more');
   back();
-  await eventually(() => assert.equal(entries()[1], 'Codex95%Week'));
-  assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-near'));
+  await eventually(() => assert.equal(entries()[1], 'Codex5%Week'));
+  const codex = allTestIds('usage-entry')[1]!;
+  assert.ok(codex.classList.contains('usage-near'));
+  assert.equal(codex.querySelector('.usage-window')!.getAttribute('aria-label'), 'Week: 5% left, over pace');
 });
 
 await run('an agent update shows above the usage, installs on request, and says why it failed', async (t) => {

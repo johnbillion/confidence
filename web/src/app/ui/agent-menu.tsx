@@ -1,5 +1,5 @@
 import type { AgentConfig, AgentConfigPatch, AgentInfo } from '../../core/protocol.ts';
-import { accountUsage, modelWindow, percent } from '../../core/usage.ts';
+import { accountUsage, left, modelWindow, percent } from '../../core/usage.ts';
 import { Menu, type MenuItem } from './common.tsx';
 import { Icon } from './icons.tsx';
 
@@ -26,7 +26,7 @@ export function AgentMenu(props: { config: AgentConfig; pending: boolean; onOpen
       onClick: () => onPatch({ agent: a.id, model: '' }) });
     for (const m of a.models) {
       const own = modelWindow(a, m.id);
-      items.push({ label: m.name, badges: [...(m.tags ?? []), ...(own ? [`${percent(own.percent)} ${own.period === 'periodic' ? 'session' : 'week'}`] : [])],
+      items.push({ label: m.name, badges: [...(m.tags ?? []), ...(own ? [`${percent(left(own))} ${own.period === 'periodic' ? 'session' : 'week'} left`] : [])],
         selected: a.id === config.agent && m.id === config.model,
         onClick: () => onPatch({ agent: a.id, model: m.id }) });
     }
