@@ -2126,3 +2126,10 @@ button.filter-chip:hover {
 .shape-background { border-radius: 28%; outline: 2px dashed currentColor; outline-offset: -3px; }
 .tone-background .status-tag { font-weight: 700; }
 .top-bar-subtitle .icon { vertical-align: middle; }
+
+/* Native popovers live in the top layer, above clipped rows and overflow containers. */
+.menu[popover] { position: fixed; inset: auto; margin: 4px 0; color: var(--on-surface); position-try-fallbacks: flip-block, flip-inline; max-height: calc(100dvh - 16px); overflow-y: auto; }
+.menu[popover].menu-left { top: anchor(bottom); left: anchor(left); }
+.menu[popover].menu-right { top: anchor(bottom); right: anchor(right); }
+.menu[popover].menu-up { top: auto; bottom: anchor(top); }
+.menu[popover].menu-at { top: auto; right: auto; bottom: auto; margin: 0; }

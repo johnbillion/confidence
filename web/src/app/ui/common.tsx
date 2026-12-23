@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { SessionStatus } from '../../core/protocol.ts';
 import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
@@ -146,6 +146,13 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
   const platform = usePlatform();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const anchor = `--menu-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const nativePopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
+  useLayoutEffect(() => {
+    const el = popup.current;
+    if (open && nativePopover && el) { el.showPopover(); return () => { if (el.matches(':popover-open')) el.hidePopover(); }; }
+  }, [open, nativePopover]);
   useDismiss(open, ref, () => setOpen(false));
   const toggle = () => {
     const r = ref.current?.getBoundingClientRect();
@@ -153,10 +160,10 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
     else setOpen((o) => !o);
   };
   return (
-    <div class="menu-anchor" ref={ref}>
+    <div class="menu-anchor" ref={ref} style={`anchor-name: ${anchor}`}>
       {props.trigger(toggle)}
       {open && (
-        <div class={`menu ${props.align === 'left' ? 'menu-left' : 'menu-right'}${props.up ? ' menu-up' : ''}`} role="menu">
+        <div onToggle={() => { if (nativePopover && popup.current && !popup.current.matches(':popover-open')) setOpen(false); }} ref={popup} popover={nativePopover ? 'auto' : undefined} style={nativePopover ? `position-anchor: ${anchor}` : undefined} class={`menu ${props.align === 'left' ? 'menu-left' : 'menu-right'}${props.up ? ' menu-up' : ''}`} role="menu">
           <MenuItems items={props.items} close={() => setOpen(false)} />
         </div>
       )}
@@ -173,6 +180,11 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
   const platform = usePlatform();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const nativePopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (at && nativePopover && el) { el.showPopover(); return () => { if (el.matches(':popover-open')) el.hidePopover(); }; }
+  }, [!!at, nativePopover]);
   useDismiss(at !== null, ref, () => setAt(null));
   useLayoutEffect(() => {
     const el = ref.current;
@@ -194,7 +206,7 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
     setAt({ x: e.clientX, y: e.clientY });
   };
   const menu = at && (
-    <div class="menu menu-at" role="menu" ref={ref} style={{ left: `${at.x}px`, top: `${at.y}px` }} data-testid="context-menu">
+    <div onToggle={() => { if (nativePopover && ref.current && !ref.current.matches(':popover-open')) setAt(null); }} class="menu menu-at" popover={nativePopover ? 'auto' : undefined} role="menu" ref={ref} style={{ left: `${at.x}px`, top: `${at.y}px` }} data-testid="context-menu">
       <MenuItems items={items()} close={() => setAt(null)} />
     </div>
   );

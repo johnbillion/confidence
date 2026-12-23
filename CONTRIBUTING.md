@@ -167,7 +167,7 @@ npm run build -w web       # builds web/dist, which the server serves at /
 npm run typecheck -w web
 npm test -w web            # sync core, shared scenarios and the screens
 npx playwright install chromium
-npm run test:indexeddb -w web  # persistence against Chromium’s real IndexedDB
+npm run test:browser -w web  # real Chromium IndexedDB and popover menu checks
 ```
 
 The server serves `web/dist`. Rebuild after a change and reload the page. Every request has the

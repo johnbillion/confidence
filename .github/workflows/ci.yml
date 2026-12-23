@@ -40,8 +40,8 @@ jobs:
         run: npm run build
       - name: Install Chromium for IndexedDB tests
         run: npx playwright install --with-deps chromium
-      - name: Test real IndexedDB persistence
-        run: npm run test:indexeddb -w web
+      - name: Test real browser persistence and menus
+        run: npm run test:browser -w web
       - name: Server and web app tests
         run: npm test
 

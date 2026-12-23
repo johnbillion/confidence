@@ -301,3 +301,5 @@ Schedule cards offer Run now beside Edit and Cancel/Stop repeating. It runs the 
 Settings offers Disconnect for paired servers, including the last native server. The web app omits it for its serving origin. Disconnected servers stay in local history with Reconnect in settings and the first-run screen, preserving drafts and queued messages as an undoable connection change.
 
 Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. Running retains its circular shape.
+
+Browser menus use native popovers in the top layer, anchored to their trigger with CSS anchor positioning. Pointer context menus keep their clamped screen position. Escape, outside click and selection dismiss menus; macOS retains native application menus. Screen tests use the existing inline rendering when the DOM has no popover API, with real popovers covered in Chromium.
