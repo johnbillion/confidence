@@ -10,6 +10,7 @@ permissions = [
   "allow-request-notifications",
   "allow-open-screen",
   "allow-open-tailscale",
+  "allow-open-url",
   "allow-shortcuts",
   "allow-colors",
   "allow-register-listener",

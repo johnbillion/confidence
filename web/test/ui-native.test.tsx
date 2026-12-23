@@ -38,6 +38,10 @@ class FakePlatform implements Platform {
   openTailscale() {
     this.tailscaleOpened++;
   }
+  readonly urls: string[] = [];
+  openUrl(url: string) {
+    this.urls.push(url);
+  }
   async requestNotifications() {
     this.notificationRequests++;
     return true;
@@ -269,6 +273,27 @@ await run(
     },
   },
 );
+
+await run('links in messages open in the default browser; links within the app stay in it', async (t, platform) => {
+  await pairWithLink(t);
+  fireEvent.click(byTestId('new-session'));
+  type('message-input', 'see https://example.com/docs');
+  fireEvent.click(byTestId('send'));
+  const link = await eventually(() => {
+    const a = document.querySelector('a[href="https://example.com/docs"]');
+    assert.ok(a, 'link shown');
+    return a;
+  });
+  assert.equal(fireEvent.click(link), false, 'the web view does not follow it');
+  assert.deepEqual(platform.urls, ['https://example.com/docs']);
+
+  const inApp = document.createElement('a');
+  inApp.href = '/settings';
+  document.body.append(inApp);
+  fireEvent.click(inApp);
+  inApp.remove();
+  assert.deepEqual(platform.urls, ['https://example.com/docs']);
+});
 
 await run('disconnecting the last server returns to pairing and can be undone offline', async (t) => {
   await pairWithLink(t);
