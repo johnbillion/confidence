@@ -1,96 +1,53 @@
 /* Colour roles, status tones and radii from docs/design.md. */
 :root {
-  --primary: #6b4fa8;
-  --on-primary: #ffffff;
-  --primary-container: #e8ddff;
-  --on-primary-container: #24005a;
-  --secondary-container: #e9def8;
-  --on-secondary-container: #211a2d;
-  --surface: #fdf8ff;
-  --on-surface: #1d1a22;
-  --on-surface-variant: #4a4458;
-  --surface-container-lowest: #ffffff;
-  --surface-container-low: #f7f2fa;
-  --surface-container-high: #ece6f0;
-  --outline-variant: #cbc4d2;
-  --error: #ba1a1a;
-  --on-error: #ffffff;
-  --error-container: #ffdad6;
-  --on-error-container: #410002;
+  --primary: light-dark(#6b4fa8, #d2bcff);
+  --on-primary: light-dark(#ffffff, #3b1f75);
+  --primary-container: light-dark(#e8ddff, #533990);
+  --on-primary-container: light-dark(#24005a, #eaddff);
+  --secondary-container: light-dark(#e9def8, #4a4458);
+  --on-secondary-container: light-dark(#211a2d, #e8def8);
+  --surface: light-dark(#fdf8ff, #151218);
+  --on-surface: light-dark(#1d1a22, #e8e0e8);
+  --on-surface-variant: light-dark(#4a4458, #cbc4d0);
+  --surface-container-lowest: light-dark(#ffffff, #100d12);
+  --surface-container-low: light-dark(#f7f2fa, #1d1a20);
+  --surface-container-high: light-dark(#ece6f0, #2c292f);
+  --outline-variant: light-dark(#cbc4d2, #49454e);
+  --error: light-dark(#ba1a1a, #ffb4ab);
+  --on-error: light-dark(#ffffff, #690005);
+  --error-container: light-dark(#ffdad6, #93000a);
+  --on-error-container: light-dark(#410002, #ffdad6);
 
-  --status-waiting-accent: #a04100;
-  --status-waiting-on-accent: #ffffff;
-  --status-waiting-container: #ffe0d2;
-  --status-waiting-on-container: #3a1200;
-  --status-running-accent: #0b57d0;
-  --status-running-on-accent: #ffffff;
-  --status-running-container: #d3e3fd;
-  --status-running-on-container: #041e49;
-  --status-background-accent: #6750a4;
-  --status-background-on-accent: #ffffff;
-  --status-background-container: #eaddff;
-  --status-background-on-container: #21005d;
-  --status-unsettled-accent: #2e7d32;
-  --status-unsettled-on-accent: #ffffff;
-  --status-unsettled-container: #d9f2dc;
-  --status-unsettled-on-container: #0b2e10;
-  --status-scheduled-accent: #006a6a;
-  --status-scheduled-on-accent: #ffffff;
-  --status-scheduled-container: #9cf1f0;
-  --status-scheduled-on-container: #002020;
+  --status-waiting-accent: light-dark(#a04100, #ffb59a);
+  --status-waiting-on-accent: light-dark(#ffffff, #5a1b00);
+  --status-waiting-container: light-dark(#ffe0d2, #5c2a10);
+  --status-waiting-on-container: light-dark(#3a1200, #ffdbcb);
+  --status-running-accent: light-dark(#0b57d0, #a8c7fa);
+  --status-running-on-accent: light-dark(#ffffff, #062e6f);
+  --status-running-container: light-dark(#d3e3fd, #0842a0);
+  --status-running-on-container: light-dark(#041e49, #d3e3fd);
+  --status-background-accent: light-dark(#6750a4, #d0bcff);
+  --status-background-on-accent: light-dark(#ffffff, #381e72);
+  --status-background-container: light-dark(#eaddff, #4f378b);
+  --status-background-on-container: light-dark(#21005d, #eaddff);
+  --status-unsettled-accent: light-dark(#2e7d32, #8fd894);
+  --status-unsettled-on-accent: light-dark(#ffffff, #003910);
+  --status-unsettled-container: light-dark(#d9f2dc, #1f4d27);
+  --status-unsettled-on-container: light-dark(#0b2e10, #c8f0cb);
+  --status-scheduled-accent: light-dark(#006a6a, #80d5d4);
+  --status-scheduled-on-accent: light-dark(#ffffff, #003737);
+  --status-scheduled-container: light-dark(#9cf1f0, #004f4f);
+  --status-scheduled-on-container: light-dark(#002020, #9cf1f0);
 
   --radius-xs: 8px;
   --radius-sm: 12px;
   --radius-md: 16px;
   --radius-lg: 24px;
   --radius-xl: 28px;
-  --shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+  --shadow: 0 4px 16px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5));
   color-scheme: light dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --primary: #d2bcff;
-    --on-primary: #3b1f75;
-    --primary-container: #533990;
-    --on-primary-container: #eaddff;
-    --secondary-container: #4a4458;
-    --on-secondary-container: #e8def8;
-    --surface: #151218;
-    --on-surface: #e8e0e8;
-    --on-surface-variant: #cbc4d0;
-    --surface-container-lowest: #100d12;
-    --surface-container-low: #1d1a20;
-    --surface-container-high: #2c292f;
-    --outline-variant: #49454e;
-    --error: #ffb4ab;
-    --on-error: #690005;
-    --error-container: #93000a;
-    --on-error-container: #ffdad6;
-
-    --status-waiting-accent: #ffb59a;
-    --status-waiting-on-accent: #5a1b00;
-    --status-waiting-container: #5c2a10;
-    --status-waiting-on-container: #ffdbcb;
-    --status-running-accent: #a8c7fa;
-    --status-running-on-accent: #062e6f;
-    --status-running-container: #0842a0;
-    --status-running-on-container: #d3e3fd;
-    --status-background-accent: #d0bcff;
-    --status-background-on-accent: #381e72;
-    --status-background-container: #4f378b;
-    --status-background-on-container: #eaddff;
-    --status-unsettled-accent: #8fd894;
-    --status-unsettled-on-accent: #003910;
-    --status-unsettled-container: #1f4d27;
-    --status-unsettled-on-container: #c8f0cb;
-    --status-scheduled-accent: #80d5d4;
-    --status-scheduled-on-accent: #003737;
-    --status-scheduled-container: #004f4f;
-    --status-scheduled-on-container: #9cf1f0;
-    --shadow: 0 4px 16px rgb(0 0 0 / 0.5);
-  }
-}
 
 /* A tone class sets --accent, --on-accent, --container and --on-container for what's inside it. */
 .tone-waiting {
@@ -1541,8 +1498,12 @@ button.filter-chip:hover {
   background: var(--surface-container-high);
 }
 
-.schedule-session.selected .icon {
-  color: var(--primary);
+.schedule-session input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--primary);
 }
 
 .text-field.invalid {

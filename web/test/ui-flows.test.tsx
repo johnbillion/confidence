@@ -1234,3 +1234,12 @@ await run('native chat disclosures keep their open state as content streams', as
   assert.match(reasoning.textContent ?? '', /Considering the files carefully/);
   assert.equal(tool.classList.contains('tool-error'), true);
 });
+
+await run('enum settings use a labelled native select and save the chosen value', async (t) => {
+  fireEvent.click(await eventually(() => byTestId('open-settings')));
+  const select = await eventually(() => screen.getByRole('combobox', { name: 'Agent used for new sessions.' })) as HTMLSelectElement;
+  assert.equal(select.value, 'claude');
+  assert.deepEqual([...select.options].map((o) => o.value), ['claude', 'codex']);
+  fireEvent.change(select, { target: { value: 'codex' } });
+  await eventually(() => assert.equal(t.server.settings.get('server:defaults.agent'), 'codex'));
+});
