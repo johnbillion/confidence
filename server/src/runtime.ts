@@ -326,6 +326,8 @@ export class Runtime {
   private async startTurn(sessionId: string, run: Run, { text, messageId, attachments }: QueuedMessage): Promise<void> {
     let session = this.session(sessionId);
     if (session.status === 'settled') this.emit(sessionId, { type: 'notice', level: 'info', text: 'Session reopened' });
+    // Set before the agent starts, which can take seconds, so the session doesn't look finished meanwhile.
+    this.setStatus(sessionId, 'running');
     try {
       session = await this.applyNextConfig(session, run);
       if (!run.adapter) {
@@ -351,7 +353,6 @@ export class Runtime {
       }
       run.turnId = newId('turn-');
       this.emit(sessionId, { type: 'turnStarted', turnId: run.turnId });
-      this.setStatus(sessionId, 'running');
       await run.adapter!.startTurn(prompt, messageId, attachments?.length ? attachments : undefined);
     } catch (e) {
       const message = (e as Error).message;
