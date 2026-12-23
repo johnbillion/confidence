@@ -1159,9 +1159,10 @@ await run('home shows each agent’s usage left and its pace, with time to each 
   assert.equal(codex.querySelector('.usage-window')!.getAttribute('aria-label'), 'Week: 5% left, over pace');
 });
 
-await run('home shows space free in the server’s temporary folder, and reads it again when a turn ends', async (t) => {
+await run('home shows space free in the server’s temporary folder once under half is free, and reads it again when a turn ends', async (t) => {
   await home(t);
-  await eventually(() => byTestId('storage-entry'));
+  await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));
+  gone('storage-entry');
   t.server.tempUsed = 4.5 * 1024 ** 3;
   await startSession('use some space');
   await said('use some space');

@@ -294,7 +294,7 @@ time shows the day and clock time. A window with a ring doesn't repeat its perce
 without, such as "Opus week: 77% left", says it. At 90% the entry uses the waiting container tone, and at 100% errorContainer and
 onErrorContainer, preserving brand arcs. Agents without usage have no entry.
 
-After the agents, a "Temp" entry shows the server's temporary folder with one ring labelled
+After the agents, once less than half of it is free, a "Temp" entry shows the server's temporary folder with one ring labelled
 "Quota" when the user's disk quota is the limit, or "Disk" when free space on the volume is.
 Like agent usage it counts down: the arc and figure show the percentage free. It uses primary
 for the arc, has no pace tick, and takes the same 90% and 100% tones from the space used.

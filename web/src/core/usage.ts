@@ -74,6 +74,11 @@ export function storagePercent(s: StorageSpace): number {
   return s.totalBytes > 0 ? (s.usedBytes / s.totalBytes) * 100 : 100;
 }
 
+/** The temporary folder is shown only once less than half of it is free. */
+export function storageLow(s: StorageSpace): boolean {
+  return storagePercent(s) > 50;
+}
+
 /** "5.6 GB", in binary units to match `df -h`. */
 export function bytes(n: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
