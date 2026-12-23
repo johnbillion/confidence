@@ -8,6 +8,7 @@ import {
   currentServer,
   decodeFiles,
   defaultConfig,
+  isPreviewable,
   messageDraftFilesKey,
   messageDraftKey,
   toInput,
@@ -21,6 +22,7 @@ import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { SearchResults } from './search-results.tsx';
 import { Markdown } from './markdown.tsx';
+import { MediaContext, MediaPreview } from './media.tsx';
 import { usePlatform } from './platform.ts';
 import { sessionStatusPhrase, statusTone } from './home.tsx';
 import { ProjectBadge } from './project-icon.tsx';
@@ -361,6 +363,12 @@ function useChatScroll(lastUserKey: string | undefined, answerKey: string | unde
     onTouchMove: markUser,
     onKeyDown: markUser,
     onPointerDown: markUser,
+    /** An image or video loaded after the chat rendered and grew it, with no render to follow it. */
+    onMediaLoad: () => {
+      const el = ref.current;
+      if (el && following.current) el.scrollTop = el.scrollHeight;
+      measure();
+    },
     jumpToBottom: () => {
       following.current = true;
       const el = ref.current;
@@ -388,6 +396,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
   const draft = server.draftIds.has(sessionId);
   const events = server.events.get(sessionId);
   const view = useMemo(() => buildSessionView(events ?? [], server.outbox, sessionId), [events, server.outbox, sessionId]);
+  const mediaChat = useMemo(() => ({ serverKey: server.key, sessionId }), [server.key, sessionId]);
   const [text, setText] = useState(() => state.prefs.get(messageDraftKey(server.key, sessionId)) ?? '');
   const [files, setFiles] = useState<DraftAttachment[]>(() => decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, sessionId))));
   useDraftSaver(() => hub.saveMessageDraft(server.key, sessionId, text, files), [text, files]);
@@ -608,12 +617,17 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
           onTouchMove={scroll.onTouchMove}
           onKeyDown={scroll.onKeyDown}
           onPointerDown={scroll.onPointerDown}
+          // Load events don't bubble, so they are caught on the way down.
+          onLoadCapture={scroll.onMediaLoad}
+          onLoadedMetadataCapture={scroll.onMediaLoad}
           tabIndex={-1}
         >
           {forkNote && <Note text={forkNote} />}
-          {view.items.map((item) => (
-            <ChatRow key={item.key} item={item} sessionId={sessionId} server={server} />
-          ))}
+          <MediaContext.Provider value={mediaChat}>
+            {view.items.map((item) => (
+              <ChatRow key={item.key} item={item} sessionId={sessionId} server={server} />
+            ))}
+          </MediaContext.Provider>
           {statusNote && <Note text={statusNote[0]} testid={statusNote[1]} />}
         </div>
         {!scroll.atBottom && (
@@ -745,13 +759,16 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
               <CopyButton text={item.text} />
             </>
           )}
-          {item.attachments.map((f) => (
-            <div class="attachment" data-testid="message-attachment">
-              <FileIcon mimeType={f.mimeType} />
-              {f.name}
-              {f.size !== undefined && ` · ${formatSize(f.size)}`}
-            </div>
-          ))}
+          {item.attachments.map((f) => {
+            const chip = (
+              <div class="attachment" data-testid="message-attachment">
+                <FileIcon mimeType={f.mimeType} />
+                {f.name}
+                {f.size !== undefined && ` · ${formatSize(f.size)}`}
+              </div>
+            );
+            return f.id && isPreviewable(f.mimeType) ? <MediaPreview key={f.id} source={{ attachmentId: f.id, mimeType: f.mimeType }} name={f.name} mimeType={f.mimeType} fallback={chip} /> : chip;
+          })}
           {item.error && (
             <div class="error-text small" data-testid="message-error">
               {item.error}
@@ -808,6 +825,9 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
             </summary>
             {item.output !== undefined && <pre class="tool-output">{item.output.slice(0, 4000)}</pre>}
           </details>
+          {item.images?.map((f) => (
+            <MediaPreview key={f.id} source={{ attachmentId: f.id!, mimeType: f.mimeType }} name={f.name} mimeType={f.mimeType} fallback={null} />
+          ))}
         </div>
       );
     case 'files':

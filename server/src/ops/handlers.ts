@@ -1,7 +1,8 @@
 // One handler per operation in the schema. The type below makes a missing handler a type error.
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import type { Actor, AgentConfig, AgentConfigPatch, Attachment, OperationMap, OperationName, Project, ScheduleInput, ScheduleRepeat } from '../generated/protocol.ts';
 import type { Caller } from '../auth/tailscale.ts';
@@ -9,7 +10,7 @@ import { publicSession, type SessionRecord, type StoredSchedule } from '../db/st
 import { checkRecurrence } from '../recurrence.ts';
 import { compactEvents } from '../protocol/compact.ts';
 import { invalid, newId, notFound, OpError, titleFromPrompt } from '../util.ts';
-import { decodeAttachments, readAttachment, saveAttachments, sessionAttachmentsDir } from '../attachments.ts';
+import { decodeAttachments, readAttachment, readMediaFile, saveAttachments, sessionAttachmentsDir } from '../attachments.ts';
 import { SERVER_VERSION } from '../config.ts';
 import { pairing, sessionLink } from '../pairing.ts';
 import { findProjectIcon, readProjectIcon } from '../project-icon.ts';
@@ -290,6 +291,16 @@ export const handlers: Handlers = {
     if (!a) throw notFound('attachment', attachmentId);
     const bytes = readAttachment(app.attachmentsPath, a);
     return { output: { attachmentId: a.id, name: a.name, mimeType: a.mimeType, size: bytes.length, data: bytes.toString('base64') } };
+  },
+
+  'sessions.file': ({ sessionId, path }, { app }) => {
+    requireSession(app, sessionId);
+    // Only files the session already points at, so this can't be used to browse the disk.
+    if (!isAbsolute(path) || !(app.events.sessionMentions(sessionId, path) || app.events.sessionMentions(sessionId, pathToFileURL(path).href))) {
+      throw new OpError('not_found', `This session doesn't mention ${path}`);
+    }
+    const { name, mimeType, bytes } = readMediaFile(path);
+    return { output: { path, name, mimeType, size: bytes.length, data: bytes.toString('base64') } };
   },
 
   'sessions.create': async ({ sessionId, projectId, prompt, messageId, config, attachments, schedule }, { app, commandId }) => {

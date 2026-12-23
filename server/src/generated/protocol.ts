@@ -830,6 +830,22 @@ export type SessionsAttachmentOutput = {
   data: string;
 };
 
+export type SessionsFileInput = {
+  sessionId: string;
+  /** An absolute path on the server. */
+  path: string;
+};
+
+export type SessionsFileOutput = {
+  path: string;
+  name: string;
+  mimeType: string;
+  /** Size in bytes. */
+  size: number;
+  /** The file's bytes */
+  data: string;
+};
+
 export type SessionsCreateInput = {
   /** Client-made id, so a session started offline keeps its id. */
   sessionId: string;
@@ -1143,6 +1159,7 @@ export interface OperationMap {
   "sessions.get": { input: SessionsGetInput; output: SessionsGetOutput };
   "sessions.events": { input: SessionsEventsInput; output: SessionsEventsOutput };
   "sessions.attachment": { input: SessionsAttachmentInput; output: SessionsAttachmentOutput };
+  "sessions.file": { input: SessionsFileInput; output: SessionsFileOutput };
   "sessions.create": { input: SessionsCreateInput; output: SessionsCreateOutput };
   "sessions.send": { input: SessionsSendInput; output: SessionsSendOutput };
   "sessions.runNow": { input: SessionsRunNowInput; output: SessionsRunNowOutput };
@@ -1209,6 +1226,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session, with a link that opens it in the app.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
   "sessions.attachment": {"name":"sessions.attachment","kind":"read","agent":"deny","setting":false,"description":"Get a file attached to a message in this session (or to its schedule), or an image in one of its tool results, base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.","inputType":"SessionsAttachmentInput","outputType":"SessionsAttachmentOutput"},
+  "sessions.file": {"name":"sessions.file","kind":"read","agent":"deny","setting":false,"description":"Get an image or video file on the server that this session's events mention by path, such as one an agent's message links to, base64 encoded, so a client can show it inline. Only PNG, JPEG, GIF, WebP, SVG, MP4, WebM and MOV files up to 10 MB. Fails with not_found when the session's events don't mention the path, the file is gone, or it is not one of those types.","inputType":"SessionsFileInput","outputType":"SessionsFileOutput"},
   "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt`, or until the `afterSettled` session is settled (the session is `scheduled` until then), and may repeat.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
   "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
   "sessions.runNow": {"name":"sessions.runNow","kind":"change","agent":"deny","setting":false,"description":"Send a session's scheduled prompt now. A one-off schedule is consumed. A repeat runs once extra and keeps its existing next run time and recurrence, in a new scheduled session when repeat is newSession.","inputType":"SessionsRunNowInput","outputType":"SessionsRunNowOutput"},
@@ -3794,6 +3812,52 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "attachmentId",
+      "name",
+      "mimeType",
+      "size",
+      "data"
+    ]
+  },
+  "SessionsFileInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string",
+        "description": "An absolute path on the server."
+      }
+    },
+    "required": [
+      "sessionId",
+      "path"
+    ]
+  },
+  "SessionsFileOutput": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      },
+      "size": {
+        "type": "integer",
+        "description": "Size in bytes."
+      },
+      "data": {
+        "type": "string",
+        "description": "The file's bytes",
+        "base64 encoded.": null
+      }
+    },
+    "required": [
+      "path",
       "name",
       "mimeType",
       "size",

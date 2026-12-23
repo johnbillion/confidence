@@ -17,6 +17,11 @@ for (const key of Object.getOwnPropertyNames(window)) {
 }
 g.window = window;
 
+// URL stays Node's, whose object URLs only take Node's Blob. happy-dom's URL turns its own Blobs
+// into Node's and calls Node's (this function, once replaced), so keep Node's for those.
+const nodeCreateObjectURL = URL.createObjectURL;
+URL.createObjectURL = (obj: Blob) => (obj instanceof window.Blob ? window.URL.createObjectURL(obj as never) : nodeCreateObjectURL(obj));
+
 // happy-dom has no popover implementation. This shim models state and dismissal only;
 // browser tests cover the native top layer, anchor positioning and event behavior.
 const popovers = new Set<HTMLElement>();

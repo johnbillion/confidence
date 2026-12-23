@@ -1,7 +1,7 @@
 // Files sent with a message. They are saved under the data folder, one folder per session, and
 // the agent is told their paths. They never go into the project, so they are not committed.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, sep } from 'node:path';
+import { basename, isAbsolute, join, sep } from 'node:path';
 import type { Attachment, AttachmentInput } from './generated/protocol.ts';
 import { invalid, newId, OpError } from './util.ts';
 
@@ -91,6 +91,43 @@ export function readAttachment(root: string, attachment: Attachment): Buffer {
   if (!stat.isFile()) throw gone();
   if (stat.size > MAX_ATTACHMENT_BYTES) throw invalid(`"${attachment.name}" is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`);
   return readFileSync(real);
+}
+
+const MEDIA_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+};
+
+/** The image or video type of a file by its name, or undefined for any other file. */
+export function mediaTypeFromName(name: string): string | undefined {
+  return MEDIA_TYPES[name.split('.').pop()?.toLowerCase() ?? ''];
+}
+
+/** Reads an image or video file anywhere on the server, for `sessions.file`. */
+export function readMediaFile(path: string): { name: string; mimeType: string; bytes: Buffer } {
+  const gone = () => new OpError('not_found', `${path} is not an image or video on the server`);
+  const mimeType = mediaTypeFromName(path);
+  if (!isAbsolute(path) || !mimeType) throw gone();
+  let real: string;
+  try {
+    real = realpathSync(path);
+  } catch {
+    throw gone();
+  }
+  // The link's name decides the type, so it can't be pointed at another kind of file.
+  if (mediaTypeFromName(real) !== mimeType) throw gone();
+  const stat = statSync(real);
+  if (!stat.isFile()) throw gone();
+  if (stat.size > MAX_ATTACHMENT_BYTES) throw invalid(`${basename(path)} is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB`);
+  return { name: basename(path), mimeType, bytes: readFileSync(real) };
 }
 
 export function removeSessionAttachments(root: string, sessionId: string): void {

@@ -205,7 +205,7 @@ npm run build -w web       # builds web/dist, which the server serves at /
 npm run typecheck -w web
 npm test -w web            # sync core, shared scenarios and the screens
 npx playwright install chromium
-npm run test:browser -w web  # real Chromium IndexedDB and popover menu checks
+npm run test:browser -w web  # real Chromium IndexedDB (including the media store) and popover menu checks
 ```
 
 The server serves `web/dist`. Rebuild after a change and reload the page. Every request has the
@@ -227,6 +227,9 @@ above serves it too.
   `test/ui-flows.test.tsx` covers the main flows except chat scrolling, which needs real layout.
   `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification permission.
   `test/ui-native.test.tsx` covers the app inside the Tauri shell, through a fake platform.
+  `test/ui-media.test.tsx` covers images and videos in the chat: sent files, files from other
+  devices, tool result images, Markdown links to the server's files, the full-screen view and
+  the offline cache.
 
 Run just some UI tests with `ONLY='<part of a name>'`, for example
 `cd web && npx tsc -p tsconfig.test.json && ONLY=swipe node --test build/test/web/test/ui-flows.test.js`.

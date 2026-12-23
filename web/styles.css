@@ -1998,6 +1998,72 @@ button.filter-chip:hover {
   color: var(--on-surface-variant);
 }
 
+/* Images and videos in the chat: up to 300 wide like your messages, never taller than 320. */
+.media-thumb,
+.media-video {
+  display: block;
+  max-width: 100%;
+  margin-top: 4px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-sm);
+  background: var(--surface-container-high);
+  overflow: hidden;
+}
+
+.media-thumb {
+  padding: 0;
+  cursor: zoom-in;
+}
+
+/* Sized on the image itself: a percentage of the shrink-to-fit button would not limit it. The
+   element in the selector wins over `.markdown img`. */
+button.media-thumb img {
+  display: block;
+  max-width: min(300px, calc(100vw - 48px));
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.media-video {
+  max-width: min(300px, 100%);
+  max-height: 320px;
+}
+
+.media-inline {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.media-viewer {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.media-viewer::backdrop {
+  background: rgb(0 0 0 / 0.9);
+}
+
+.media-viewer img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.media-viewer-close {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  background: rgb(0 0 0 / 0.5);
+  color: #fff;
+}
+
 .reasoning {
   display: block;
   width: calc(100% - 32px);
