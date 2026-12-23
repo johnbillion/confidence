@@ -391,6 +391,17 @@ await run('settling a working session from its menu asks first', async (t) => {
   assert.equal(settledOnServer(t), 0);
   byTestId('session-menu');
 
+  // A native modal dialog: Escape fires `cancel`, which dismisses it like Cancel.
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('settle'));
+  const dialog = await eventually(() => byTestId('settle-confirm') as HTMLDialogElement);
+  assert.equal(dialog.tagName, 'DIALOG');
+  assert.ok(dialog.open);
+  fireEvent(dialog, new Event('cancel', { cancelable: true }));
+  await eventually(() => gone('settle-confirm'));
+  await settle(300);
+  assert.equal(settledOnServer(t), 0);
+
   fireEvent.click(byTestId('session-menu'));
   fireEvent.click(byTestId('settle'));
   await eventually(() => byTestId('settle-confirm-yes'));

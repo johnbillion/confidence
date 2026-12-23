@@ -742,9 +742,7 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
                 {done} of {item.entries.length}
               </span>
             </div>
-            <div class="progress" role="progressbar" aria-valuemin={0} aria-valuemax={item.entries.length} aria-valuenow={done}>
-              <span style={{ width: `${item.entries.length ? (done / item.entries.length) * 100 : 0}%` }} />
-            </div>
+            <progress class="progress" max={item.entries.length || 1} value={done} />
             {item.entries.map((e) => (
               <div class={`plan-entry plan-${e.status}`}>
                 {e.status === 'completed' ? '✓' : e.status === 'inProgress' ? '▸' : '○'} {e.text}
