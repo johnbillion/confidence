@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '../src/client.ts';
-import { CHECK_DISCOVERY_MS, parsePullRequestChecks, WATCH_POLL_MS, WATCH_TIMEOUT_MS, type PullRequestChecks } from '../src/workflow-watches.ts';
+import { CHECK_DISCOVERY_MS, MAX_READ_ERRORS, parsePullRequestChecks, STABLE_MS, WATCH_POLL_MS,WATCH_TIMEOUT_MS, type PullRequestChecks } from '../src/workflow-watches.ts';
 import { newId } from '../src/util.ts';
 import { FakeClock, script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
 
@@ -62,8 +62,37 @@ test('success waits for all checks and a second stable observation', async () =>
     assert.equal(notifications(t.server, t.sessionId).length, 0);
     t.clock.advance(WATCH_POLL_MS);
     await t.server.app.workflows.poll();
+    assert.equal(t.server.app.workflows.get(w.id).state, 'watching', 'passed for too short a time');
+    t.clock.advance(STABLE_MS - WATCH_POLL_MS);
+    await t.server.app.workflows.poll();
     assert.equal(t.server.app.workflows.get(w.id).state, 'passed');
     assert.equal(notifications(t.server, t.sessionId).length, 1);
+  } finally { await t.server.close(); }
+});
+
+test('a session waiting for CI counts finished checks over all its watches and tells clients when that changes', async () => {
+  const t = await setup();
+  const checks = (...states: ('passed' | 'pending')[]) => ({ ...snapshot(), checks: states.map((state, i) => ({ name: `Job ${i}`, state, url: '' })) });
+  const session = async () => (await t.phone.run('sessions.get', { sessionId: t.sessionId })).session;
+  const changes: (string | undefined)[] = [];
+  try {
+    t.server.app.workflows.watch(t.sessionId, input);
+    assert.equal((await session()).ciChecks, undefined, 'nothing read yet');
+    t.server.app.onChange((topic, id) => { if (topic === 'sessions') changes.push(id); });
+
+    t.set(checks('passed', 'pending', 'pending'));
+    await t.server.app.workflows.poll();
+    assert.deepEqual((await session()).ciChecks, { done: 1, total: 3 });
+    assert.equal((await session()).activity, '1/3 CI checks done');
+    assert.deepEqual(changes, [t.sessionId]);
+    await t.server.app.workflows.poll();
+    assert.deepEqual(changes, [t.sessionId], 'an unchanged count is not announced');
+
+    const other = t.server.app.workflows.watch(t.sessionId, { ...input, pullRequest: 2 });
+    await t.server.app.workflows.poll();
+    assert.deepEqual((await session()).ciChecks, { done: 2, total: 6 });
+    t.server.app.workflows.cancel(other.id);
+    assert.deepEqual((await session()).ciChecks, { done: 1, total: 3 });
   } finally { await t.server.close(); }
 });
 
@@ -74,7 +103,7 @@ test('missing checks, stale heads, API errors and timeouts never become a pass',
       const w = t.server.app.workflows.watch(t.sessionId, input);
       if (scenario === 'missing') { t.set({ ...snapshot(), checks: [] }); t.clock.advance(CHECK_DISCOVERY_MS); }
       if (scenario === 'head') t.set({ ...snapshot('passed'), headSha: 'b'.repeat(40) });
-      if (scenario === 'error') { t.fail(); await t.server.app.workflows.poll(); await t.server.app.workflows.poll(); }
+      if (scenario === 'error') { t.fail(); for (let i = 1; i < MAX_READ_ERRORS; i++) await t.server.app.workflows.poll(); }
       if (scenario === 'timeout') t.clock.advance(WATCH_TIMEOUT_MS);
       await t.server.app.workflows.poll();
       assert.equal(t.server.app.workflows.get(w.id).state, scenario === 'head' ? 'superseded' : 'blocked', scenario);

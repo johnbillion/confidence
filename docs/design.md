@@ -442,7 +442,7 @@ can't read a reset time for the others.
 | Waiting | Waiting | Waiting for you |
 | Background | Background work | Waiting on background work |
 | Background, known work | Waiting for tests, a build, 3 subagents, or a mix ("tests and 2 subagents"; the rest is "other work") | The same as the label |
-| CI | Waiting for CI | Waiting for CI checks |
+| CI | Waiting for CI | Waiting for CI checks, then " · 12/15" (finished/all) when the count is known. The session card says "12/15 CI checks done", so a narrow card doesn't cut the count |
 | Settled | Settled | Settled |
 | Error | Error | Error |
 | Scheduled | Scheduled | Scheduled to start |

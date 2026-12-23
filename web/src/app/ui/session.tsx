@@ -430,7 +430,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
     : isSettled
       ? ['Settled. Send a message to reopen it.', 'settled-note']
       : session.status === 'ci'
-        ? ['Waiting for CI checks to complete. The agent will continue when they finish.', 'ci-note']
+        ? [`Waiting for CI checks to complete${session.ciChecks ? ` (${session.ciChecks.done}/${session.ciChecks.total})` : ''}. The agent will continue when they finish.`, 'ci-note']
       : session.status === 'background'
         ? [`${sessionStatusPhrase(session, false)}. The agent will continue when ${session.waitingFor ? 'that' : 'it'} finishes.`, 'background-note']
       : view.agentStopped

@@ -155,7 +155,20 @@
       "activity": "Waiting for your answer",
       "question": "How wide should the largest size be?",
       "lastSequence": 9
+    },
+    {
+      "id": "s-6",
+      "title": "Open the release pull request",
+      "status": "ci",
+      "ciChecks": {"done": 12, "total": 15},
+      "config": {"agent": "claude"},
+      "createdAt": 1766188800000,
+      "lastActivityAt": 1766188900000,
+      "lastSequence": 20
     }
+  ],
+  "CheckProgress": [
+    {"done": 12, "total": 15}
   ],
   "SessionView": ["active", "all", "trash"],
   "AttachmentInput": [
