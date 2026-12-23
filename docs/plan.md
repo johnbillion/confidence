@@ -11,7 +11,7 @@ and number.
 A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu server, and macOS and Android apps drive them over Tailscale.
 
 - **Server:** Linux only (Ubuntu), Node. Runs the agents and does most of the work.
-- **Clients:** one web app, served by the server to browsers (see Web app) and packaged with Tauri as the Android and Mac apps (see Tauri apps), supporting only the latest versions: macOS 26 and Android 17. Every client runs the same code, so features are built once and there is no parity between platforms to maintain; only what a browser can't do goes through each platform's native plugin. The clients are interfaces to the server and must cope with dropped connections. Nothing is desktop-only. The native Kotlin and Swift apps are frozen and kept for reference only.
+- **Clients:** one web app, served by the server to browsers (see Web app) and packaged with Tauri as the Android and Mac apps (see Tauri apps), supporting only the latest versions: macOS 26 and Android 17. Every client runs the same code, so features are built once and there is no parity between platforms to maintain; only what a browser can't do goes through each platform's native plugin. The clients are interfaces to the server and must cope with dropped connections. Nothing is desktop-only. The native Kotlin and Swift apps were removed.
 - **Agents:** Claude and Codex directly; other agents through ACP.
 - **Network:** Tailscale only. No relay, no public exposure.
 - **Users:** one person. No accounts, sharing or multi-user features.
@@ -122,7 +122,7 @@ The client tells these apart and shows each plainly:
 
 **One sync core**
 
-- Every client uses the web app's TypeScript sync core (`web/src/core`). The Kotlin and Swift cores are frozen with their apps and no longer kept in step.
+- Every client uses the web app's TypeScript sync core (`web/src/core`). The Kotlin and Swift cores were removed with their apps.
 
 **Status (Android)**
 
@@ -247,6 +247,7 @@ Everything has test coverage. Client behaviour is tested once, in the web app, s
 1. [x] CI: the test workflow skips pushes and pull requests that only change `docs/` or Markdown files
 1. [x] README says which tests (emulator) run locally only, if CI cannot run them
 1. [x] No parity between platforms now that every client runs the web app: CI drops the Kotlin and Swift test jobs and the Android and macOS scenario parity check, and scenarios, the definition of done and CONTRIBUTING ask only for the web app's tests. The Kotlin and Swift apps stay frozen for reference, with open items that only kept them in step removed from this plan
+1. [x] The Kotlin and Swift apps are deleted: `android/`, `macos/`, the Kotlin and Swift code generators, the server test that kept the Android QR fixture in sync, their `.gitignore` entries, and their sections in CONTRIBUTING, README, the design spec and the scenarios README. The Tauri app's own Kotlin (`tauri/gen/android` and the `device` plugin) stays
 1. [x] CONTRIBUTING: every pull request with a visual change has Android and web screenshots in its description, with how to take them (the fake server on the emulator for Android, a test-mode server and Chrome on the emulator for the web), how Tailscale works on the emulator, and how to attach them with `gh`
 
 ## Architecture
@@ -596,7 +597,7 @@ To be added from the owner’s list.
 
 ## macOS app
 
-The native Swift app, replaced by the Tauri app (see Tauri apps). It is frozen and kept in `macos/` for reference only: it gets no new features, CI no longer tests it, and its unfinished items were dropped. The decisions below still describe what the Mac app should do.
+The native Swift app, replaced by the Tauri app (see Tauri apps) and removed from the repository along with the Kotlin app. This section is kept as a record of what it did. The decisions below still describe what the Mac app should do.
 
 **Decisions**
 
@@ -722,7 +723,7 @@ The web app has the same features and behaviour as the Android app. This section
 
 ## Tauri apps
 
-The Android and Mac apps are replaced by one Tauri app in `tauri/` that bundles the web app, so every client runs the same code. The Kotlin and Swift apps stay in `android/` and `macos/` for reference until the Tauri apps have everything they had. The Tauri app connects as the device's native app (no `client=web`), pairs from a link or QR code instead of with its own server, and adds what a browser can't do through a `device` plugin: Kotlin on Android, Rust on the Mac, with the same commands.
+The Android and Mac apps are replaced by one Tauri app in `tauri/` that bundles the web app, so every client runs the same code. The Kotlin and Swift apps that were in `android/` and `macos/` are removed. The Tauri app connects as the device's native app (no `client=web`), pairs from a link or QR code instead of with its own server, and adds what a browser can't do through a `device` plugin: Kotlin on Android, Rust on the Mac, with the same commands.
 
 One Android feature doesn't carry over, by the owner's decision: the outbox lives in the WebView's IndexedDB, so it is sent only while the app's process runs. Once Android kills the process, a queued message waits until the app is opened, and a push shows its notification without syncing.
 

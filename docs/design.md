@@ -1,13 +1,12 @@
 # Confidence design spec
 
-The visual language shared by the Android, macOS and web apps. The Android app is the reference
-build: `android/app/src/main/kotlin/com/johnbillion/confidence/ui/Theme.kt` holds the colour,
-shape and status values below. When a value changes, change it here and in every client in the
-same change.
+The visual language of the app. Every client (the browser, and the Tauri app on Android and the
+Mac) runs the same web app, and `web/styles.css` holds the colour, shape and status values below.
+When a value changes, change it here and in the stylesheet in the same change.
 
 The direction is Material 3 Expressive: soft tonal surfaces, large rounded shapes, and status shown
-by colour, by shape and in words. Each client uses its own platform controls (Compose, SwiftUI,
-HTML) and matches these values. It does not copy Android's widgets pixel for pixel.
+by colour, by shape and in words. The app uses HTML controls styled with these values. It does not
+copy Android's widgets pixel for pixel.
 
 ## Colour
 
@@ -277,13 +276,6 @@ Connection and version banners run full width under the top bar, as today:
 
 ## Platform notes
 
-- **Android:** Compose Material 3, with `MaterialTheme` shapes set to the shape tokens and
-  `LocalStatusColors` for the status tones. Use `ProjectBadge`, `StatusBlob`, `StatusTag`, `TagBadge`,
-  `Pill` and `BarIconButton` from `ui/` rather than restyling Material defaults screen by screen.
-- **macOS:** SwiftUI. Put the base roles and status tones in an asset catalog with light and
-  dark appearances, and the radii in one `Design` enum. Use native controls (toolbar, sidebar,
-  menus, sheets) styled with these colours and radii. Don't imitate Android widgets such as the
-  floating button.
 - **Web:** CSS custom properties on `:root`, with a `prefers-color-scheme: dark` block. Name them
   after the roles in kebab case (`--primary`, `--on-primary`, `--surface-container-high`,
   `--status-waiting-accent`, `--status-waiting-container` and so on) and the radii `--radius-sm`

@@ -92,10 +92,6 @@ server's link and QR code for your next device.
 
 The app works offline. What you do is sent to the server once it can be reached, while the app is
 running: if Android has closed it, anything waiting is sent the next time you open it.
-
-The older Kotlin app in `android/` still builds (`cd android && ./gradlew :app:installDebug`) and is
-kept for reference while the Tauri app replaces it.
-
 ### Push notifications
 
 Android notifications go through Firebase Cloud Messaging, using a Firebase project you own. Without
