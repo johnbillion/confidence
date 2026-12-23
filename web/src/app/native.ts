@@ -33,14 +33,14 @@ export interface LinkTarget {
   /** A `confidence://pair` link, which asks before pairing. */
   pair(text: string): void;
   openSession(serverId: string, sessionId: string): void;
-  newSession(): void;
+  newSession(text?: string): void;
 }
 
 /** Acts on a `confidence://` link opened from outside the app. Other text is ignored. */
 export function openLink(text: string, target: LinkTarget) {
   const session = parseSessionLink(text);
   if (session) target.openSession(session.serverId, session.sessionId);
-  else if (/^confidence:\/\/new\/?$/i.test(text.trim())) target.newSession();
+  else if (/^confidence:\/\/new\/?(?:\?[^#]*)?$/i.test(text.trim())) target.newSession(new URL(text).searchParams.get('text') ?? undefined);
   else if (parsePairingLink(text).ok) target.pair(text);
 }
 

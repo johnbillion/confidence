@@ -261,15 +261,16 @@ test('app links: a session link opens the session, confidence://new a new sessio
   const target = {
     pair: (t: string) => seen.push(`pair ${t}`),
     openSession: (s: string, id: string) => seen.push(`open ${s} ${id}`),
-    newSession: () => seen.push('new'),
+    newSession: (text?: string) => seen.push(text === undefined ? 'new' : `new ${text}`),
   };
   const pairLink = 'confidence://pair?v=1&url=https%3A%2F%2Fbox.t.ts.net&name=box&id=srv-abc';
   openLink('confidence://session?server=srv-abc&id=s-1', target);
   openLink(pairLink, target);
   openLink('confidence://new', target);
+  openLink('confidence://new?text=' + encodeURIComponent('A URL https://example.com/?a=1&b=2\nMore + # text'), target);
   openLink('confidence://pair?v=1', target);
   openLink('https://example.com', target);
-  assert.deepEqual(seen, ['open srv-abc s-1', `pair ${pairLink}`, 'new']);
+  assert.deepEqual(seen, ['open srv-abc s-1', `pair ${pairLink}`, 'new', 'new A URL https://example.com/?a=1&b=2\nMore + # text']);
 });
 
 test('session view: a usage limit shows until the next turn starts, and only on a failed turn', () => {
