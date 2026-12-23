@@ -207,8 +207,9 @@ export function MessageBox(props: {
   const picker = useAttachmentPicker(props.files, props.setFiles);
   const ref = useRef<HTMLTextAreaElement>(null);
   const toEnd = useRef(false);
-  // In the Mac app Return sends and Shift-Return adds a line, as in Slack.
-  const returnSends = usePlatform().kind === 'macos';
+  // Touch keyboards have no Shift+Enter, so Enter has to stay a new line there.
+  const enterSends = !matchMedia('(pointer: coarse)').matches;
+  const enterName = usePlatform().kind === 'macos' ? 'Return' : 'Enter';
   const canSend = !!props.text.trim() || props.files.length > 0;
   const [over, setOver] = useState(false);
   useLayoutEffect(() => {
@@ -264,14 +265,15 @@ export function MessageBox(props: {
               e.preventDefault();
               if (e.shiftKey && props.onQueue) props.onQueue();
               else if (canSend) props.onSend();
-            } else if (returnSends && e.key === 'Enter' && !modified && !e.isComposing) {
+              // Safari ends the composition before the Enter that accepts it, and marks that key only with 229.
+            } else if (enterSends && e.key === 'Enter' && !modified && !e.isComposing && e.keyCode !== 229) {
               e.preventDefault();
               if (canSend) props.onSend();
             }
           }}
         />
         {props.trailing}
-        <button type="button" class="send" aria-label="Send" title={returnSends ? 'Send (Return)' : 'Send (Ctrl+Enter)'} data-testid="send" disabled={!canSend} onClick={() => canSend && props.onSend()}>
+        <button type="button" class="send" aria-label="Send" title={enterSends ? `Send (${enterName})` : 'Send (Ctrl+Enter)'} data-testid="send" disabled={!canSend} onClick={() => canSend && props.onSend()}>
           <Icon name="send" />
         </button>
         {!!props.sendOptions?.length && (

@@ -522,6 +522,34 @@ await run('Ctrl-Enter sends', async (t) => {
   assert.ok(t.server.ran.some((c) => c.op === 'sessions.send'));
 });
 
+await run('Enter sends, but not with Shift or while composing', async (t) => {
+  await startSession('keys');
+  await said('keys');
+  type('message-input', 'by enter');
+  // fireEvent returns false when the key's default action, the new line, was prevented.
+  const enter = (init: Record<string, unknown> = {}) => fireEvent.keyDown(byTestId('message-input'), { key: 'Enter', ...init });
+  assert.equal(enter({ shiftKey: true }), true);
+  assert.equal(enter({ isComposing: true }), true);
+  assert.equal(enter({ keyCode: 229 }), true);
+  assert.equal(t.server.received.some((c) => c.op === 'sessions.send'), false);
+  assert.equal(enter(), false);
+  await said('by enter');
+  assert.ok(t.server.ran.some((c) => c.op === 'sessions.send'));
+});
+
+await run('Enter adds a line on a touch device', async (t) => {
+  Object.defineProperty(window.navigator, 'maxTouchPoints', { value: 5, configurable: true });
+  try {
+    await startSession('keys');
+    await said('keys');
+    type('message-input', 'by touch');
+    assert.equal(fireEvent.keyDown(byTestId('message-input'), { key: 'Enter' }), true);
+    assert.equal(t.server.received.some((c) => c.op === 'sessions.send'), false);
+  } finally {
+    Reflect.deleteProperty(window.navigator, 'maxTouchPoints');
+  }
+});
+
 await run('Up in an empty message box brings back the previous message', async (t) => {
   const input = () => byTestId('message-input') as HTMLTextAreaElement;
   const up = (init: Record<string, unknown> = {}) => fireEvent.keyDown(input(), { key: 'ArrowUp', ...init });

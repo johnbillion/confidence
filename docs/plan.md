@@ -719,7 +719,7 @@ Every client runs the web app. This section covers what differs in a browser and
 | Background | The outbox flushes while a tab is open, including after the computer wakes (`visibilitychange`, `online`). No service worker or background sync. |
 | Notifications | Browser notifications (Notification API) for turn finished, approval needed, question asked and error, while a tab is open. No Web Push. |
 | Device settings | `notifications.enabled` only. Its actual value comes from the browser's notification permission; when it is `default` the app asks for permission, and when it is `denied` the app says how to allow it in the browser's site settings. Android's `notifications.importance` and `battery.unrestricted` do not apply. |
-| Session actions | Session rows have a menu (Settle or Unsettle, Delete, New session, Copy link). Swipes as on Android with touch or a trackpad. A small menu arrow beside Send offers Queue and Fork in place of the long press. Keyboard shortcuts: Ctrl/Cmd-Enter sends, Shift-Ctrl/Cmd-Enter queues. |
+| Session actions | Session rows have a menu (Settle or Unsettle, Delete, New session, Copy link). Swipes as on Android with touch or a trackpad. A small menu arrow beside Send offers Queue and Fork in place of the long press. Keyboard shortcuts: Enter or Ctrl/Cmd-Enter sends, Shift-Enter adds a line, Shift-Ctrl/Cmd-Enter queues. On a touch device Enter adds a line. |
 | Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
 | Chat scrolling | Same as Android. |
 | Attachments | Same limits as Android (10 files, 10 MB): file picker, paste, and drag and drop. |
@@ -764,6 +764,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] The view switch sits at the start of the sidebar header and the top bar, so it stays in the same place when the view changes
 1. [x] Menus use native popovers and CSS anchor positioning directly; production has no legacy fallback. Real-browser tests cover top-layer behavior and dismissal. See [#105](https://github.com/johnbillion/confidence/issues/105).
 1. [x] Scheduled sessions that haven't started leave the Active list and the project columns view. A "Scheduled · n" chip (a segment in the sidebar) shows them while there are any, next to start first. The status board keeps them in Not started. The scheduled tone is a muted teal in place of the bright cyan
+1. [x] Message box: Enter sends and Shift+Enter adds a line in every client, as the Mac app already did. On a touch device (`pointer: coarse`) Enter still adds a line, since touch keyboards have no Shift+Enter
 1. Not planned: [Verify the web app in Chrome, Firefox and Safari over Tailscale Serve](https://github.com/johnbillion/confidence/issues/106).
 
 ## Tauri apps
