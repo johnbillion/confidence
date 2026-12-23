@@ -65,6 +65,8 @@ const host: AgentHost = {
     push({ kind: 'background', active, reason, waitingFor });
   },
   titled: (title) => push({ kind: 'titled', title }),
+  subagent: (subagent) => push({ kind: 'subagent', subagent }),
+  subagentEvent: (subagentId, body) => push({ kind: 'subagentEvent', subagentId, body }),
   exited: (detail) => {
     busy = false;
     push({ kind: 'exited', detail });

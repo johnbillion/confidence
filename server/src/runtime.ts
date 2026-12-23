@@ -4,6 +4,7 @@ import type { AgentConfig, Attachment, EventBody, Session, StoredEvent, TurnOutc
 import { promptWithAttachments } from './attachments.ts';
 import type { EventLog } from './db/eventlog.ts';
 import type { SessionRecord, Store } from './db/store.ts';
+import type { SubagentLog } from './db/subagents.ts';
 import { transcript, replayPrompt } from './protocol/compact.ts';
 import type { AgentAdapter, AgentFactory, AgentHost, AgentStartOptions, ApprovalAnswer, ApprovalRequest } from './agents/types.ts';
 import { type AgentHosts, RemoteAgent } from './agents/hosted.ts';
@@ -15,6 +16,7 @@ export const FORCE_STOP_MS = 2000;
 export interface RuntimeDeps {
   store: Store;
   events: EventLog;
+  subagents: SubagentLog;
   clock?: Clock;
   factory(agentId: string): AgentFactory | undefined;
   /** Runs agents in their own processes so they outlive a server restart. */
@@ -232,10 +234,17 @@ export class Runtime {
         if (self && !isCurrent(self)) return;
         this.agentTitle(sessionId, title);
       },
+      subagent: (subagent) => {
+        if (self && !isCurrent(self)) return;
+        this.deps.subagents.save(sessionId, subagent);
+      },
+      subagentEvent: (subagentId, body) => {
+        if (self && !isCurrent(self)) return;
+        this.deps.subagents.append(sessionId, subagentId, body);
+      },
       exited: (detail) => {
         if (self && !isCurrent(self)) return;
-        run.adapter = null;
-        run.adapterAgent = null;
+        this.dropAdapter(sessionId, run);
         if (run.turnActive) void this.turnEnded(sessionId, 'failed', detail);
         else this.updateRestingStatus(sessionId, run);
         this.emit(sessionId, { type: 'agentState', state: 'stopped', detail });
@@ -247,6 +256,13 @@ export class Runtime {
         self = a;
       },
     });
+  }
+
+  /** The agent is gone or about to be closed. Its subagents go with it, and nothing it still reports counts. */
+  private dropAdapter(sessionId: string, run: Run) {
+    run.adapter = null;
+    run.adapterAgent = null;
+    this.deps.subagents.endRunning(sessionId);
   }
 
   private agentTitle(sessionId: string, title: string) {
@@ -397,8 +413,7 @@ export class Runtime {
     } catch (e) {
       const message = (e as Error).message;
       await run.adapter?.close().catch(() => {});
-      run.adapter = null;
-      run.adapterAgent = null;
+      this.dropAdapter(sessionId, run);
       this.emit(sessionId, { type: 'notice', level: 'error', text: `Could not start the agent: ${message}` });
       await this.turnEnded(sessionId, 'failed', message);
     }
@@ -422,14 +437,12 @@ export class Runtime {
     const agentChanged = next.agent !== session.config.agent;
     if (agentChanged) {
       await run.adapter?.close();
-      run.adapter = null;
-      run.adapterAgent = null;
+      this.dropAdapter(session.id, run);
       const hasHistory = this.deps.events.currentSequence(session.id) > 1;
       this.deps.store.updateSession(session.id, { native: null, needsReplay: hasHistory });
     } else if (run.adapter && !(await run.adapter.applyConfig(next))) {
       await run.adapter.close();
-      run.adapter = null;
-      run.adapterAgent = null;
+      this.dropAdapter(session.id, run);
     }
     this.deps.store.updateSession(session.id, { config: next, nextConfig: null });
     this.emit(session.id, { type: 'configChanged', config: next, pending: false });
@@ -490,8 +503,7 @@ export class Runtime {
     run.stopTimer = null;
     if (!run.turnActive) return;
     const adapter = run.adapter;
-    run.adapter = null;
-    run.adapterAgent = null;
+    this.dropAdapter(sessionId, run);
     await adapter?.close().catch(() => {});
     this.emit(sessionId, { type: 'notice', level: 'warning', text: 'Force stopped: the agent did not stop in time' });
     this.emit(sessionId, { type: 'agentState', state: 'stopped' });
@@ -519,8 +531,7 @@ export class Runtime {
       run.queue = [];
       if (run.turnActive) await this.forceStop(sessionId, run);
       await run.adapter?.close().catch(() => {});
-      run.adapter = null;
-      run.adapterAgent = null;
+      this.dropAdapter(sessionId, run);
       this.runs.delete(sessionId);
     }
     this.deps.closeTerminals(sessionId);
@@ -645,7 +656,7 @@ export class Runtime {
       }
       run.queue = [];
       await run.adapter?.close().catch(() => {});
-      run.adapter = null;
+      this.dropAdapter(id, run);
       if (run.turnActive) {
         run.turnActive = false;
         this.emit(id, { type: 'turnEnded', turnId: run.turnId, outcome: 'interrupted', error: 'The server stopped' });

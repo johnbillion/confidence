@@ -1431,6 +1431,73 @@
         "body"
       ]
     },
+    "SubagentStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "completed",
+        "failed",
+        "stopped"
+      ]
+    },
+    "Subagent": {
+      "type": "object",
+      "description": "An agent the session's agent started to do part of the work.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The agent's own id for it. It stays the same when the subagent is resumed."
+        },
+        "toolCallId": {
+          "type": "string",
+          "description": "The itemId of the toolCall that started it, in the session's events or, with `parentId`, in that subagent's."
+        },
+        "parentId": {
+          "type": "string",
+          "description": "The subagent that started this one. Absent when the session's own agent did."
+        },
+        "description": {
+          "type": "string"
+        },
+        "agentType": {
+          "type": "string",
+          "description": "For example `general-purpose` or `Explore`."
+        },
+        "model": {
+          "type": "string",
+          "description": "The id of the model it runs on. Absent until it has replied."
+        },
+        "background": {
+          "type": "boolean",
+          "description": "True when the agent carries on without waiting for it."
+        },
+        "status": {
+          "$ref": "#/$defs/SubagentStatus"
+        },
+        "startedAt": {
+          "type": "integer",
+          "description": "When its latest run started."
+        },
+        "endedAt": {
+          "type": "integer"
+        },
+        "result": {
+          "type": "string",
+          "description": "Its final reply, once completed."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why it failed."
+        }
+      },
+      "required": [
+        "id",
+        "description",
+        "background",
+        "status",
+        "startedAt"
+      ]
+    },
     "UndoEntry": {
       "type": "object",
       "properties": {
@@ -1960,7 +2027,7 @@
         },
         "topic": {
           "type": "string",
-          "description": "`projects`, `sessions`, `settings`, `undo`, `terminals` or `agents`."
+          "description": "`projects`, `sessions`, `settings`, `undo`, `terminals`, `agents`, `subagents` or `subagentEvents`."
         },
         "id": {
           "type": "string"
@@ -2652,6 +2719,83 @@
         "required": [
           "events",
           "snapshot"
+        ]
+      }
+    },
+    "sessions.subagents": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "List the subagents a session's agent has started, oldest first, with their status and final results. Clients read it again on a `changed` message with the topic `subagents` and the session's id.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "subagents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Subagent"
+            }
+          }
+        },
+        "required": [
+          "subagents"
+        ]
+      }
+    },
+    "sessions.subagentEvents": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "Read what one subagent did (its prompts, messages, reasoning, tool calls and results) after a sequence number, up to 200 events at a time. They are not in the session's own events. Clients read on from their last sequence number on a `changed` message with the topic `subagentEvents` and the session's id.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "subagentId": {
+            "type": "string"
+          },
+          "afterSequence": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessionId",
+          "subagentId",
+          "afterSequence"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "description": "Sequence numbers count from 1 for each subagent.",
+            "items": {
+              "$ref": "#/$defs/StoredEvent"
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "True when there are events after these."
+          }
+        },
+        "required": [
+          "events",
+          "more"
         ]
       }
     },

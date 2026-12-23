@@ -285,6 +285,17 @@ export const handlers: Handlers = {
     return { output: { events: limit && !r.snapshot ? r.events.slice(0, limit) : r.events, snapshot: r.snapshot } };
   },
 
+  'sessions.subagents': ({ sessionId }, { app }) => {
+    requireSession(app, sessionId);
+    return { output: { subagents: app.subagents.list(sessionId) } };
+  },
+
+  'sessions.subagentEvents': ({ sessionId, subagentId, afterSequence, limit }, { app }) => {
+    requireSession(app, sessionId);
+    if (!app.subagents.list(sessionId).some((s) => s.id === subagentId)) throw notFound('subagent', subagentId);
+    return { output: app.subagents.events(sessionId, subagentId, afterSequence, limit) };
+  },
+
   'sessions.attachment': ({ sessionId, attachmentId }, { app }) => {
     const s = requireSession(app, sessionId);
     const a = [...app.events.attachments(sessionId), ...(s.schedule?.attachments ?? [])].find((x) => x.id === attachmentId);
@@ -507,6 +518,7 @@ export const handlers: Handlers = {
       (e) => !['approvalRequested', 'approvalResolved', 'agentState', 'settled', 'reopened', 'configChanged'].includes(e.body.type),
     );
     for (const e of history) app.runtime.emit(newSessionId, e.body);
+    app.subagents.copy(sessionId, newSessionId, new Set(history.flatMap((e) => (e.body.type === 'toolCall' ? [e.body.itemId] : []))));
     const native = await app.runtime.forkNative(source, target, atSequence);
     if (!native) app.store.updateSession(newSessionId, { forkedFrom: { sessionId, sequence: atSequence, method: 'replay' }, needsReplay: true });
     app.runtime.emit(newSessionId, {

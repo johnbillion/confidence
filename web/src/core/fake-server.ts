@@ -20,6 +20,7 @@ import {
   type Session,
   type SettingEntry,
   type StoredEvent,
+  type Subagent,
   type UndoEntry,
   type WorkflowWatch,
 } from './protocol.ts';
@@ -83,6 +84,11 @@ export class FakeServer implements Transport {
   /** Tokens from `push.register`, in order. */
   readonly pushTokens: string[] = [];
   readonly events = new Map<string, StoredEvent[]>();
+  /** Subagents by session id, and what each did by its own id. */
+  readonly subagents = new Map<string, Subagent[]>();
+  readonly subagentEvents = new Map<string, StoredEvent[]>();
+  /** Events in one `sessions.subagentEvents` result. */
+  subagentPage = 200;
   /** Terminal output by terminal id, and terminal input received. */
   readonly terminalOutput = new Map<string, string>();
   readonly terminalInput: { terminalId: string; data: string }[] = [];
@@ -135,8 +141,22 @@ export class FakeServer implements Transport {
   }
 
   /** Tells every connection a topic changed, as the real server does after a change the result doesn't carry. */
-  announceChanged(topic: string) {
-    for (const c of this.connections) this.send(c, { type: 'changed', topic });
+  announceChanged(topic: string, id?: string) {
+    for (const c of this.connections) this.send(c, { type: 'changed', topic, ...(id ? { id } : {}) });
+  }
+
+  /** The session's agent starts a subagent, or one of its subagents changes. */
+  setSubagent(sessionId: string, subagent: Subagent) {
+    const others = (this.subagents.get(sessionId) ?? []).filter((x) => x.id !== subagent.id);
+    this.subagents.set(sessionId, [...others, subagent]);
+    this.announceChanged('subagents', sessionId);
+  }
+
+  emitSubagent(sessionId: string, subagentId: string, ...bodies: EventBody[]) {
+    const events = this.subagentEvents.get(subagentId) ?? [];
+    for (const body of bodies) events.push({ sessionId, sequence: events.length + 1, at: this.clock.now(), body });
+    this.subagentEvents.set(subagentId, events);
+    this.announceChanged('subagentEvents', sessionId);
   }
 
   connect(_url: string, listener: TransportListener): Socket {
@@ -500,6 +520,14 @@ export class FakeServer implements Transport {
         const id = req('sessionId');
         const after = typeof i.afterSequence === 'number' ? i.afterSequence : 0;
         return [{ events: (this.events.get(id) ?? []).filter((e) => e.sequence > after), snapshot: false }, null];
+      }
+      case 'sessions.subagents':
+        return [{ subagents: this.subagents.get(this.session(req('sessionId')).id) ?? [] }, null];
+      case 'sessions.subagentEvents': {
+        this.session(req('sessionId'));
+        const after = typeof i.afterSequence === 'number' ? i.afterSequence : 0;
+        const rest = (this.subagentEvents.get(req('subagentId')) ?? []).filter((e) => e.sequence > after);
+        return [{ events: rest.slice(0, this.subagentPage), more: rest.length > this.subagentPage }, null];
       }
       case 'sessions.create': {
         const id = req('sessionId');

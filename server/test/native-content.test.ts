@@ -42,6 +42,8 @@ function fakeHost() {
     turnEnded: () => {},
     backgroundWork: () => {},
     titled: () => {},
+    subagent: () => {},
+    subagentEvent: () => {},
     exited: () => {},
     log: () => {},
   };

@@ -99,6 +99,22 @@ const migrations: string[] = [
    CREATE INDEX workflow_watches_session ON workflow_watches(session_id);`,
   `ALTER TABLE sessions ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE sessions ADD COLUMN snoozed_until INTEGER;`,
+  `CREATE TABLE subagents (
+     session_id TEXT NOT NULL,
+     id TEXT NOT NULL,
+     status TEXT NOT NULL,
+     started_at INTEGER NOT NULL,
+     data TEXT NOT NULL,
+     PRIMARY KEY (session_id, id)
+   ) WITHOUT ROWID;
+   CREATE TABLE subagent_events (
+     session_id TEXT NOT NULL,
+     subagent_id TEXT NOT NULL,
+     sequence INTEGER NOT NULL,
+     at INTEGER NOT NULL,
+     body TEXT NOT NULL,
+     PRIMARY KEY (session_id, subagent_id, sequence)
+   ) WITHOUT ROWID;`,
 ];
 
 export type Db = DatabaseSync;

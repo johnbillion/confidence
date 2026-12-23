@@ -3,23 +3,27 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ClaudeAgent, describeWait } from '../src/agents/claude.ts';
 import { readableMcpName, type AgentHost } from '../src/agents/types.ts';
-import type { EventBody, TurnOutcome, UsageLimitHit } from '../src/generated/protocol.ts';
+import type { EventBody, Subagent, TurnOutcome, UsageLimitHit } from '../src/generated/protocol.ts';
 
 function fakeHost() {
   const events: EventBody[] = [];
   const ended: { outcome: TurnOutcome; error?: string; usageLimit?: UsageLimitHit }[] = [];
   const background: boolean[] = [];
   const titles: string[] = [];
+  const subagents: Subagent[] = [];
+  const subagentEvents: [string, EventBody][] = [];
   const host: AgentHost = {
     emit: (body) => void events.push(body),
     requestApproval: () => Promise.reject(new Error('not used')),
     turnEnded: (outcome, error, usageLimit) => void ended.push({ outcome, ...(error ? { error } : {}), ...(usageLimit ? { usageLimit } : {}) }),
     backgroundWork: (active) => void background.push(active),
     titled: (title) => void titles.push(title),
+    subagent: (s) => void subagents.push(s),
+    subagentEvent: (id, body) => void subagentEvents.push([id, body]),
     exited: () => {},
     log: () => {},
   };
-  return { host, events, ended, background, titles };
+  return { host, events, ended, background, titles, subagents, subagentEvents };
 }
 
 const feed = (agent: ClaudeAgent, m: unknown) => (agent as unknown as { handle(m: unknown): void }).handle(m);
@@ -56,6 +60,57 @@ test('every self-started turn ends, and an earlier interrupt does not leak into 
   feed(agent, assistant('msg_3', 'And once more.'));
   feed(agent, result('error_max_turns'));
   assert.deepEqual(ended, [{ outcome: 'interrupted' }, { outcome: 'completed' }, { outcome: 'failed', error: 'error_max_turns' }]);
+});
+
+const system = (subtype: string, fields: object) => ({ type: 'system', subtype, uuid: 'u-sys', session_id: 'native-1', ...fields });
+const inside = (type: 'assistant' | 'user', message: object, agentId = 'sub1') => ({ type, message, parent_tool_use_id: 'call1', agent_id: agentId, uuid: 'u-in', session_id: 'native-1' });
+
+test('a subagent is reported from start to end, and what it does stays out of the session', () => {
+  const { host, events, subagents, subagentEvents } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, { type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'call1', name: 'Agent', input: { description: 'Check the docs', prompt: 'Read them' } }] }, parent_tool_use_id: null });
+  feed(agent, system('task_started', { task_id: 'sub1', tool_use_id: 'call1', task_type: 'local_agent', subagent_type: 'Explore', description: 'Check the docs', is_backgrounded: false, prompt: 'Read them' }));
+  feed(agent, system('task_started', { task_id: 'shell', tool_use_id: 'call9', task_type: 'local_bash', description: 'npm test' }));
+  feed(agent, inside('user', { content: [{ type: 'text', text: 'Read them' }] }));
+  feed(agent, inside('assistant', { id: 'i1', model: 'claude-haiku-5-5', content: [{ type: 'thinking', thinking: '' }, { type: 'tool_use', id: 'read1', name: 'Read', input: { file_path: '/a.md' } }] }));
+  feed(agent, inside('user', { content: [{ type: 'tool_result', tool_use_id: 'read1', content: 'text' }] }));
+  feed(agent, system('task_updated', { task_id: 'sub1', patch: { is_backgrounded: true } }));
+  feed(agent, inside('assistant', { id: 'i2', model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'All good.' }] }));
+  feed(agent, inside('assistant', { id: 'i3', content: [{ type: 'text', text: 'From nowhere' }] }, 'unknown'));
+  feed(agent, system('task_updated', { task_id: 'sub1', patch: { status: 'completed', end_time: 5 } }));
+  feed(agent, system('task_notification', { task_id: 'sub1', tool_use_id: 'call1', status: 'completed', summary: 'All good.' }));
+
+  assert.deepEqual(events.map((e) => e.type === 'toolCall' && e.title), ['Check the docs']);
+  assert.deepEqual(subagentEvents.map(([id, b]) => [id, b.type]), [['sub1', 'userMessage'], ['sub1', 'toolCall'], ['sub1', 'toolResult'], ['sub1', 'message']]);
+  assert.deepEqual(subagents.map((s) => [s.status, s.background, s.model]), [
+    ['running', false, undefined],
+    ['running', false, 'claude-haiku-5-5'],
+    ['running', true, 'claude-haiku-5-5'],
+    ['completed', true, 'claude-haiku-5-5'],
+  ]);
+  const { startedAt, endedAt, ...last } = subagents.at(-1)!;
+  assert.ok(endedAt! >= startedAt);
+  assert.deepEqual(last, { id: 'sub1', toolCallId: 'call1', description: 'Check the docs', agentType: 'Explore', model: 'claude-haiku-5-5', background: true, status: 'completed', result: 'All good.' });
+});
+
+test('a failed subagent says why, a killed one is stopped, and a resumed one runs again under its first call', () => {
+  const { host, subagents, subagentEvents } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  const start = (id: string, call: string, more = {}) => system('task_started', { task_id: id, tool_use_id: call, task_type: 'local_agent', description: id, is_backgrounded: true, ...more });
+  feed(agent, start('sub1', 'call1'));
+  feed(agent, system('task_updated', { task_id: 'sub1', patch: { status: 'failed', error: 'Out of tokens' } }));
+  feed(agent, system('task_notification', { task_id: 'sub1', status: 'failed', summary: 'Agent failed' }));
+  assert.deepEqual([subagents.at(-1)!.status, subagents.at(-1)!.error], ['failed', 'Out of tokens']);
+
+  feed(agent, start('sub1', 'send-message-call'));
+  assert.deepEqual([subagents.at(-1)!.status, subagents.at(-1)!.toolCallId, subagents.at(-1)!.error, subagents.at(-1)!.endedAt], ['running', 'call1', undefined, undefined]);
+
+  // Claude doesn't repeat a background subagent's prompt as a message, but does send what it is told later.
+  feed(agent, start('sub2', 'call2', { parent_task_id: 'sub1', prompt: 'Look' }));
+  feed(agent, inside('user', { content: 'Also look here' }, 'sub2'));
+  assert.deepEqual(subagentEvents.map(([id, b]) => [id, b.type === 'userMessage' && b.text]), [['sub2', 'Look'], ['sub2', 'Also look here']]);
+  feed(agent, system('task_updated', { task_id: 'sub2', patch: { status: 'killed' } }));
+  assert.deepEqual([subagents.at(-1)!.status, subagents.at(-1)!.parentId], ['stopped', 'sub1']);
 });
 
 // Claude reports a turn refused for usage as a successful result with is_error set.

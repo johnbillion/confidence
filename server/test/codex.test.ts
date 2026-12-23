@@ -22,6 +22,8 @@ test('a side thread writes the title before the first response, saved with threa
     backgroundWork: () => {},
     titled: (t: string) => void titles.push(t),
     exited: () => {},
+    subagent: () => {},
+    subagentEvent: () => {},
     log: () => {},
   } satisfies AgentHost;
   const agent = new CodexAgent(host);
@@ -81,6 +83,8 @@ test('an MCP tool call is named as Claude names them, so the clients show it the
     backgroundWork: () => {},
     titled: () => {},
     exited: () => {},
+    subagent: () => {},
+    subagentEvent: () => {},
     log: () => {},
   } satisfies AgentHost;
   const agent = new CodexAgent(host);
@@ -101,6 +105,8 @@ test('an error that ends the turn shows once, as the failed turn, not also as a 
     backgroundWork: () => {},
     titled: () => {},
     exited: () => {},
+    subagent: () => {},
+    subagentEvent: () => {},
     log: () => {},
   } satisfies AgentHost;
   const agent = new CodexAgent(host);
@@ -131,6 +137,8 @@ test('a turn Codex ends for usage reports the exhausted window from its latest r
     backgroundWork: () => {},
     titled: () => {},
     exited: () => {},
+    subagent: () => {},
+    subagentEvent: () => {},
     log: () => {},
   } satisfies AgentHost;
   const agent = new CodexAgent(host);
@@ -158,6 +166,8 @@ test('steering when Codex has no active turn starts a new turn with the message'
     backgroundWork: () => {},
     titled: () => {},
     exited: () => {},
+    subagent: () => {},
+    subagentEvent: () => {},
     log: () => {},
   } satisfies AgentHost;
   const agent = new CodexAgent(host);

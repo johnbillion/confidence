@@ -77,6 +77,10 @@ Web app ──────┘                                                   
 - Agent events are normalised into one event model (messages, reasoning, tool calls and results,
   file changes, plans, approvals and questions, turn start and end) and kept in a SQLite event log
   with per-session sequence numbers. Clients catch up from their last sequence number.
+- What a subagent does uses the same events, but in tables of its own (`server/src/db/subagents.ts`)
+  and never in the session's stream. A `changed` message says when a session's subagents changed or
+  did something, and clients read what they show with `sessions.subagents` and
+  `sessions.subagentEvents`.
 - The Android app closes its WebSocket five seconds after it goes to the background and reconnects
   when it comes back. Firebase delivers notifications meanwhile. Browser and desktop connections
   stay open.
