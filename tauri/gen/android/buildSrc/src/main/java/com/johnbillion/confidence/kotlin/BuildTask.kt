@@ -23,7 +23,8 @@ abstract class BuildTask : DefaultTask() {
 
     @TaskAction
     fun assemble() {
-        val executable = """cargo""";
+        // The Tauri CLI is the repo's npm dev dependency (@tauri-apps/cli).
+        val executable = """npx""";
         try {
             runTauriCli(executable)
         } catch (e: Exception) {
