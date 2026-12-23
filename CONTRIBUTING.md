@@ -17,7 +17,8 @@ the Tauri app for Android and the Mac.
 
 After opening a PR or pushing an update, check the GitHub Actions runs for its latest head
 commit. Local checks do not establish that CI passed. Wait for the runs to appear, then
-monitor them through completion, for example with `gh pr checks <number>` and
+monitor them through completion. If no runs appear, inspect the workflow triggers and path
+filters to establish whether CI is intentionally skipped; report that explicitly. For example, use with `gh pr checks <number>` and
 `gh run watch <run-id> --exit-status`. Keep the user informed while waiting.
 
 If a run fails, inspect the failed job logs before handing the PR back. Identify the failing
