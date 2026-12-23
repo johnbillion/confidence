@@ -2121,3 +2121,8 @@ button.filter-chip:hover {
 .md-table-expanded { height: 100%; }
 .md-table-expanded table { width: max-content; min-width: 100%; }
 .md-table-expanded th, .md-table-expanded td { white-space: nowrap; }
+
+/* Background work has a segmented square rather than Running’s circle. */
+.shape-background { border-radius: 28%; outline: 2px dashed currentColor; outline-offset: -3px; }
+.tone-background .status-tag { font-weight: 700; }
+.top-bar-subtitle .icon { vertical-align: middle; }

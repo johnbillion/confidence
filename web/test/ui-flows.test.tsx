@@ -1175,3 +1175,15 @@ for (const reopen of [false, true]) {
     } finally { dom.setViewport({ width: 412, height: 860 }); }
   });
 }
+
+await run('background work has a distinct row shape, explicit label and explanatory session note', async (t) => {
+  await home(t);
+  t.server.sessions.set('background-test', { id: 'background-test', title: 'Watching tests', status: 'background', config: { agent: 'fake' }, createdAt: 1, lastActivityAt: 1, lastSequence: 0 });
+  t.server.announceChanged('sessions');
+  const row = await eventually(() => byTestId('session-row'));
+  assert.ok(row.querySelector('.shape-background'));
+  assert.ok(row.textContent?.includes('Background work'));
+  fireEvent.click(row.querySelector('.session-row-main')!);
+  await eventually(() => byTestId('background-note'));
+  assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
+});
