@@ -23,6 +23,7 @@ interface SessionRow {
   next_config: string | null;
   created_at: number;
   last_activity_at: number;
+  last_interacted_at: number;
   last_sequence: number;
   forked_from: string | null;
   trashed_at: number | null;
@@ -121,6 +122,7 @@ export class Store {
       config: JSON.parse(r.config) as AgentConfig,
       createdAt: r.created_at,
       lastActivityAt: r.last_activity_at,
+      lastInteractedAt: r.last_interacted_at || r.created_at,
       lastSequence: r.last_sequence,
       needsReplay: r.needs_replay === 1,
       titleSource: r.title_source,
@@ -160,7 +162,7 @@ export class Store {
     }
     if (filter.noProject) where.push('project_id IS NULL');
     const rows = this.db
-      .prepare(`SELECT * FROM sessions WHERE ${where.join(' AND ')} ORDER BY last_activity_at DESC`)
+      .prepare(`SELECT * FROM sessions WHERE ${where.join(' AND ')} ORDER BY last_interacted_at DESC, created_at DESC, id ASC`)
       .all(...args) as unknown as SessionRow[];
     return rows.map((r) => this.session(r));
   }
@@ -168,7 +170,7 @@ export class Store {
   insertSession(s: SessionRecord): void {
     this.db
       .prepare(
-        'INSERT INTO sessions (id, project_id, title, status, config, next_config, created_at, last_activity_at, last_sequence, forked_from, trashed_at, native, needs_replay, title_source, schedule) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO sessions (id, project_id, title, status, config, next_config, created_at, last_activity_at, last_interacted_at, last_sequence, forked_from, trashed_at, native, needs_replay, title_source, schedule) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         s.id,
@@ -179,6 +181,7 @@ export class Store {
         s.nextConfig ? JSON.stringify(s.nextConfig) : null,
         s.createdAt,
         s.lastActivityAt,
+        s.lastInteractedAt ?? s.createdAt,
         s.lastSequence,
         s.forkedFrom ? JSON.stringify(s.forkedFrom) : null,
         s.trashedAt ?? null,
@@ -198,6 +201,7 @@ export class Store {
       config?: AgentConfig;
       nextConfig?: AgentConfig | null;
       lastActivityAt?: number;
+      lastInteractedAt?: number;
       trashedAt?: number | null;
       native?: NativeState | null;
       needsReplay?: boolean;
@@ -216,6 +220,7 @@ export class Store {
     if (f.status !== undefined) put('status', f.status);
     if (f.config !== undefined) put('config', JSON.stringify(f.config));
     if (f.nextConfig !== undefined) put('next_config', f.nextConfig ? JSON.stringify(f.nextConfig) : null);
+    if (f.lastInteractedAt !== undefined) put('last_interacted_at', f.lastInteractedAt);
     if (f.lastActivityAt !== undefined) put('last_activity_at', f.lastActivityAt);
     if (f.trashedAt !== undefined) put('trashed_at', f.trashedAt);
     if (f.native !== undefined) put('native', f.native ? JSON.stringify(f.native) : null);

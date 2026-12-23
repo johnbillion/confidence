@@ -139,6 +139,8 @@ export type Session = {
   nextConfig?: AgentConfig;
   createdAt: number;
   lastActivityAt: number;
+  /** Latest user interaction, excluding agent activity and automatic scheduled runs. */
+  lastInteractedAt?: number;
   lastSequence: number;
   forkedFrom?: ForkInfo;
   /** Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored. */
@@ -147,7 +149,7 @@ export type Session = {
   purgeAt?: number;
 };
 
-/** `active` lists running, waiting and unsettled sessions across projects, newest activity first. */
+/** `active` lists running, waiting and unsettled sessions across projects, newest user interaction first. */
 export type SessionView = "active" | "all" | "trash";
 
 /** A file sent with a message. At most 10 files and 10 MB in total per message. */
@@ -1038,7 +1040,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "projects.rename": {"name":"projects.rename","kind":"reversible","agent":"allow","setting":false,"undo":"projects.rename","description":"Rename a project. Only the name shown changes, not the folder.","inputType":"ProjectsRenameInput","outputType":"ProjectsRenameOutput"},
   "projects.remove": {"name":"projects.remove","kind":"reversible","agent":"allow","setting":false,"undo":"projects.restore","description":"Move a project to the trash. Its folder is not touched. \"No project\" cannot be removed.","inputType":"ProjectsRemoveInput","outputType":"ProjectsRemoveOutput"},
   "projects.restore": {"name":"projects.restore","kind":"reversible","agent":"allow","setting":false,"undo":"projects.remove","description":"Bring a project back from the trash.","inputType":"ProjectsRestoreInput","outputType":"ProjectsRestoreOutput"},
-  "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest activity first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
+  "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest user interaction first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
   "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session, with a link that opens it in the app.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
   "sessions.attachment": {"name":"sessions.attachment","kind":"read","agent":"deny","setting":false,"description":"Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.","inputType":"SessionsAttachmentInput","outputType":"SessionsAttachmentOutput"},
@@ -1466,6 +1468,10 @@ export const schemaTypes: Record<string, unknown> = {
       "lastActivityAt": {
         "type": "integer"
       },
+      "lastInteractedAt": {
+        "type": "integer",
+        "description": "Latest user interaction, excluding agent activity and automatic scheduled runs."
+      },
       "lastSequence": {
         "type": "integer"
       },
@@ -1495,7 +1501,7 @@ export const schemaTypes: Record<string, unknown> = {
   },
   "SessionView": {
     "type": "string",
-    "description": "`active` lists running, waiting and unsettled sessions across projects, newest activity first.",
+    "description": "`active` lists running, waiting and unsettled sessions across projects, newest user interaction first.",
     "enum": [
       "active",
       "all",

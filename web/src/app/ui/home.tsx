@@ -7,12 +7,15 @@ import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLa
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
 
-/** Sessions that need attention: running, waiting for you and unsettled, newest activity first. */
+/** Stable ordering: agent output never moves a session above the user's last interaction. */
+export const interactionOrder = (a: Session, b: Session) => (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+
+/** Sessions that need attention, ordered by user interaction. */
 export const activeSessions = (server: ServerState) =>
-  server.sessions.filter((s) => s.trashedAt === undefined && s.status !== 'settled').sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  server.sessions.filter((s) => s.trashedAt === undefined && s.status !== 'settled').sort(interactionOrder);
 
 export const settledSessions = (server: ServerState) =>
-  server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'settled').sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'settled').sort(interactionOrder);
 
 /** The short label in a session card's status tag. */
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
