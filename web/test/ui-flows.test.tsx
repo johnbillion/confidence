@@ -1597,6 +1597,39 @@ await run('activity between messages is one bubble that says what is running, th
   absent(byTestId('activity').querySelector('[data-testid="assistant-message"]'), 'agent message in the activity bubble');
 });
 
+await run('the activity line changes at most once every 2 seconds, skipping what came and went in between', async (t) => {
+  await startSession('go fast');
+  await said('go fast');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'turnStarted', turnId: 't-fast' });
+  t.server.emit(id, { type: 'reasoning', itemId: 'r', text: 'Hmm' });
+  const line = await eventually(() => byTestId('activity-summary'));
+  const label = () => byTestId('activity-text').textContent;
+  assert.equal(label(), 'Thinking…');
+  const changes: { text: string | null; at: number }[] = [{ text: label(), at: performance.now() }];
+  const observer = new MutationObserver(() => {
+    if (label() !== changes.at(-1)!.text) changes.push({ text: label(), at: performance.now() });
+  });
+  observer.observe(line, { childList: true, characterData: true, subtree: true });
+  for (let i = 1; i <= 5; i++) {
+    t.server.emit(id, { type: 'toolCall', itemId: `f${i}`, name: 'Read', title: `/p/${i}.ts` });
+    await settle(30);
+    if (i < 5) t.server.emit(id, { type: 'toolResult', itemId: `f${i}`, output: 'text' });
+  }
+  // The list inside keeps up while the line waits.
+  await eventually(() => assert.equal(allTestIds('tool').length, 5), 1_000);
+  assert.equal(label(), 'Thinking…');
+  await eventually(() => assert.equal(label(), '/p/5.ts'));
+  t.server.emit(id, { type: 'toolResult', itemId: 'f5', output: 'text' });
+  t.server.emit(id, { type: 'message', itemId: 'done', text: 'All done' });
+  await eventually(() => assert.equal(label(), 'Read 5 files'));
+  observer.disconnect();
+  assert.deepEqual(changes.map((c) => c.text), ['Thinking…', '/p/5.ts', 'Read 5 files']);
+  // The first change is timed from when the test saw the line, a little after it appeared.
+  assert.ok(changes[1]!.at - changes[0]!.at >= 1_800, 'first change came too soon');
+  assert.ok(changes[2]!.at - changes[1]!.at >= 1_900, 'second change came too soon');
+});
+
 await run('a permission request is a waiting card on the agent side, outside the activity bubble', async (t) => {
   await startSession('ask me');
   await said('ask me');
