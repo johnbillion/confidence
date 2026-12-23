@@ -733,6 +733,7 @@ The web app has the same features and behaviour as the Android app. This section
 1. [x] README and CONTRIBUTING: build, run and test the server; install with `tailscale serve`
 1. [x] README and CONTRIBUTING: build, run and test the Android app
 1. [x] README holds end user information only; repository layout, architecture and test mode moved to CONTRIBUTING
+1. [x] MIT license in `LICENSE`
 1. [x] README trimmed of technical detail: install internals, pairing link format, MCP and token details
 1. [x] README shows screenshots of the session list, a reply and an approval, taken from the Android app on the emulator against the fake server with sample data, in `docs/screenshots`. They were first taken from the web app, which doesn't follow the design spec yet, so they showed an old look
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
