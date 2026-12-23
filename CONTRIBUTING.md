@@ -145,6 +145,8 @@ seconds to install, to try the Update button with.
 - `test/model-tiers.test.ts`: the tier each Claude and Codex model is listed under.
 - `test/agent-updates.test.ts`: reading and comparing agent versions, the hourly update check, and
   running an update (one at a time, failures and retries), with fake updaters and a stand-in CLI.
+  After an update, the agent's models are read again and the default model moves to the newest of
+  its line.
 - `test/project-icon.test.ts`: finding a project's icon in its folder.
 - `test/schedule.test.ts`: next-run times for repeats (daylight saving changes, short months,
   chosen weekdays, missed runs), and the scheduler with a fake clock: a scheduled start, a new
