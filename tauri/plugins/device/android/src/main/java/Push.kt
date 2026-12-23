@@ -73,19 +73,27 @@ class PushService : FirebaseMessagingService() {
                 .cancel(sessionLink(parts[0], parts[1]), 0)
         }
 
-        fun show(context: Context, data: Map<String, String>) {
+        private fun link(data: Map<String, String>): String? {
+            val server = data["serverId"]
+            val session = data["sessionId"]
+            return if (server != null && session != null) sessionLink(server, session) else null
+        }
+
+        /** One notification per session: a newer push for it replaces the last. */
+        fun tag(data: Map<String, String>): String = link(data) ?: "push"
+
+        /** `quiet` updates a notification already showing without sounding again. */
+        fun show(context: Context, data: Map<String, String>, quiet: Boolean = false) {
             val title = data["title"] ?: return
             val nm = context.getSystemService(NotificationManager::class.java)
             if (!nm.areNotificationsEnabled()) return
             DeviceState.ensureChannel(context)
-            val server = data["serverId"]
-            val session = data["sessionId"]
-            val link = if (server != null && session != null) sessionLink(server, session) else null
+            val link = link(data)
             val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
             if (link != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))
-            val tag = link ?: "push"
+            val tag = tag(data)
             val open = PendingIntent.getActivity(context, tag.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            val notification = Notification.Builder(context, SESSIONS_CHANNEL)
+            val builder = Notification.Builder(context, SESSIONS_CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(data["body"])
@@ -93,10 +101,10 @@ class PushService : FirebaseMessagingService() {
                 .setStyle(Notification.BigTextStyle().bigText(data["body"]))
                 .setContentIntent(open)
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(quiet)
                 .setCategory(if (data["kind"] == "turnEnded") Notification.CATEGORY_STATUS else Notification.CATEGORY_REMINDER)
-                .build()
-            // One notification per session: a newer push for it replaces the last.
-            nm.notify(tag, 0, notification)
+            QuickReply.actions(context, data, tag).forEach { builder.addAction(it) }
+            nm.notify(tag, 0, builder.build())
         }
     }
 }

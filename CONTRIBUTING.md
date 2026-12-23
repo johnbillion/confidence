@@ -67,7 +67,9 @@ Web app ──────┘                                                   
   deletes or archives what it made), `reversible` (names its undo operation) or `permanent`
   (carries confirmation text). Creating a project or a session, or forking one, is a `create`: you
   remove the result by deleting it, not with Undo. The WebSocket API, the `confidence` CLI and the
-  MCP server are generated from it.
+  MCP server are generated from it. `POST /command` runs one command over plain HTTP, for
+  Android's notification answer buttons, which run without the WebView. It takes the
+  `approvals.answer` op only, from a device.
 - Guard rails for agent-run operations follow the kind: `read` and `create` run freely,
   `reversible` runs and shows Undo, `permanent` asks for confirmation. Settings marked
   `changeableBy: user` are guard rails and agents can never change them.
@@ -164,9 +166,10 @@ in `server/src/agents/fake.ts`.
 - `test/notifications.test.ts`: which device is notified (the one you are using, or every device
   after a delay when you are away), and when nothing is.
 - `test/push.test.ts`: the Firebase Cloud Messaging sender, with a fake `fetch`.
-- `test/questions.test.ts`: finding a question at the end of an agent's reply.
+- `test/questions.test.ts`: finding a question at the end of an agent's reply, and which questions
+  can be answered from a notification's buttons.
 - `test/web.test.ts`: allowed origins (including the Tauri app's), serving the web app, the
-  security headers, and `client=web` connections.
+  security headers, `client=web` connections, and answering a question with `POST /command`.
 
 ## Web app
 

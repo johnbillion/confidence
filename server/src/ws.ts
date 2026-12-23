@@ -10,6 +10,8 @@ import type { TerminalListener } from './terminals.ts';
 import { originAllowed, SECURITY_HEADERS, serveWeb } from './web.ts';
 
 const HEARTBEAT_MS = 15000;
+const HTTP_OPS = new Set(['approvals.answer']);
+const HTTP_COMMAND_MAX = 64 * 1024;
 
 class Connection {
   readonly ws: WebSocket;
@@ -91,15 +93,45 @@ export class Hub {
       res.end('ok\n');
       return;
     }
+    let caller: Caller;
     try {
-      await this.check(req);
+      caller = await this.check(req);
     } catch (e) {
       const status = e instanceof AuthError ? e.status : 500;
       res.writeHead(status, { 'content-type': 'text/plain' });
       res.end(`${(e as Error).message}\n`);
       return;
     }
+    if (req.url === '/command') return this.httpCommand(caller, req, res);
     serveWeb(this.app.config.webDir, req, res);
+  }
+
+  /**
+   * One command over plain HTTP, for a notification's answer buttons on Android, which run with
+   * no WebView and so no WebSocket. Only the ops in HTTP_OPS.
+   */
+  private async httpCommand(caller: Caller, req: IncomingMessage, res: ServerResponse) {
+    const reply = (status: number, body: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== 'POST') return reply(405, { error: 'Use POST' });
+    if (caller.kind !== 'device') return reply(403, { error: 'Only devices can send commands here' });
+    let raw = '';
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > HTTP_COMMAND_MAX) return reply(413, { error: 'Too large' });
+    }
+    let msg: ClientMessage;
+    try {
+      msg = JSON.parse(raw) as ClientMessage;
+    } catch {
+      return reply(400, { error: 'Not JSON' });
+    }
+    const errors = validate('ClientMessage', msg);
+    if (errors.length || msg.type !== 'command') return reply(400, { error: errors.join('; ') || 'Not a command' });
+    if (!HTTP_OPS.has(msg.op)) return reply(403, { error: `${msg.op} can't be sent over HTTP` });
+    reply(200, await this.app.dispatcher.dispatch(caller, msg.commandId, msg.op, msg.input));
   }
 
   private async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {

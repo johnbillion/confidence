@@ -19,6 +19,33 @@ export function approvalText(request: { title: string; questions?: { prompt: str
   return shorten(first.prompt, MAX_LENGTH - more.length) + more;
 }
 
+/** The choices of a question simple enough to answer from a notification's buttons. */
+export interface QuickReply {
+  requestId: string;
+  optionId: string;
+  questionId: string;
+  choices: string[];
+}
+
+/** Android shows at most three notification actions. */
+const MAX_REPLY_CHOICES = 3;
+/** Longer labels are cut off when three buttons share a row. */
+const MAX_REPLY_LABEL = 20;
+
+/**
+ * A request with one single-choice question of at most three short choices can be answered from
+ * its notification. Anything else is answered in the app.
+ */
+export function quickReply(requestId: string, request: { options: { id: string; kind: string }[]; questions?: { id: string; choices?: string[]; multiSelect?: boolean }[] }): QuickReply | undefined {
+  const [q, ...rest] = request.questions ?? [];
+  const send = request.options.find((o) => o.kind === 'allow');
+  if (!q || rest.length || q.multiSelect || !send) return undefined;
+  const choices = q.choices ?? [];
+  if (!choices.length || choices.length > MAX_REPLY_CHOICES) return undefined;
+  if (choices.some((c) => !c.trim() || [...c].length > MAX_REPLY_LABEL)) return undefined;
+  return { requestId, optionId: send.id, questionId: q.id, choices };
+}
+
 /** The agent's last message in the latest turn, or undefined if it sent none. */
 export function lastReply(events: StoredEvent[]): string | undefined {
   let start = 0;

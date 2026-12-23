@@ -84,7 +84,7 @@ export interface LaunchOptions {
   /** The Android or Mac app instead of a browser. */
   platform?: Platform;
   /** The native apps' hub options. */
-  native?: Partial<Pick<HubOptions, 'deviceActual' | 'pushToken' | 'resolveHost' | 'onScreen' | 'shortcuts' | 'deviceSettings'>>;
+  native?: Partial<Pick<HubOptions, 'deviceActual' | 'pushToken' | 'resolveHost' | 'onScreen' | 'shortcuts' | 'servers' | 'deviceSettings'>>;
 }
 
 export async function launch(o: LaunchOptions = {}): Promise<Launched> {

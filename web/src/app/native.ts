@@ -125,6 +125,11 @@ export class NativeApp {
     if (this.kind === 'android') void this.call('on_screen', { session }).catch(() => {});
   }
 
+  /** The paired servers, which a notification's answer buttons send to with the app closed. Android only. */
+  servers(servers: { id: string; url: string }[]) {
+    if (this.kind === 'android') void this.call('servers', { servers }).catch(() => {});
+  }
+
   /** Launcher shortcuts on Android, the Dock menu on a Mac. */
   async shortcuts(items: ShortcutItem[]): Promise<boolean> {
     const r = await this.call<{ ok?: boolean } | null>('shortcuts', { items }).catch(() => null);

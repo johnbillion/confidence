@@ -1,6 +1,7 @@
 import { createSign } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import type { NotificationKind } from './generated/protocol.ts';
+import type { QuickReply } from './questions.ts';
 
 export interface PushNotification {
   title: string;
@@ -9,6 +10,7 @@ export interface PushNotification {
   /** Lets a device with several servers open the session on the right one. */
   serverId?: string;
   kind: NotificationKind;
+  reply?: QuickReply;
 }
 
 /** Firebase says this token will never work again, so the server forgets it. */
@@ -94,6 +96,13 @@ export class FcmSender implements PushSender {
     const data: Record<string, string> = { kind: n.kind, title: n.title, body: n.body };
     if (n.sessionId) data.sessionId = n.sessionId;
     if (n.serverId) data.serverId = n.serverId;
+    if (n.reply) {
+      // FCM data values are strings.
+      data.requestId = n.reply.requestId;
+      data.optionId = n.reply.optionId;
+      data.questionId = n.reply.questionId;
+      data.choices = JSON.stringify(n.reply.choices);
+    }
     const res = await this.fetchFn(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`, {
       method: 'POST',
       headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
