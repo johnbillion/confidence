@@ -701,7 +701,6 @@ function CopyButton({ text }: { text: string }) {
 
 function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: string; server: ServerState }) {
   const hub = useHub();
-  const [open, setOpen] = useState(false);
   switch (item.kind) {
     case 'user': {
       const outboxItem = server.outbox.find((o) => o.lane === sessionId && o.input.messageId === item.key.slice(2));
@@ -754,23 +753,24 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
       );
     case 'reasoning':
       return (
-        <button type="button" class="row reasoning" data-key={item.key} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? item.text : 'Thinking…'}
-        </button>
+        <details class="row reasoning" data-key={item.key}>
+          <summary>Thinking…</summary>
+          {item.text}
+        </details>
       );
     case 'tool':
       return (
         <div class="row" data-key={item.key}>
-          <button type="button" class={`tool${open ? ' open' : ''}${item.isError ? ' tool-error' : ''}`} data-testid="tool" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span class="tool-head">
+          <details class={`tool${item.isError ? ' tool-error' : ''}`} data-testid="tool">
+            <summary class="tool-head">
               {/* A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes. */}
               <span class="tool-state">{!item.done ? <span class="spinner" /> : item.isError ? <Icon name="error" size={16} /> : <span class="tool-dot" />}</span>
               <span class="ellipsis">
                 <ToolName name={item.name} title={item.title} />
               </span>
-            </span>
-            {open && item.output !== undefined && <pre class="tool-output">{item.output.slice(0, 4000)}</pre>}
-          </button>
+            </summary>
+            {item.output !== undefined && <pre class="tool-output">{item.output.slice(0, 4000)}</pre>}
+          </details>
         </div>
       );
     case 'files':
