@@ -17,6 +17,7 @@
     {"id": "fake-large", "name": "Fake large 2.1", "tier": "mostCapable", "tags": ["Security"]},
     {"id": "gpt-7-preview", "name": "GPT-7 Preview"}
   ],
+  "AgentUsage": [{"session": 42, "week": 18, "models": {"claude-opus-5-5": 23}}],
   "AgentInfo": [
     {
       "id": "claude",

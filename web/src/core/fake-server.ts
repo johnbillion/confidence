@@ -584,14 +584,14 @@ export class FakeServer implements Transport {
         return [
           {
             agents: [
-              { id: 'claude', name: 'Claude', available: true, models: [
+              { id: 'claude', name: 'Claude', available: true, defaultModel: 'sonnet', usage: { session: 42, week: 18, models: { opus: 23 } }, models: [
                   { id: 'fable', name: 'Fable 5.2', tier: 'mostCapable' },
                   { id: 'opus', name: 'Opus 5.6', tier: 'mostCapable', tags: ['Security'] },
                   { id: 'opus-5-5', name: 'Opus 5.5', tier: 'mostCapable' },
                   { id: 'sonnet', name: 'Sonnet 5.6', tier: 'balanced' },
                   { id: 'haiku', name: 'Haiku 5.5', tier: 'fast' },
                 ], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
-              { id: 'codex', name: 'Codex', available: true, models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
+              { id: 'codex', name: 'Codex', available: true, defaultModel: 'gpt-5', models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
             ],
           },
           null,

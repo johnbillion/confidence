@@ -144,7 +144,7 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
             </button>
           )}
         />
-        <AgentMenu config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
+        <AgentMenu onOpen={() => hub.refreshAgents(server.key)} config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
         <button type="button" class="pill" data-testid="schedule-picker" onClick={() => setScheduling(true)}>
           <Icon name="schedule" size={18} />
           {schedule ? describeChoice(schedule, schedule.afterSettled !== undefined ? settleTarget(server.sessions, schedule.afterSettled) : 'gone') : 'Start now'}
@@ -562,6 +562,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       </TopBar>
       <div class="pills">
         <AgentMenu
+          onOpen={() => hub.refreshAgents(server.key)}
           config={session.nextConfig ?? session.config}
           pending={!!session.nextConfig}
           agents={cachedAgents(state, server.key)}

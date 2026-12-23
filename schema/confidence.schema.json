@@ -88,6 +88,28 @@
         "name"
       ]
     },
+    "AgentUsage": {
+      "type": "object",
+      "description": "Account limit percentages used, omitted when unavailable.",
+      "properties": {
+        "session": {
+          "type": "number",
+          "minimum": 0
+        },
+        "week": {
+          "type": "number",
+          "minimum": 0
+        },
+        "models": {
+          "type": "object",
+          "description": "Model-specific weekly percentages, keyed by model id.",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
     "AgentInfo": {
       "type": "object",
       "properties": {
@@ -105,6 +127,13 @@
           "items": {
             "$ref": "#/$defs/AgentModel"
           }
+        },
+        "defaultModel": {
+          "type": "string",
+          "description": "Resolved default model id, when reported by the agent."
+        },
+        "usage": {
+          "$ref": "#/$defs/AgentUsage"
         },
         "efforts": {
           "type": "array",

@@ -426,6 +426,12 @@ export class Hub {
     });
   }
 
+  refreshAgents(key: string) {
+    this.engines.get(key)?.request('agents.list', {}, (r) => {
+      if (r.ok && r.output) this.setPref(`agents:${key}`, JSON.stringify(r.output));
+    });
+  }
+
   private welcomed(key: string, welcome: WelcomeMessage) {
     const row = this.rows.get(key);
     if (row && welcome.serverName !== row.name) {
@@ -435,9 +441,7 @@ export class Hub {
     }
     this.setPrefNow(`deviceId:${key}`, welcome.deviceId);
     // Agents are cached so a session can be configured while offline.
-    this.engines.get(key)?.request('agents.list', {}, (r) => {
-      if (r.ok && r.output) this.setPref(`agents:${key}`, JSON.stringify(r.output));
-    });
+    this.refreshAgents(key);
     this.refreshSettingsNow(key);
     this.reportDevice(key);
     void this.o.pushToken?.().then((push) => {

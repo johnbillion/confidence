@@ -35,11 +35,22 @@ export type AgentModel = {
   tags?: string[];
 };
 
+/** Account limit percentages used, omitted when unavailable. */
+export type AgentUsage = {
+  session?: number;
+  week?: number;
+  /** Model-specific weekly percentages, keyed by model id. */
+  models?: Record<string, number>;
+};
+
 export type AgentInfo = {
   id: string;
   name: string;
   available: boolean;
   models: AgentModel[];
+  /** Resolved default model id, when reported by the agent. */
+  defaultModel?: string;
+  usage?: AgentUsage;
   efforts: string[];
   canSteer: boolean;
   canFork: boolean;
@@ -1142,6 +1153,28 @@ export const schemaTypes: Record<string, unknown> = {
       "name"
     ]
   },
+  "AgentUsage": {
+    "type": "object",
+    "description": "Account limit percentages used, omitted when unavailable.",
+    "properties": {
+      "session": {
+        "type": "number",
+        "minimum": 0
+      },
+      "week": {
+        "type": "number",
+        "minimum": 0
+      },
+      "models": {
+        "type": "object",
+        "description": "Model-specific weekly percentages, keyed by model id.",
+        "additionalProperties": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  },
   "AgentInfo": {
     "type": "object",
     "properties": {
@@ -1159,6 +1192,13 @@ export const schemaTypes: Record<string, unknown> = {
         "items": {
           "$ref": "#/$defs/AgentModel"
         }
+      },
+      "defaultModel": {
+        "type": "string",
+        "description": "Resolved default model id, when reported by the agent."
+      },
+      "usage": {
+        "$ref": "#/$defs/AgentUsage"
       },
       "efforts": {
         "type": "array",
