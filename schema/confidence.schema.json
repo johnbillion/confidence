@@ -155,6 +155,11 @@
           "type": "integer",
           "description": "When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window."
         },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How long the window lasts, such as five hours or a week. With `resetsAt`, clients show whether usage is ahead of or behind the time gone. Absent when unknown."
+        },
         "label": {
           "type": "string",
           "description": "Only for a window of its own for some models, such as `Opus`."

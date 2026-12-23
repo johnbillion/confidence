@@ -18,8 +18,8 @@
     {"id": "gpt-7-preview", "name": "GPT-7 Preview"}
   ],
   "AgentUsageWindow": [
-    {"period": "periodic", "percent": 42, "resetsAt": 1766199600000},
-    {"period": "weekly", "percent": 23, "resetsAt": 1766534400000, "label": "Opus", "models": ["claude-opus-5-5"]},
+    {"period": "periodic", "percent": 42, "resetsAt": 1766199600000, "durationMs": 18000000},
+    {"period": "weekly", "percent": 23, "resetsAt": 1766534400000, "durationMs": 604800000, "label": "Opus", "models": ["claude-opus-5-5"]},
     {"period": "weekly", "percent": 0}
   ],
   "AgentUsage": [
