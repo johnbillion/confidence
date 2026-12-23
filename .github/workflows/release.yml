@@ -35,9 +35,11 @@ jobs:
           # The Mac's version allows only numbers, and its build number has to go up with each
           # release. This is the same sum Tauri uses for the Android version code.
           code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "core=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}" >> "$GITHUB_OUTPUT"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "core=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            echo "code=$code"
+          } >> "$GITHUB_OUTPUT"
         env:
           TAG: ${{ github.ref_name }}
 
