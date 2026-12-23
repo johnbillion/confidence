@@ -864,8 +864,42 @@ function ToolState({ working, search = false, isError = false }: { working: bool
 
 const isWebSearch = (name: string) => name.toLowerCase() === 'websearch';
 
+/** A fast agent moves on quicker than its activity line can be read. */
+const ACTIVITY_LINE_MS = 2_000;
+
+/** Follows `value`, a JSON value, but changes at most once every `ms`. Values that come and go in between are skipped. */
+function useAtMostEvery<T>(value: T, ms: number): T {
+  const [shown, setShown] = useState(value);
+  const changedAt = useRef(performance.now());
+  // Compared by content, so a re-render with the same content doesn't count as a change.
+  const next = JSON.stringify(value);
+  const current = JSON.stringify(shown);
+  useEffect(() => {
+    if (next === current) return;
+    const show = () => {
+      changedAt.current = performance.now();
+      setShown(value);
+    };
+    const wait = changedAt.current + ms - performance.now();
+    if (wait <= 0) return show();
+    const t = setTimeout(show, wait);
+    return () => clearTimeout(t);
+  }, [next, current, ms]);
+  return shown;
+}
+
+/** Only what the activity line shows, so nothing else holds back its next change. */
+function activityLine({ working, summary, failed, plan }: ActivityGroup) {
+  return {
+    working: typeof working === 'object' ? { name: working.name, title: working.title } : working,
+    summary: working ? '' : summary,
+    failed,
+    plan,
+  };
+}
+
 function Activity({ group }: { group: ActivityGroup }) {
-  const { working, plan } = group;
+  const { working, summary, failed, plan } = useAtMostEvery(activityLine(group), ACTIVITY_LINE_MS);
   return (
     <div class="row row-agent" data-key={group.key}>
       <details class="activity" data-testid="activity">
@@ -873,7 +907,7 @@ function Activity({ group }: { group: ActivityGroup }) {
           <span class="sr-only">Agent activity:</span>
           <ToolState working={!!working} search={typeof working === 'object' && isWebSearch(working.name)} />
           <span class="ellipsis" data-testid="activity-text">
-            {working === 'thinking' ? 'Thinking…' : working ? <ToolName name={working.name} title={working.title} /> : group.summary}
+            {working === 'thinking' ? 'Thinking…' : working ? <ToolName name={working.name} title={working.title} /> : summary}
           </span>
           {plan && (
             <span class="activity-count" data-testid="activity-plan">
@@ -881,9 +915,9 @@ function Activity({ group }: { group: ActivityGroup }) {
               {plan.done} of {plan.total}
             </span>
           )}
-          {group.failed > 0 && (
+          {failed > 0 && (
             <span class="activity-count error-text" data-testid="activity-failed">
-              {group.failed} failed
+              {failed} failed
             </span>
           )}
           <Icon name="dropDown" size={16} class="activity-arrow" />

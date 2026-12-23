@@ -281,6 +281,9 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
   - the number of failed calls ("2 failed") in `error`, if any failed
   - an arrow that turns over when the bubble is open
 
+  The line changes at most once every 2 seconds, so it can be read while a fast agent works. What
+  came and went in between is skipped. The list inside is always up to date.
+
   Open, it is the full agent message width and lists each item in order, with only the latest plan.
   An agent or user message, a question, a permission request or a centred item ends the group.
 - **Links:** plain URLs become links everywhere in the chat: your messages, agent messages
