@@ -708,6 +708,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] Security headers on every HTTP response, errors included: a CSP with `default-src 'none'`, no inline scripts or styles, Trusted Types for script URLs (one `confidence` policy, which allows only jsQR's script), and `*.ts.net:*` so other servers on any port can be reached; HSTS (two years, no preload, since `ts.net` isn't ours); `X-Frame-Options`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy`, a `Permissions-Policy` that allows only camera, clipboard writes and sharing, `nosniff` and `no-referrer`. The Tauri CSP also refuses plugins, frames, `<base>` and form posts
 1. [x] `/ws?client=web` gives the browser the device id `<node id>:web`
 1. [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
+1. [x] A new session's first reply shows without leaving the session: the screen subscribes before `sessions.create` has run, the server refuses a subscription to a session that doesn't exist yet, so the client subscribes again once the create succeeds. The fake server refuses it too
 1. [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
 1. [x] Coverage test for reversible, create and permanent operations (`web/test/scenario-coverage.test.ts`)
 1. Tracked in [Test persistence against IndexedDB itself](https://github.com/johnbillion/confidence/issues/104).

@@ -171,6 +171,10 @@ export class FakeServer implements Transport {
         this.send(c, { type: 'pong', nonce: m.nonce });
         return;
       case 'subscribe':
+        if (!this.sessions.has(m.sessionId)) {
+          this.send(c, { type: 'error', error: { code: 'not_found', message: `No session with id ${m.sessionId}` } });
+          return;
+        }
         c.subscriptions.add(m.sessionId);
         for (const e of this.events.get(m.sessionId) ?? []) if (e.sequence > m.afterSequence) this.send(c, { type: 'sessionEvent', event: e });
         return;

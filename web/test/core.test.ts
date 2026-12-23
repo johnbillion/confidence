@@ -149,6 +149,18 @@ test("attachments: sent files show on the message from the server's event", () =
   assert.deepEqual(users[0]!.kind === 'user' && users[0]!.attachments, [{ name: 'f-3.txt', mimeType: 'text/plain', size: 42 }]);
 });
 
+test("new session: the agent's first reply shows on the screen that was open before the session existed", () => {
+  const { e, clock } = engine();
+  e.start(Network.online);
+  clock.runDue();
+  e.subscribe('s-4');
+  clock.runDue();
+  e.submit('sessions.create', { sessionId: 's-4', prompt: 'hello', messageId: 'm-s-4' });
+  clock.runDue();
+  const replies = buildSessionView(e.cache.events('s', 's-4'), [], 's-4').items.filter((i) => i.kind === 'assistant');
+  assert.equal(replies.length, 1);
+});
+
 for (const [name, version, newer] of [
   ['the same major version is not newer', PROTOCOL_VERSION, false],
   ['an older major version is not newer', PROTOCOL_VERSION - 1, false],

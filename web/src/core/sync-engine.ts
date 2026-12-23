@@ -648,6 +648,8 @@ export class SyncEngine {
     // Show the new state at once instead of waiting for the next list refresh.
     const session = (r.output as { session?: Session } | undefined)?.session;
     if (session && typeof session === 'object' && typeof session.id === 'string') this.cache.putSession(this.serverKey, session);
+    // The server refuses a subscription to a session that doesn't exist yet, so a new session's screen subscribes again once it does.
+    if (r.ok && item.op === 'sessions.create' && this.subscriptions.has(this.laneFor(item.input))) this.sendSubscribe(this.laneFor(item.input));
     if (r.ok && r.undo) {
       if (item.undoRequested) this.submit('undo.run', { undoId: r.undo.undoId });
       else this.emit('onUndoOffer', { commandId: item.commandId, entry: r.undo });
