@@ -1113,10 +1113,13 @@ await run('models select their agent, show named defaults and account usage once
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
 });
 
-await run('home shows each agent’s usage left and its pace, with reset times, and reads it again when a turn ends', async (t) => {
+/** A usage bar entry's name and rings, without its detail lines. */
+const rings = (e: Element) => `${e.querySelector('.usage-agent')!.textContent}${e.querySelector('.usage-windows')!.textContent}`;
+
+await run('home shows each agent’s usage left and its pace, with time to each reset, and reads it again when a turn ends', async (t) => {
   await home(t);
   await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));
-  const entries = () => allTestIds('usage-entry').map((e) => e.querySelector('summary')!.textContent);
+  const entries = () => allTestIds('usage-entry').map(rings);
   assert.deepEqual(entries(), ['Claude58%Session82%Week', 'Codex95%Week']);
   const claude = allTestIds('usage-entry')[0]!;
   assert.ok(claude.classList.contains('usage-brand-claude'));
@@ -1126,10 +1129,10 @@ await run('home shows each agent’s usage left and its pace, with reset times, 
   assert.equal(claude.querySelectorAll('.usage-pace').length, 2);
   assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-brand-codex'));
   const lines = [...claude.querySelectorAll('li')].map((l) => l.textContent ?? '');
-  assert.equal(lines.length, 3);
-  assert.match(lines[0]!, /^Session: 58% left, under pace, resets /);
-  // No reset time or length, so no pace.
-  assert.match(lines[2]!, /^Opus week: 77% left$/);
+  // The rings show what is left of the session and week, so only the Opus week's line says it.
+  assert.deepEqual(lines, ['Session: under pace, resets in 2 hours', 'Week: under pace, resets in 3 days', 'Opus week: 77% left']);
+  assert.match(claude.querySelector('time')!.getAttribute('title')!, /^(Today|Tomorrow), /);
+  assert.equal(claude.querySelector('details, summary, button'), null);
 
   t.server.codexWeek = 95;
   await startSession('use some more');
@@ -1150,7 +1153,7 @@ await run('home shows space free in the server’s temporary folder, and reads i
   back();
   const entry = await eventually(() => {
     const e = byTestId('storage-entry');
-    assert.equal(e.querySelector('summary')!.textContent, 'Temp25%Quota');
+    assert.equal(rings(e), 'Temp25%Quota');
     return e;
   });
   assert.equal(entry.querySelector('.usage-window')!.getAttribute('aria-label'), 'Quota: 25% free');
@@ -1163,7 +1166,7 @@ await run('home shows space free in the server’s temporary folder, and reads i
   await startSession('fill the disk');
   await said('fill the disk');
   back();
-  await eventually(() => assert.equal(byTestId('storage-entry').querySelector('summary')!.textContent, 'Temp0%Quota'));
+  await eventually(() => assert.equal(rings(byTestId('storage-entry')), 'Temp0%Quota'));
   assert.ok(byTestId('storage-entry').classList.contains('usage-full'));
 });
 

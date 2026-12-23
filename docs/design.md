@@ -266,8 +266,10 @@ Connection and version banners run full width under the top bar, as today:
 
 ### Usage bar
 
-One small disclosure per agent shows its SemiBold name and one 44 px circular usage ring per
-reported account window (Session, then Week). Figures count down: a 3 px arc starts at twelve
+One small card per agent shows its SemiBold name, below it one 44 px circular usage ring per
+reported account window (Session, then Week), and below those a line per window. Cards are
+always open, with no toggle. They sit in two equal columns when both can be at least 140 px
+wide, else one, and cards in a row share its height. Figures count down: a 3 px arc starts at twelve
 o'clock and runs clockwise for the percentage left, clamped to 0–100, so it shrinks back
 towards twelve as the window is used. The percentage left is inside in 12 px tabular figures,
 with an 11 px window label below. If only model windows are reported, show the fullest window
@@ -276,23 +278,25 @@ with its label.
 When the window's length and reset time are known, a 2 px round-capped tick in the entry's
 text colour crosses the ring at what would be left if usage kept step with the time gone. An
 arc that stops short of the tick is over pace; one that runs past it is under pace. Within 5
-points of the tick is on pace. The label and the opened detail say "On pace", "Under pace" or
+points of the tick is on pace. The label and the window's line say "On pace", "Under pace" or
 "Over pace".
 
 The Claude brand role is rusty orange (#C15F3C light, #E49B7E dark); the Codex role is black
 (#000000 light, #FFFFFF dark). Other agents use primary. Tracks use outlineVariant. These
 brand roles remain fixed when Android supplies dynamic base colours. Entries use extraSmall
-shape, surfaceContainerHigh and onSurfaceVariant text. Tapping or keyboard activation opens
-every window with reset times, including model windows; hovering shows the same tooltip.
-At 90% the entry uses the waiting container tone, and at 100% errorContainer and
+shape, surfaceContainerHigh and onSurfaceVariant text. The lines list every window, including
+model windows, with its pace and the time to its reset, such as "Session: under pace, resets
+in 2 hours" (minutes under an hour, hours under a day, else days, each rounded); hovering the
+time shows the day and clock time. A window with a ring doesn't repeat its percentage; one
+without, such as "Opus week: 77% left", says it. At 90% the entry uses the waiting container tone, and at 100% errorContainer and
 onErrorContainer, preserving brand arcs. Agents without usage have no entry.
 
 After the agents, a "Temp" entry shows the server's temporary folder with one ring labelled
 "Quota" when the user's disk quota is the limit, or "Disk" when free space on the volume is.
 Like agent usage it counts down: the arc and figure show the percentage free. It uses primary
 for the arc, has no pace tick, and takes the same 90% and 100% tones from the space used.
-Opening it shows "/tmp: 0.4 GB free of 6.0 GB" and which limit applies. With no agent usage, no update and no storage read
-yet, the bar is gone.
+Its lines say "/tmp: 0.4 GB free of 6.0 GB" and which limit applies. With no agent usage, no
+update and no storage read yet, the bar is gone.
 
 When the server has found a newer agent version, a full-width row per agent sits above the
 usage entries, with the same shape, colours and type size: "Codex 0.180.0 is available" in
