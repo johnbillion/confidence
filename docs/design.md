@@ -214,10 +214,12 @@ title, joined with " · ".
   monospace. The chip's label is the tool's title, else its name. An MCP tool
   (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
   word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
+  Tool output uses a native disclosure; its summary toggles it with a tap, Enter or Space.
 - **File changes:** a `medium` card with "Changed n files" and one monospace line per file.
 - **Plan:** a `large` card with "Plan" and "done of total", a progress bar, then the entries. The
   entry in progress is SemiBold and finished entries are dimmed.
-- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`.
+- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`. Reasoning uses a
+  native disclosure labelled "Thinking…", with the text below it when expanded.
 - **Status notes** ("Waiting for you.", fork notes): a `medium` block in `surfaceContainerHigh`,
   with text in `onSurfaceVariant`.
 

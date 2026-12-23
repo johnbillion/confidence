@@ -1201,3 +1201,28 @@ await run('pinning a session reorders it immediately offline and Undo cancels th
  await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('newer session')));
  t.network.set(Network.online);await settle();assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
 });
+
+
+await run('native chat disclosures keep their open state as content streams', async (t) => {
+  await startSession('disclosures');
+  await said('disclosures');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'reasoning', itemId: 'reason-1', text: 'Considering the files' });
+  t.server.emit(id, { type: 'toolCall', itemId: 'tool-1', name: 'Bash', title: 'List files' });
+  const tool = await eventually(() => byTestId('tool')) as HTMLDetailsElement;
+  const reasoning = screen.getByText('Thinking…').parentElement as HTMLDetailsElement;
+  assert.equal(tool.tagName, 'DETAILS');
+  assert.equal(reasoning.tagName, 'DETAILS');
+  assert.equal(tool.open, false);
+  assert.equal(reasoning.open, false);
+  // Set the browser-owned state; happy-dom does not implement native summary activation.
+  tool.open = true;
+  reasoning.open = true;
+  t.server.emit(id, { type: 'reasoningDelta', itemId: 'reason-1', delta: ' carefully' });
+  t.server.emit(id, { type: 'toolResult', itemId: 'tool-1', output: 'files listed', isError: true });
+  await eventually(() => assert.equal(tool.querySelector('pre')?.textContent, 'files listed'));
+  assert.equal(tool.open, true);
+  assert.equal(reasoning.open, true);
+  assert.match(reasoning.textContent ?? '', /Considering the files carefully/);
+  assert.equal(tool.classList.contains('tool-error'), true);
+});

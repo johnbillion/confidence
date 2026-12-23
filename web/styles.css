@@ -1657,6 +1657,17 @@ button.filter-chip:hover {
   white-space: pre-wrap;
 }
 
+.reasoning > summary,
+.tool > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.reasoning > summary::-webkit-details-marker,
+.tool > summary::-webkit-details-marker {
+  display: none;
+}
+
 .tool {
   display: inline-block;
   max-width: 100%;
@@ -1671,7 +1682,7 @@ button.filter-chip:hover {
   text-align: left;
 }
 
-.tool.open {
+.tool[open] {
   display: block;
   width: 100%;
 }
