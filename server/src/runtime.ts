@@ -149,7 +149,9 @@ export class Runtime {
     const host: AgentHost = {
       emit: (body, ref) => {
         if (self && !isCurrent(self)) return;
-        if (!run.turnActive && body.type !== 'agentState' && body.type !== 'notice') {
+        // A tool result finishes a call from an earlier turn (Codex reports a long command's end after
+        // its turn failed), so it doesn't start one.
+        if (!run.turnActive && body.type !== 'agentState' && body.type !== 'notice' && body.type !== 'toolResult') {
           // The agent started work by itself (for example a steered message became its own turn).
           run.turnActive = true;
           run.turnId = newId('turn-');
@@ -269,8 +271,14 @@ export class Runtime {
     if (run.turnActive) {
       if (!queue && run.adapter?.canSteer && !session.nextConfig) {
         this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered', ...files });
-        await run.adapter.steer(prompt, messageId);
-        return 'steered';
+        try {
+          await run.adapter.steer(prompt, messageId);
+          return 'steered';
+        } catch (e) {
+          this.emit(sessionId, { type: 'notice', level: 'error', text: `Couldn't steer the running turn: ${(e as Error).message}. The message is queued for when the turn ends.` });
+          run.queue.push({ text: prompt, messageId });
+          return 'queued';
+        }
       }
       this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'queued', ...files });
       run.queue.push({ text: prompt, messageId });
@@ -371,7 +379,7 @@ export class Runtime {
     const session = this.session(sessionId);
     // A queued message is the answer already, so the question doesn't wait for one.
     const question = outcome === 'completed' && !run.queue.length ? this.questionAsked(sessionId) : undefined;
-    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : this.restingStatus(run));
+    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : outcome === 'failed' ? 'error' : this.restingStatus(run));
     await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome, question)).catch(() => {});
     const next = run.queue.shift();
     if (next && outcome !== 'interrupted') {
@@ -506,7 +514,8 @@ export class Runtime {
     for (const a of hello.approvals) {
       run.approvals.set(a.id, { request: a.request, resolve: (answer) => agent.answer(a.id, answer), reject: (e) => agent.answer(a.id, undefined, e.message) });
     }
-    this.setStatus(id, run.approvals.size || (!run.turnActive && this.stillAsking(id)) ? 'waiting' : run.turnActive ? 'running' : this.restingStatus(run));
+    const resting = session.status === 'error' ? 'error' : this.restingStatus(run);
+    this.setStatus(id, run.approvals.size || (!run.turnActive && this.stillAsking(id)) ? 'waiting' : run.turnActive ? 'running' : resting);
     const host = this.host(id, run) as AgentHost & { bind(a: AgentAdapter): void };
     host.bind(agent);
     agent.bind(host);

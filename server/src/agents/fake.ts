@@ -10,6 +10,10 @@ export type FakeStep =
   | { text: string; chunks?: number }
   | { reasoning: string }
   | { tool: string; input?: unknown; output?: string; isError?: boolean }
+  /** A result for a tool call with this item id, for example one from an earlier turn. */
+  | { toolResult: string; output?: string }
+  /** Steering fails with this message from now on. */
+  | { refuseSteer: string }
   | { fileChange: FileChange[] }
   | { plan: PlanEntry[] }
   | { approval: string }
@@ -56,6 +60,7 @@ export class FakeAgent implements AgentAdapter {
   private abort: AbortController | null = null;
   private ignoreInterrupt = false;
   private readonly steered: string[] = [];
+  private steerError: string | undefined;
 
   constructor(host: AgentHost, options: FakeOptions) {
     this.host = host;
@@ -79,6 +84,7 @@ export class FakeAgent implements AgentAdapter {
   }
 
   async steer(text: string): Promise<void> {
+    if (this.steerError) throw new Error(this.steerError);
     fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config, steered: true });
     this.steered.push(text);
   }
@@ -106,6 +112,10 @@ export class FakeAgent implements AgentAdapter {
           this.host.emit({ type: 'toolCall', itemId, name: step.tool, ...(step.input !== undefined ? { input: step.input } : {}) });
           await sleep(delay);
           this.host.emit({ type: 'toolResult', itemId, ...(step.output !== undefined ? { output: step.output } : {}), ...(step.isError ? { isError: true } : {}) });
+        } else if ('toolResult' in step) {
+          this.host.emit({ type: 'toolResult', itemId: step.toolResult, ...(step.output !== undefined ? { output: step.output } : {}) });
+        } else if ('refuseSteer' in step) {
+          this.steerError = step.refuseSteer;
         } else if ('fileChange' in step) {
           this.host.emit({ type: 'fileChange', itemId: newId('fc-'), changes: step.fileChange });
         } else if ('plan' in step) {
