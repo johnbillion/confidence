@@ -11,6 +11,7 @@ import type { AgentConfig, AgentInfo, Project, Session } from './generated/proto
 import { Settings, settingDefinitions } from './settings.ts';
 import { Terminals } from './terminals.ts';
 import { Runtime } from './runtime.ts';
+import { readUsageReset } from './usage-limits.ts';
 import { Scheduler } from './scheduler.ts';
 import { removeSessionAttachments } from './attachments.ts';
 import { Dispatcher } from './ops/dispatch.ts';
@@ -32,6 +33,7 @@ export interface AppOptions {
   push?: PushSender;
   notificationTiming?: Partial<NotificationTiming>;
   clock?: Clock;
+  usageReset?: typeof readUsageReset;
   eventLog?: Partial<EventLogOptions>;
   /** Replace the agent list (tests). */
   agents?: Map<string, AgentFactory>;
@@ -55,6 +57,7 @@ export class App {
   readonly push: PushSender;
   readonly tailscale: Tailscale;
   readonly clock: Clock;
+  readonly usageReset: typeof readUsageReset;
   readonly agents: Map<string, AgentFactory>;
   readonly localToken: string;
   /** Token -> session id, for the CLI and MCP server running inside agent sessions. */
@@ -76,6 +79,7 @@ export class App {
   constructor(o: AppOptions) {
     this.config = o.config;
     this.clock = o.clock ?? systemClock;
+    this.usageReset = o.usageReset ?? readUsageReset;
     this.tailscale = o.tailscale;
     this.push = o.push ?? new FcmSender(paths(o.config).firebaseKey);
     this.notifications = new Notifications(

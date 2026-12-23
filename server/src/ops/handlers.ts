@@ -106,16 +106,22 @@ function checkAfterSettled(app: App, targetId: string, sessionId: string, projec
   }
 }
 
-function buildSchedule(
+async function buildSchedule(
   app: App,
   input: ScheduleInput,
   repeat: ScheduleRepeat,
   prompt: string,
   attachments: Attachment[],
-  session: { id: string; projectId?: string },
+  session: { id: string; projectId?: string; config: AgentConfig },
   lastRunAt?: number,
-): StoredSchedule {
+): Promise<StoredSchedule> {
   if (input.runAt !== undefined && !Number.isSafeInteger(input.runAt)) throw invalid('Give the run time in milliseconds');
+  if (input.afterUsageReset !== undefined) {
+    if (input.runAt !== undefined || input.afterSettled !== undefined || input.recurrence) throw invalid('Usage reset schedules run once, with no other timing condition');
+    try {
+      input = { ...input, runAt: await app.usageReset(session.config.agent, input.afterUsageReset, app.clock.now()) };
+    } catch (e) { throw invalid((e as Error).message); }
+  }
   if (input.afterSettled !== undefined) {
     if (input.runAt !== undefined || input.recurrence) throw invalid('A schedule that waits for a session to be settled runs once, with no time');
     checkAfterSettled(app, input.afterSettled, session.id, session.projectId);
@@ -270,7 +276,7 @@ export const handlers: Handlers = {
     await app.requireAgent(effective.agent);
     // Checked before anything is saved.
     const projectRef = project.kind === 'project' ? { projectId: project.id } : {};
-    const timing = schedule ? buildSchedule(app, schedule, schedule.repeat ?? 'newSession', prompt, [], { id: sessionId, ...projectRef }) : undefined;
+    const timing = schedule ? await buildSchedule(app, schedule, schedule.repeat ?? 'newSession', prompt, [], { id: sessionId, ...projectRef, config: effective }) : undefined;
     const now = app.clock.now();
     const saved = saveAttachments(app.attachmentsPath, sessionId, files);
     const record: SessionRecord = {
@@ -345,7 +351,7 @@ export const handlers: Handlers = {
       if (repeat === 'newSession' && schedule.recurrence && !pending) throw invalid('Only a session that has not started yet can start a new session for each run. Repeat in this session instead.');
       const text = prompt ?? before?.prompt;
       if (text === undefined || (!text.trim() && !before?.attachments?.length)) throw invalid('Type a message to schedule');
-      const next = buildSchedule(app, schedule, repeat, text, before?.attachments ?? [], s, before?.lastRunAt);
+      const next = await buildSchedule(app, schedule, repeat, text, before?.attachments ?? [], { ...s, config: s.nextConfig ?? s.config }, before?.lastRunAt);
       app.store.updateSession(sessionId, { schedule: next });
       // The timer only knows times, so a session that is already settled is handled here.
       if (next.afterSettled && app.scheduler.isDue(next, app.clock.now())) await app.scheduler.runNow(sessionId);

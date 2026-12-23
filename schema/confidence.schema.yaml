@@ -191,9 +191,16 @@ $defs:
     description: "`newSession` starts a new session for each run. `sameSession` sends the prompt to the same session each time."
     enum: [newSession, sameSession]
 
+  UsagePeriod:
+    type: string
+    enum: [periodic, weekly]
+
   ScheduleInput:
     type: object
     properties:
+      afterUsageReset:
+        $ref: '#/$defs/UsagePeriod'
+        description: Resolve the current subscription usage reset for the selected agent and save a one-off runAt. Also waits for other exhausted windows. Requires a known future reset; mutually exclusive with runAt, afterSettled and recurrence.
       runAt:
         type: integer
         description: When to send the prompt, in milliseconds since the epoch. Absent or in the past means now.
