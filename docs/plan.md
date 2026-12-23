@@ -405,6 +405,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] App: session lists show no Unsettled tag, since the green check already says it (screen readers still get it)
 1. [x] App: the Waiting status icon shakes every few seconds
 1. [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
+1. [x] Sessions in `background` say what they wait for: `wait_for_tasks` takes `reason: build` and `reason: test` as well as `ci`, and running subagents are counted without the agent saying. The status stays `background`, and the session's `waitingFor` text ("tests and 2 subagents") is written by the server, so a new type of work needs no new status and no client change. CI still has its own status and wins over the rest
 1. Tracked in [Make sessions waiting on background work more visually distinct](https://github.com/johnbillion/confidence/issues/80).
 1. [x] CONTRIBUTING: stop the emulator after the UI tests, since one left running holds up a server restart
 1. [x] Stop a turn; force stop if the agent does not confirm within about 2 s

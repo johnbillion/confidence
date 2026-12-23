@@ -1402,6 +1402,21 @@ await run('background work has a distinct row shape, explicit label and explanat
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
 });
 
+await run('background work the server can name is named in the row, subtitle and note, and follows changes', async (t) => {
+  await home(t);
+  const session = { id: 'named-test', title: 'Reviewing', status: 'background' as const, waitingFor: 'tests and 2 subagents', config: { agent: 'fake' }, createdAt: 1, lastActivityAt: 1, lastSequence: 0 };
+  t.server.sessions.set(session.id, session);
+  t.server.announceChanged('sessions');
+  const row = await eventually(() => byTestId('session-row'));
+  assert.equal(row.querySelector('.status-tag')?.textContent, 'Waiting for tests and 2 subagents');
+  fireEvent.click(row.querySelector('.session-row-main')!);
+  await eventually(() => byTestId('background-note'));
+  assert.equal(byTestId('background-note').textContent, 'Waiting for tests and 2 subagents. The agent will continue when that finishes.');
+  t.server.sessions.set(session.id, { ...session, waitingFor: 'a subagent' });
+  t.server.announceChanged('sessions');
+  await eventually(() => assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting for a subagent')));
+});
+
 await run('session rows show bounded prompt and activity previews',async(t)=>{
  await home(t);t.server.sessions.set('preview',{id:'preview',title:'API work',status:'running',config:{agent:'fake'},createdAt:1,lastActivityAt:1,lastSequence:0,lastPrompt:'Build a health endpoint',activity:'Running tests'});t.server.announceChanged('sessions');
  const preview=await eventually(()=>byTestId('session-preview'));assert.ok(preview.textContent?.includes('Build a health endpoint'));assert.ok(preview.textContent?.includes('Running tests'));assert.equal(preview.children.length,2);

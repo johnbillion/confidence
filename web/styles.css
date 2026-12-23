@@ -2728,7 +2728,7 @@ button.media-thumb img {
 
 /* Background work has a segmented square rather than Running’s circle. */
 .shape-background { border-radius: 28%; outline: 2px dashed currentColor; outline-offset: -3px; }
-.tone-background .status-tag { font-weight: 700; }
+.tone-background .status-tag { font-weight: 700; max-width: 9.5rem; text-align: center; }
 .top-bar-subtitle .icon { vertical-align: middle; }
 
 .session-preview { display: flex; flex-direction: column; height: 2.6em; line-height: 1.3; font-size: 12px; margin-top: 4px; overflow: hidden; }

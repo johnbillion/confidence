@@ -233,6 +233,18 @@ test('a session whose agent session was lost replays its history to the new agen
   }
 });
 
+test('what a session waits for survives a server restart', async () => {
+  let s = await startServer({ agentHosts: true });
+  try {
+    const id = await create(s, script([{ background: true, waitingFor: '2 subagents' }, { text: 'Waiting for them.' }]));
+    await waitUntil(() => s.app.runtime.waitingFor(id) === '2 subagents');
+    s = await restart(s);
+    await waitUntil(() => s.app.runtime.waitingFor(id) === '2 subagents');
+  } finally {
+    await s.close();
+  }
+});
+
 test('a CI wait survives a server restart and settling stops its host', async () => {
   let s = await startServer({ agentHosts: true });
   try {
