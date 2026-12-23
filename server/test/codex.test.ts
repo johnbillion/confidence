@@ -90,3 +90,34 @@ test('an MCP tool call is named as Claude names them, so the clients show it the
   });
   assert.deepEqual(events.map((e) => e.type === 'toolCall' && e.name), ['mcp__confidence_session__wait_for_tasks']);
 });
+
+test('an error that ends the turn shows once, as the failed turn, not also as a notice', () => {
+  const events: EventBody[] = [];
+  const ended: [string, string | undefined][] = [];
+  const host = {
+    emit: (e: EventBody) => void events.push(e),
+    requestApproval: () => Promise.reject(new Error('not used')),
+    turnEnded: (outcome: string, error?: string) => void ended.push([outcome, error]),
+    backgroundWork: () => {},
+    titled: () => {},
+    exited: () => {},
+    log: () => {},
+  } satisfies AgentHost;
+  const agent = new CodexAgent(host);
+  const notify = (method: string, params: unknown) => (agent as unknown as { onNotification(m: string, p: unknown): void }).onNotification(method, params);
+  const cap = 'You hit your spend cap set by the owner of your workspace.';
+
+  notify('error', { turnId: 't-1', error: { message: 'Reconnecting 1/5' }, willRetry: true });
+  notify('error', { turnId: 't-1', error: { message: cap }, willRetry: false });
+  notify('turn/completed', { turn: { id: 't-1', status: 'failed', error: { message: cap } } });
+  assert.deepEqual(events, [{ type: 'notice', level: 'error', text: 'Reconnecting 1/5' }]);
+  assert.deepEqual(ended, [['failed', cap]]);
+
+  // A failed turn without its own message takes the held one.
+  events.length = 0;
+  ended.length = 0;
+  notify('error', { turnId: 't-2', error: { message: cap }, willRetry: false });
+  notify('turn/completed', { turn: { id: 't-2', status: 'failed' } });
+  assert.deepEqual(events, []);
+  assert.deepEqual(ended, [['failed', cap]]);
+});

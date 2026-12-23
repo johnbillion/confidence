@@ -26,6 +26,8 @@ export class CodexAgent implements AgentAdapter {
   private closing = false;
   private cwd = '';
   private titling = false;
+  /** A final error Codex sent before the failed `turn/completed` that repeats it. */
+  private turnError: string | undefined;
   /** Side threads that write a title, by thread id: the reply so far and what to call when done. */
   private readonly side = new Map<string, { text: string; done: () => void }>();
 
@@ -52,6 +54,8 @@ export class CodexAgent implements AgentAdapter {
     rpc.onNotification((method, params) => this.onNotification(method, params));
     rpc.onExited((detail) => {
       if (this.rpc !== rpc || this.closing) return;
+      if (this.turnError) this.host.emit({ type: 'notice', level: 'error', text: this.turnError });
+      this.turnError = undefined;
       this.host.exited(`Codex ${detail}${rpc.stderr ? `: ${rpc.stderr.trim().split('\n').pop()}` : ''}`);
     });
     rpc.onRequest('item/commandExecution/requestApproval', async (p) => {
@@ -193,7 +197,12 @@ export class CodexAgent implements AgentAdapter {
         return;
       case 'turn/completed': {
         const status = p.turn.status as string;
-        this.host.turnEnded(status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed', p.turn.error?.message);
+        const outcome = status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed';
+        const held = this.turnError;
+        this.turnError = undefined;
+        const error: string | undefined = p.turn.error?.message ?? (outcome === 'failed' ? held : undefined);
+        if (held && held !== error) this.host.emit({ type: 'notice', level: 'error', text: held });
+        this.host.turnEnded(outcome, error);
         return;
       }
       case 'thread/name/updated':
@@ -220,9 +229,13 @@ export class CodexAgent implements AgentAdapter {
       case 'item/completed':
         this.itemCompleted(p.item, ref);
         return;
-      case 'error':
-        this.host.emit({ type: 'notice', level: 'error', text: p.error?.message ?? 'Codex reported an error' });
+      case 'error': {
+        const text = p.error?.message ?? 'Codex reported an error';
+        // An error Codex won't retry ends the turn, and the failed turn carries the same message.
+        if (p.willRetry === false && !this.turnError) this.turnError = text;
+        else this.host.emit({ type: 'notice', level: 'error', text });
         return;
+      }
     }
   }
 
