@@ -256,6 +256,7 @@ Everything has test coverage. Client behaviour is tested once, in the web app, s
 1. [x] The Kotlin and Swift apps are deleted: `android/`, `macos/`, the Kotlin and Swift code generators, the server test that kept the Android QR fixture in sync, their `.gitignore` entries, and their sections in CONTRIBUTING, README, the design spec and the scenarios README. The Tauri app's own Kotlin (`tauri/gen/android` and the `device` plugin) stays
 1. [x] Tidy-up after that: comments, docs and the design spec no longer point at the Kotlin and Swift apps, unused helpers, styles and the Tauri app's `serde` dependency are gone, the UI tests share one `run`, and CONTRIBUTING lists every test file
 1. [x] CONTRIBUTING: every pull request with a visual change has screenshots in its description, with how to take them (a test-mode server and Chrome on the emulator for the web app, plus the Tauri app when the change is in something only it shows), how Tailscale works on the emulator, and how to attach them with `gh`
+1. [x] Agent sessions kept leaving screenshots out, so the rule is now in `AGENTS.md` (which `CLAUDE.md` imports), which agents load on their own, and CONTRIBUTING states it as required: what counts as a visual change (native-only UI such as notifications included), that a pull request without them isn't ready, and what to write in the description when they can't be taken
 
 ## Architecture
 

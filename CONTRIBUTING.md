@@ -310,10 +310,20 @@ rather than over SSH).
 
 ## Screenshots in pull requests
 
-Every pull request that changes how something looks gets screenshots of each changed screen in its
-description, not in a comment. Show the new state, and the old one next to it when the change is
-subtle. Every client runs the same web app, so one set of screenshots from the web app is enough,
-plus the Tauri app on Android or the Mac when the change is in something only it shows.
+This is required, not optional. Every pull request that changes how something looks gets
+screenshots of each changed screen in its description, not in a comment. A pull request with a
+visual change and no screenshots isn't ready for review.
+
+A visual change is any change to what a screen, a notification, a menu, a shortcut, an icon or a
+piece of text in the UI looks like or says, however small. Native-only UI counts too: Android
+notifications and launcher shortcuts, and the Mac's Dock menu and menu bar.
+
+Show the new state, and the old one next to it when the change is subtle. Every client runs the
+same web app, so one set of screenshots from the web app is enough, plus the Tauri app on Android
+or the Mac when the change is in something only it shows.
+
+If you can't take them, say so in the description under the "Screenshots" heading: which screens
+changed and why there are no screenshots yet. Add them as soon as you can.
 
 ### Web
 
