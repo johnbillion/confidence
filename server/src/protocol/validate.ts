@@ -12,10 +12,6 @@ export function validate(typeName: string, value: unknown): string[] {
   return errors;
 }
 
-export function isValid(typeName: string, value: unknown): boolean {
-  return validate(typeName, value).length === 0;
-}
-
 function resolveRef(ref: string): Schema {
   return schemaTypes[ref.replace('#/$defs/', '')] as Schema;
 }
