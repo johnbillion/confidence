@@ -969,6 +969,7 @@ await run('a wide window shows the sidebar beside the open session', async (t) =
 
     // A project in the sidebar filters the sessions; it doesn't open anything.
     t.server.projects.set('p-web', { id: 'p-web', name: 'Website', path: '/code/website', kind: 'project', createdAt: 1 });
+    t.server.announceChanged('projects');
     const website = () => screen.getAllByTestId('project-row').find((r) => r.textContent?.includes('Website')) ?? assert.fail('no Website row');
     fireEvent.click(await eventually(website));
     await eventually(() => byTestId('project-filter'));
