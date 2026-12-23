@@ -110,20 +110,28 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v4.0.4
+      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            tauri/target
+          key: tauri-android-${{ hashFiles('tauri/Cargo.lock') }}
+          restore-keys: tauri-android-
+      # The Tauri CLI comes prebuilt from npm (@tauri-apps/cli), which beats compiling it here.
       - run: npm ci
       - name: Build the web app it bundles
         run: npm run build -w web
-      - name: NDK, Rust target and Tauri CLI
-        run: |
-          sdkmanager "ndk;30.0.16248370"
-          rustup target add aarch64-linux-android
-          cargo install tauri-cli --version 2.13.1 --locked
-      # No google-services.json in CI, so the app builds without push.
+      - run: rustup target add aarch64-linux-android
+      # No google-services.json in CI, so the app builds without push. The runner image's NDK saves
+      # downloading one.
       - name: Build a debug APK
         working-directory: tauri
         run: |
-          export NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
-          cargo tauri android build --debug --apk --target aarch64
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npx tauri android build --debug --apk --target aarch64
 
   tauri-macos:
     name: Tauri app builds for the Mac
@@ -137,6 +145,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            tauri/target
+          key: tauri-macos-${{ hashFiles('tauri/Cargo.lock') }}
+          restore-keys: tauri-macos-
       - run: npm ci
       - name: Build the web app it bundles
         run: npm run build -w web

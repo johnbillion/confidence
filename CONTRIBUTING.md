@@ -357,8 +357,8 @@ The native side is the `device` plugin in `tauri/plugins/device`: Kotlin on Andr
 `tauri/gen/android` is the Android project Tauri generated, checked in with our changes
 (`MainActivity.kt`, the manifest, themes and shortcuts).
 
-Requirements: Rust (stable, through rustup) and the Tauri CLI
-(`cargo install tauri-cli --version 2.13.1 --locked`). On Linux also
+Requirements: Rust (stable, through rustup). The Tauri CLI is a dev dependency
+(`@tauri-apps/cli`), so `npm ci` installs it and `npx tauri` runs it. On Linux also
 `libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev libayatana-appindicator3-dev build-essential`.
 On macOS, Xcode's command line tools.
 
@@ -383,7 +383,7 @@ gitignored, and the app builds without it but gets no push.
 ```sh
 cd tauri
 export ANDROID_HOME=~/Android/Sdk NDK_HOME=~/Android/Sdk/ndk/30.0.16248370
-cargo tauri android build --debug --apk --target aarch64   # x86_64 for the emulator
+npx tauri android build --debug --apk --target aarch64   # x86_64 for the emulator
 cd gen/android && ./gradlew --stop
 adb install -r app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
@@ -402,7 +402,7 @@ ad hoc:
 ```sh
 npm run build -w web
 cd tauri
-APPLE_SIGNING_IDENTITY=- cargo tauri build --debug --bundles app
+APPLE_SIGNING_IDENTITY=- npx tauri build --debug --bundles app
 open target/debug/bundle/macos/Confidence.app
 ```
 

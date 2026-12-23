@@ -12,6 +12,9 @@
     "test": "npm test -w server && npm test -w web",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
   },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  },
   "engines": {
     "node": ">=24"
   },

@@ -8,7 +8,7 @@
 #   - A "Developer ID Application" certificate in the login keychain.
 #   - Notary credentials saved under the profile name below:
 #       xcrun notarytool store-credentials confidence-notary --apple-id <apple id> --team-id <team id>
-#   - Node, Rust and the Tauri CLI (cargo install tauri-cli --version 2.13.1 --locked).
+#   - Node and Rust, and `npm ci` run (it installs the Tauri CLI).
 #
 # Set CONFIDENCE_SIGNING_IDENTITY to pick a certificate when there is more than one, and
 # CONFIDENCE_NOTARY_PROFILE to use another saved profile. The result is tauri/build/release/Confidence.zip.
@@ -31,7 +31,7 @@ mkdir -p "$out"
 
 npm --prefix "$root" run build -w web
 cd "$root/tauri"
-APPLE_SIGNING_IDENTITY="$name" cargo tauri build --bundles app
+APPLE_SIGNING_IDENTITY="$name" npx tauri build --bundles app
 app="$root/tauri/target/release/bundle/macos/Confidence.app"
 
 codesign --verify --deep --strict "$app"
