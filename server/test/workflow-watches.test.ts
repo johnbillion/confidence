@@ -37,12 +37,15 @@ test('a failed check wakes a session waiting for CI once with a linked result fo
     assert.equal(notifications(t.server, t.sessionId).length, 1);
     const body = notifications(t.server, t.sessionId)[0].body;
     assert.ok(body.type === 'userMessage');
+    assert.equal(body.source, 'workflowWatch');
     assert.match(body.text, /Result: failed/);
     assert.match(body.text, new RegExp(SHA));
     assert.match(body.text, /actions\/runs\/1/);
     await t.server.app.workflows.poll();
     assert.equal(notifications(t.server, t.sessionId).length, 1);
     await waitUntil(() => t.server.app.store.getSession(t.sessionId)?.status === 'idle');
+    const session = t.server.app.store.getSession(t.sessionId)!;
+    assert.equal(t.server.app.store.sessionPreview(session).lastPrompt, 'ready');
   } finally { await t.server.close(); }
 });
 

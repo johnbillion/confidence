@@ -328,7 +328,11 @@ export type UserMessageEvent = {
   /** `started`, `steered` or `queued`. */
   delivery?: string;
   attachments?: Attachment[];
+  source?: UserMessageSource;
 };
+
+/** Set on a userMessage that Confidence wrote to the agent, not the user: `workflowWatch` is a finished workflow watch's result. Clients leave these out of the chat and the session preview. Absent for the user's own messages. */
+export type UserMessageSource = "workflowWatch";
 
 /** Streamed assistant text, coalesced on the server (about 50 ms per event). */
 export type TextDeltaEvent = {
@@ -2226,12 +2230,22 @@ export const schemaTypes: Record<string, unknown> = {
         "items": {
           "$ref": "#/$defs/Attachment"
         }
+      },
+      "source": {
+        "$ref": "#/$defs/UserMessageSource"
       }
     },
     "required": [
       "type",
       "messageId",
       "text"
+    ]
+  },
+  "UserMessageSource": {
+    "type": "string",
+    "description": "Set on a userMessage that Confidence wrote to the agent, not the user: `workflowWatch` is a finished workflow watch's result. Clients leave these out of the chat and the session preview. Absent for the user's own messages.",
+    "enum": [
+      "workflowWatch"
     ]
   },
   "TextDeltaEvent": {

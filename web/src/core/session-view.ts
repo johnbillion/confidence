@@ -78,9 +78,10 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
     switch (b.type) {
       case 'userMessage': {
         seenMessages.add(b.messageId);
+        settled = false;
+        if (b.source) break;
         const files = (b.attachments ?? []).map((a) => ({ id: a.id, name: a.name, mimeType: a.mimeType, size: a.size }));
         upsert({ kind: 'user', key: `u:${b.messageId}`, text: b.text, status: 'sent', sequence: seq, ...(b.delivery ? { delivery: b.delivery } : {}), attachments: files });
-        settled = false;
         break;
       }
       case 'textDelta': {

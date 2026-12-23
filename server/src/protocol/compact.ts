@@ -42,7 +42,7 @@ export function transcript(events: StoredEvent[]): string {
     const b = e.body;
     switch (b.type) {
       case 'userMessage':
-        lines.push(`User: ${promptWithAttachments(b.text, b.attachments)}`);
+        lines.push(`${b.source ? 'Confidence' : 'User'}: ${promptWithAttachments(b.text, b.attachments)}`);
         break;
       case 'message':
         lines.push(`Assistant: ${b.text}`);
