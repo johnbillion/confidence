@@ -303,3 +303,5 @@ Settings offers Disconnect for paired servers, including the last native server.
 Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. Running retains its circular shape.
 
 Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.
+
+WebSearch chips use the query as their title. Expanded results show the search mode, linked page titles with their site names, and the summary as Markdown. Links stay outside the disclosure button so they can be selected and opened independently.

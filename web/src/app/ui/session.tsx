@@ -19,6 +19,7 @@ import { DraftAttachmentRow, FileIcon, useAttachmentPicker } from './attachments
 import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameDialog, statusLabel, ToolName, TopBar, useSettleConfirm } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
+import { SearchResults } from './search-results.tsx';
 import { Markdown } from './markdown.tsx';
 import { usePlatform } from './platform.ts';
 import { sessionStatusPhrase, statusTone } from './home.tsx';
@@ -759,6 +760,10 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
         </button>
       );
     case 'tool':
+      if (item.searchResults !== undefined) return <div class="row" data-key={item.key}><div class={`search-card${item.isError ? ' tool-error' : ''}`}>
+        <button type="button" class="tool" data-testid="tool" aria-expanded={open} onClick={() => setOpen(!open)}><span class="tool-head"><ToolName name={item.name} title={item.title} /></span></button>
+        {open && <SearchResults results={item.searchResults} summary={item.output ?? ''} mode={item.searchMode} />}
+      </div></div>;
       return (
         <div class="row" data-key={item.key}>
           <button type="button" class={`tool${open ? ' open' : ''}${item.isError ? ' tool-error' : ''}`} data-testid="tool" aria-expanded={open} onClick={() => setOpen(!open)}>

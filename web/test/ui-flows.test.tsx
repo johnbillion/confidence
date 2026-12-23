@@ -1187,3 +1187,11 @@ await run('background work has a distinct row shape, explicit label and explanat
   await eventually(() => byTestId('background-note'));
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
 });
+
+await run('search cards show query, mode, safe linked titles and Markdown summary outside the button',async(t)=>{
+ await startSession('search docs');await said('search docs');const id=[...t.server.sessions.keys()][0]!;
+ t.server.emit(id,{type:'toolCall',itemId:'search',name:'WebSearch',title:'Preact hooks',searchMode:'Only preactjs.com'});
+ t.server.emit(id,{type:'toolResult',itemId:'search',output:'**Use hooks.**',searchResults:[{title:'Hooks guide',url:'https://preactjs.com/guide/v10/hooks/'},{title:'Unsafe',url:'javascript:alert(1)'}]});
+ fireEvent.click(await eventually(()=>byTestId('tool')));const results=await eventually(()=>byTestId('search-results'));
+ const link=within(results).getByRole('link',{name:'Hooks guide'});assert.equal(link.getAttribute('href'),'https://preactjs.com/guide/v10/hooks/');assert.ok(!link.closest('button'));assert.ok(results.textContent?.includes('Only preactjs.com'));assert.ok(results.querySelector('strong'));assert.equal(within(results).queryAllByRole('link').length,1);
+});
