@@ -25,6 +25,7 @@ const hub = new Hub({
   network: native ? native.network() : browserNetwork,
   selfUrl: native ? null : location.origin,
   client: native ? null : 'web',
+  ...(native?.kind === 'android' ? { backgroundDisconnectMs: 5_000 } : {}),
   notifier: native ? native.notifier() : browserNotifier,
   // A session's notification shows unless the user is looking at that session now.
   visible: () => visible() && document.hasFocus(),

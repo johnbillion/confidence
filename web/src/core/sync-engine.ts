@@ -36,6 +36,8 @@ export interface SyncConfig {
   heartbeatTimeoutMs: number;
   /** On foreground, how long the old socket gets to answer before the new one wins. */
   foregroundProbeMs: number;
+  /** Android closes idle background connections; other clients keep their sockets. */
+  backgroundDisconnectMs: number | null;
 }
 
 export const defaultSyncConfig: SyncConfig = {
@@ -46,6 +48,7 @@ export const defaultSyncConfig: SyncConfig = {
   heartbeatMs: 20_000,
   heartbeatTimeoutMs: 10_000,
   foregroundProbeMs: 1_500,
+  backgroundDisconnectMs: null,
 };
 
 /** A command that waits for the user to confirm (permanent operations). */
@@ -117,6 +120,8 @@ export class SyncEngine {
   /** The backoff delay chosen after the last failed attempt. */
   lastRetryDelay: number | null = null;
 
+  private suspended = false;
+  private backgroundTimer: Cancellable | null = null;
   private socket: Socket | null = null;
   private welcomed = false;
   private racing: Socket | null = null;
@@ -188,6 +193,9 @@ export class SyncEngine {
 
   stop() {
     this.started = false;
+    this.backgroundTimer?.cancel();
+    this.backgroundTimer = null;
+    this.suspended = false;
     this.retryTimer?.cancel();
     this.closeSocket();
     this.racing?.close();
@@ -205,7 +213,21 @@ export class SyncEngine {
   onForeground(isForeground: boolean) {
     if (isForeground === this.foreground) return;
     this.foreground = isForeground;
-    if (!isForeground) return;
+    this.backgroundTimer?.cancel();
+    this.backgroundTimer = null;
+    if (!isForeground) {
+      if (this.config.backgroundDisconnectMs !== null) this.backgroundTimer = this.clock.schedule(this.config.backgroundDisconnectMs, () => {
+        this.backgroundTimer = null;
+        this.suspended = true;
+        this.retryTimer?.cancel();
+        this.retryTimer = null;
+        this.closeSocket();
+        this.racing?.close();
+        this.racing = null;
+      });
+      return;
+    }
+    this.suspended = false;
     this.resetBackoff();
     const s = this.socket;
     if (s && this.welcomed) {
@@ -235,7 +257,7 @@ export class SyncEngine {
   }
 
   private evaluate() {
-    if (!this.started) return;
+    if (!this.started || this.suspended) return;
     if (!this.network.hasNetwork) {
       this.retryTimer?.cancel();
       this.setStatus('noNetwork', undefined, undefined);
@@ -256,6 +278,7 @@ export class SyncEngine {
   }
 
   private connectNow() {
+    if (!this.started || this.suspended) return;
     this.retryTimer?.cancel();
     this.retryTimer = null;
     if (!this.started || !this.network.hasNetwork || this.socket) return;
@@ -284,7 +307,7 @@ export class SyncEngine {
   }
 
   private scheduleRetry(reason: string | null) {
-    if (!this.started) return;
+    if (!this.started || this.suspended) return;
     const error = reason ?? undefined;
     if (!this.network.hasNetwork) {
       this.setStatus('noNetwork', undefined, undefined);

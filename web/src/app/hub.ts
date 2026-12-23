@@ -117,6 +117,7 @@ export interface HubOptions {
   selfUrl?: string | null;
   /** The `client` the WebSocket address names. Default `web`; null connects as a native app. */
   client?: 'web' | null;
+  backgroundDisconnectMs?: number;
   notifier?: Notifier;
   idFactory?: () => string;
   /** Whether the user is looking at the app. Notifications for an open session show only when not. */
@@ -395,6 +396,7 @@ export class Hub {
       cache: this.cache,
       idFactory: this.idFactory,
       attachments: (id) => this.files.get(id) ?? null,
+      config: { backgroundDisconnectMs: this.o.backgroundDisconnectMs ?? null },
     });
     engine.addListener({
       onChanged: () => this.schedulePublish(),
