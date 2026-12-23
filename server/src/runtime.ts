@@ -434,6 +434,8 @@ export class Runtime {
     const question = outcome === 'completed' && !run.queue.length ? this.questionAsked(sessionId) : undefined;
     if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : outcome === 'failed' ? 'error' : this.restingStatus(sessionId, run));
     await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome, question)).catch(() => {});
+    // A new turn can start during that wait. The queue and a pending settle are then left to its end.
+    if (run.turnActive) return;
     if (run.settleAfterTurn) {
       await this.settle(sessionId);
       return;
