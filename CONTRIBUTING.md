@@ -13,6 +13,26 @@ feature is built and tested once, in `web/`. There is no parity between platform
 CI runs the server tests, the web app's build and tests (shared scenarios and screens), and builds
 the Tauri app for Android and the Mac.
 
+## Pull request verification
+
+After opening a PR or pushing an update, check the GitHub Actions runs for its latest head
+commit. Local checks do not establish that CI passed. Wait for the runs to appear, then
+monitor them through completion, for example with `gh pr checks <number>` and
+`gh run watch <run-id> --exit-status`. Keep the user informed while waiting.
+
+If a run fails, inspect the failed job logs before handing the PR back. Identify the failing
+check and cause, fix failures caused by the change, run the relevant local checks, push the
+fix and monitor the new runs. For an apparently intermittent or unrelated failure, explain
+the evidence and rerun the failed jobs when appropriate; do not treat a local pass as proof
+that the CI failure is harmless. Inspect any repeated failure instead of retrying indefinitely.
+
+Before reporting completion, check the PR again so the result applies to its latest head,
+including every required workflow rather than only the first run. Report local validation
+and CI results separately. If CI cannot be observed through completion because of an external
+blocker or the user asks to stop waiting, explicitly say it is pending or blocked, link the
+run, and identify what remains unverified. Never describe pending, failed or unobserved CI
+as passing.
+
 ## Browser support
 
 Support the latest stable Chrome, Edge, Firefox and Safari, including their Android and iOS
