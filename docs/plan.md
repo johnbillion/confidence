@@ -500,6 +500,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 1. [x] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
 1. [x] Chat scrolling: while a turn runs, the chat always follows the bottom, and only scrolling up pauses it. When the turn ends (finished or waiting for the user) on an agent message taller than the screen, the chat scrolls back once to the message's top. Replaces the stop at the top of the latest agent message
 1. [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
+1. [ ] Each code block in a message has its own copy button that copies the block's contents without the fences or language tag, on Android, web and macOS
 1. [x] Question cards show the question text once, not as both the title and the prompt
 1. [x] Answered question cards show the chosen answers, not "Send"
 1. [x] Several questions in one request show one at a time as a carousel (swipe, tabs named by each question's `header`, Back and Next; picking a single choice moves on), instead of stacked
