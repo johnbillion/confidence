@@ -1024,6 +1024,11 @@ button.filter-chip:hover {
   bottom: 100%;
 }
 
+.menu.menu-at {
+  position: fixed;
+  z-index: 30;
+}
+
 .menu hr {
   border: 0;
   border-top: 1px solid var(--outline-variant);

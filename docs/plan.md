@@ -748,7 +748,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [ ] Mac: launch at login (`SMAppService`) applied from the wanted value and reported back
 1. [ ] Mac: Dock menu with New Session and the sessions waiting for you or working
 1. [ ] Mac: menu bar and keys: Cmd-N new session, Cmd-, settings, Return sends and Shift-Return adds a line, Shift-Cmd-Return queues, Cmd-. stops the turn
-1. [ ] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link)
+1. [x] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link) and on project rows (New session here, Rename, Remove), with a mouse only
 1. [ ] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
 1. [ ] Mac: built and checked on a Mac; App Sandbox with network client and user-selected file access; a release script for Developer ID signing, notarization and stapling
 1. [ ] CI builds the Android and Mac Tauri apps

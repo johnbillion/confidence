@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { SessionStatus } from '../../core/protocol.ts';
 import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
@@ -65,17 +65,14 @@ export interface MenuItem {
   icon?: ComponentChildren;
 }
 
-/** A button that opens a small menu. Clicking outside or pressing Escape closes it. */
-export function Menu(props: { trigger: (open: () => void) => ComponentChildren; items: (MenuItem | 'divider')[]; align?: 'left' | 'right'; up?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+function useDismiss(open: boolean, ref: { current: HTMLElement | null }, close: () => void) {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: Event) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') close();
     };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
@@ -84,42 +81,90 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+}
+
+function MenuItems(props: { items: (MenuItem | 'divider')[]; close: () => void }) {
+  return (
+    <>
+      {props.items.map((item, i) =>
+        item === 'divider' ? (
+          <hr key={i} />
+        ) : item.header ? (
+          <div key={i} class="menu-header">
+            {item.label}
+          </div>
+        ) : (
+          <button
+            key={i}
+            type="button"
+            role="menuitem"
+            class="menu-item"
+            data-testid={item.testid}
+            disabled={item.disabled}
+            // Keeps focus in the message box, so the keyboard stays up and the layout doesn't jump.
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => {
+              props.close();
+              item.onClick();
+            }}
+          >
+            <span class="menu-check">{item.selected ? <Icon name="check" size={18} label="Selected" /> : item.icon}</span>
+            {item.label}
+          </button>
+        ),
+      )}
+    </>
+  );
+}
+
+/** A button that opens a small menu. Clicking outside or pressing Escape closes it. */
+export function Menu(props: { trigger: (open: () => void) => ComponentChildren; items: (MenuItem | 'divider')[]; align?: 'left' | 'right'; up?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(open, ref, () => setOpen(false));
   return (
     <div class="menu-anchor" ref={ref}>
       {props.trigger(() => setOpen((o) => !o))}
       {open && (
         <div class={`menu ${props.align === 'left' ? 'menu-left' : 'menu-right'}${props.up ? ' menu-up' : ''}`} role="menu">
-          {props.items.map((item, i) =>
-            item === 'divider' ? (
-              <hr key={i} />
-            ) : item.header ? (
-              <div key={i} class="menu-header">
-                {item.label}
-              </div>
-            ) : (
-              <button
-                key={i}
-                type="button"
-                role="menuitem"
-                class="menu-item"
-                data-testid={item.testid}
-                disabled={item.disabled}
-                // Keeps focus in the message box, so the keyboard stays up and the layout doesn't jump.
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setOpen(false);
-                  item.onClick();
-                }}
-              >
-                <span class="menu-check">{item.selected ? <Icon name="check" size={18} label="Selected" /> : item.icon}</span>
-                {item.label}
-              </button>
-            ),
-          )}
+          <MenuItems items={props.items} close={() => setOpen(false)} />
         </div>
       )}
     </div>
   );
+}
+
+/**
+ * A right-click menu: `onContextMenu` goes on the element, and `menu` is rendered beside it.
+ * Only with a mouse, since a long press on a touch screen is left to the row's own gestures.
+ */
+export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(at !== null, ref, () => setAt(null));
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!at || !el) return;
+    const r = el.getBoundingClientRect();
+    const x = Math.max(4, Math.min(at.x, window.innerWidth - r.width - 4));
+    const y = Math.max(4, Math.min(at.y, window.innerHeight - r.height - 4));
+    if (x !== at.x || y !== at.y) setAt({ x, y });
+  }, [at]);
+  const onContextMenu = (e: MouseEvent) => {
+    if (!finePointer()) return;
+    e.preventDefault();
+    setAt({ x: e.clientX, y: e.clientY });
+  };
+  const menu = at && (
+    <div class="menu menu-at" role="menu" ref={ref} style={{ left: `${at.x}px`, top: `${at.y}px` }} data-testid="context-menu">
+      <MenuItems items={items()} close={() => setAt(null)} />
+    </div>
+  );
+  return { onContextMenu, menu };
+}
+
+function finePointer(): boolean {
+  return typeof matchMedia !== 'function' || matchMedia('(pointer: fine)').matches;
 }
 
 export function Dialog(props: { title: ComponentChildren; children?: ComponentChildren; actions: ComponentChildren; onDismiss: () => void; testid?: string }) {

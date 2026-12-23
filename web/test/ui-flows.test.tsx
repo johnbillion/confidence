@@ -1,5 +1,5 @@
 // The flows of Android's FlowsTest, in the web app. Scrolling isn't covered: happy-dom has no layout.
-import { fireEvent, screen } from './ui.tsx';
+import { fireEvent, screen, within } from './ui.tsx';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Network } from '../src/core/platform.ts';
@@ -422,8 +422,9 @@ await run("settling a working session from a row's menu asks first", async (t) =
   await settle(300);
   assert.equal(settledOnServer(t), 0);
 
-  fireEvent.click(byTestId('row-menu'));
-  fireEvent.click(byTestId('row-settle'));
+  // Right-clicking the row opens the same menu.
+  fireEvent.contextMenu(byTestId('session-row'));
+  fireEvent.click(await eventually(() => within(byTestId('context-menu')).getByTestId('row-settle')));
   await eventually(() => byTestId('settle-confirm-yes'));
   fireEvent.click(byTestId('settle-confirm-yes'));
   await eventually(() => assert.equal([...t.server.sessions.values()][0]!.status, 'settled'));
@@ -940,6 +941,17 @@ await run('a wide window shows the sidebar beside the open session', async (t) =
     byTestId('session-row');
     fireEvent.click(await noProjectRow());
     await eventually(() => gone('project-filter'));
+
+    // Right-clicking a project offers New session here; "No project" has no Rename.
+    fireEvent.contextMenu(await noProjectRow());
+    await eventually(() => byTestId('context-menu'));
+    gone('rename-project');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await eventually(() => gone('context-menu'));
+    fireEvent.contextMenu(website());
+    fireEvent.click(await eventually(() => byTestId('project-new-session')));
+    await eventually(() => assert.match(byTestId('project-picker').textContent ?? '', /Website/));
+    gone('context-menu');
   } finally {
     dom.setViewport({ width: 412, height: 860 });
   }
