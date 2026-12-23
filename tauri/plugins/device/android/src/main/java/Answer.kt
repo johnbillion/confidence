@@ -62,7 +62,7 @@ class AnswerReceiver : BroadcastReceiver() {
         val data = bundle.keySet().associateWith { bundle.getString(it) ?: "" }
         val plain = QuickReply.without(data)
         val tag = PushService.tag(data)
-        PushService.show(context, plain + ("body" to "Sending “$choice”…"), quiet = true)
+        PushService.show(context, plain + ("body" to "Sending “$choice”…"), quiet = true, buttons = false)
         val pending = goAsync()
         thread {
             try {
@@ -71,7 +71,7 @@ class AnswerReceiver : BroadcastReceiver() {
                     context.getSystemService(android.app.NotificationManager::class.java).cancel(tag, 0)
                 } else {
                     Log.w("Confidence", "Answering from a notification failed: $error")
-                    PushService.show(context, plain + ("body" to "Couldn’t send “$choice”: $error Tap to answer in the app."), quiet = true)
+                    PushService.show(context, plain + ("body" to "Couldn’t send “$choice”: $error Open the session to answer there."), quiet = true)
                 }
             } finally {
                 pending.finish()

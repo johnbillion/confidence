@@ -82,8 +82,11 @@ class PushService : FirebaseMessagingService() {
         /** One notification per session: a newer push for it replaces the last. */
         fun tag(data: Map<String, String>): String = link(data) ?: "push"
 
-        /** `quiet` updates a notification already showing without sounding again. */
-        fun show(context: Context, data: Map<String, String>, quiet: Boolean = false) {
+        /**
+         * `quiet` updates a notification already showing without sounding again. `buttons` false
+         * leaves out every button, for the moment an answer is being sent.
+         */
+        fun show(context: Context, data: Map<String, String>, quiet: Boolean = false, buttons: Boolean = true) {
             val title = data["title"] ?: return
             val nm = context.getSystemService(NotificationManager::class.java)
             if (!nm.areNotificationsEnabled()) return
@@ -103,7 +106,12 @@ class PushService : FirebaseMessagingService() {
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(quiet)
                 .setCategory(if (data["kind"] == "turnEnded") Notification.CATEGORY_STATUS else Notification.CATEGORY_REMINDER)
-            QuickReply.actions(context, data, tag).forEach { builder.addAction(it) }
+            if (buttons) {
+                val answers = QuickReply.actions(context, data, tag)
+                answers.forEach { builder.addAction(it) }
+                // Does what tapping the notification does, but says so.
+                if (answers.isEmpty() && link != null) builder.addAction(Notification.Action.Builder(null, "Open session", open).build())
+            }
             nm.notify(tag, 0, builder.build())
         }
     }
