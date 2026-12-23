@@ -345,7 +345,9 @@ export class App {
 
   private async afterTurn(s: SessionRecord, outcome: string, question?: string) {
     const latest = this.store.getSession(s.id);
-    if (latest && latest.status !== 'settled' && !latest.unread && !this.notifications.viewing(s.id)) {
+    // A session left waiting on CI or background work has nothing for you to do yet.
+    const needsYou = latest && latest.status !== 'settled' && latest.status !== 'ci' && latest.status !== 'background';
+    if (latest && needsYou && !latest.unread && !this.notifications.viewing(s.id)) {
       this.store.updateSession(s.id, { unread: true });
       this.changed('sessions', s.id);
     }
