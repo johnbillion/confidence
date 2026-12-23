@@ -25,9 +25,6 @@ export class CodexAgent implements AgentAdapter {
   private config!: AgentConfig;
   private closing = false;
   private cwd = '';
-  /** The first exchange of a new thread, used to title it. */
-  private firstPrompt: string | undefined;
-  private firstReply: string | undefined;
   private titling = false;
   /** Side threads that write a title, by thread id: the reply so far and what to call when done. */
   private readonly side = new Map<string, { text: string; done: () => void }>();
@@ -95,7 +92,6 @@ export class CodexAgent implements AgentAdapter {
   }
 
   async startTurn(text: string, messageId: string): Promise<void> {
-    if (!this.titling && this.firstPrompt === undefined) this.firstPrompt = text;
     const res = await this.rpc!.request('turn/start', {
       threadId: this.threadId,
       clientUserMessageId: messageId,
@@ -105,6 +101,10 @@ export class CodexAgent implements AgentAdapter {
       ...(this.config.effort ? { effort: this.config.effort } : {}),
     });
     this.turnId = res.turn.id;
+    if (!this.titling) {
+      this.titling = true;
+      void this.makeTitle(text);
+    }
   }
 
   async steer(text: string, messageId: string): Promise<void> {
@@ -142,14 +142,13 @@ export class CodexAgent implements AgentAdapter {
   }
 
   /**
-   * Codex doesn't title threads itself, so after the first turn a short ephemeral thread on the
-   * cheapest model writes one, and it is saved on the thread with `thread/name/set`.
+   * Title a new thread from its opening prompt while the first turn runs. A short ephemeral
+   * thread on the cheapest model writes it, then it is saved with `thread/name/set`.
    */
-  private async makeTitle() {
+  private async makeTitle(prompt: string) {
     const rpc = this.rpc;
     const threadId = this.threadId;
-    if (!rpc || !threadId || !this.firstPrompt) return;
-    const exchange = `User: ${this.firstPrompt.slice(0, 2000)}\n\nAssistant: ${(this.firstReply ?? '').slice(0, 2000)}`;
+    if (!rpc || !threadId || !prompt) return;
     try {
       const model = await cheapModel(rpc);
       const res = await rpc.request('thread/start', {
@@ -164,7 +163,7 @@ export class CodexAgent implements AgentAdapter {
       const reply = new Promise<string>((resolve) => this.side.set(sideId, { text: '', done: () => resolve(this.side.get(sideId)?.text ?? '') }));
       await rpc.request('turn/start', {
         threadId: sideId,
-        input: [{ type: 'text', text: `Write a title for this conversation.\n\n${exchange}`, text_elements: [] }],
+        input: [{ type: 'text', text: `Write a title for this conversation.\n\n${prompt.slice(0, 2000)}`, text_elements: [] }],
         ...(model?.effort ? { effort: model.effort } : {}),
       });
       const title = cleanTitle(await withTimeout(reply, 60000));
@@ -195,10 +194,6 @@ export class CodexAgent implements AgentAdapter {
       case 'turn/completed': {
         const status = p.turn.status as string;
         this.host.turnEnded(status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed', p.turn.error?.message);
-        if (!this.titling && this.firstPrompt !== undefined && status === 'completed') {
-          this.titling = true;
-          void this.makeTitle();
-        }
         return;
       }
       case 'thread/name/updated':
@@ -248,7 +243,6 @@ export class CodexAgent implements AgentAdapter {
   private itemCompleted(item: any, ref: string | undefined) {
     switch (item.type) {
       case 'agentMessage':
-        if (!this.titling && this.firstReply === undefined) this.firstReply = item.text;
         this.host.emit({ type: 'message', itemId: item.id, text: item.text }, ref);
         return;
       case 'reasoning': {
