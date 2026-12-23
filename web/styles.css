@@ -2108,3 +2108,8 @@ button.filter-chip:hover {
 .pair-form .form {
   padding: 0;
 }
+
+/* Keep Copy outside the scrolling code so it stays reachable on narrow screens. */
+.md-code-block { position: relative; }
+.md-code-block .md-code { padding-top: 2.75rem; }
+.md-code-copy { position: absolute; top: .25rem; right: .5rem; }

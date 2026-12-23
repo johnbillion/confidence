@@ -1,6 +1,18 @@
 // A small Markdown renderer for chat messages: headings, emphasis, code, links, lists, quotes,
 // tables and rules. It builds Preact elements, never HTML strings, so message text can't inject markup.
 import type { ComponentChildren, JSX } from 'preact';
+import { useState } from 'preact/hooks';
+import { copyText } from './common.tsx';
+
+function CodeBlock({ text }: { text: string }) {
+  const [result, setResult] = useState('');
+  return <div class="md-code-block">
+    <button type="button" class="text-button md-code-copy" aria-label="Copy code" onClick={async () => setResult(await copyText(text) ? 'Copied' : 'Could not copy')}>Copy</button>
+    <span class="sr-only" role="status">{result}</span>
+    <pre class="md-code"><code>{text}</code></pre>
+  </div>;
+}
+
 
 const bareUrl = /\b(?:https?:\/\/|www\.)[^\s<>]+/gi;
 
@@ -221,11 +233,7 @@ function blocks(lines: string[]): JSX.Element[] {
       i++;
       while (i < lines.length && !new RegExp(`^ {0,3}${marker[0]}{${marker.length},}\\s*$`).test(lines[i]!)) body.push(lines[i++]!);
       i++;
-      out.push(
-        <pre class="md-code">
-          <code>{body.join('\n')}</code>
-        </pre>,
-      );
+      out.push(<CodeBlock text={body.join('\n')} />);
       continue;
     }
     if ((m = heading.exec(line))) {
