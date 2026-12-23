@@ -96,6 +96,27 @@ await run(
 );
 
 await run(
+  'the Mac app sends on Return but not Shift-Return, and Cmd-. stops the turn',
+  async (t) => {
+    await pairWithLink(t);
+    fireEvent.click(byTestId('new-session'));
+    await eventually(() => byTestId('message-input'));
+    type('message-input', 'approve: ls');
+    fireEvent.keyDown(byTestId('message-input'), { key: 'Enter', shiftKey: true });
+    assert.equal(t.server.received.some((c) => c.op === 'sessions.create'), false);
+    fireEvent.keyDown(byTestId('message-input'), { key: 'Enter' });
+    await eventually(() => byTestId('stop'));
+    // The key listener is added in an effect, which Preact runs after the Stop button paints.
+    await eventually(() => {
+      fireEvent.keyDown(document.body, { key: '.', metaKey: true });
+      assert.ok(t.server.received.some((c) => c.op === 'sessions.stop'));
+    });
+  },
+  {},
+  'macos',
+);
+
+await run(
   'Android device settings show what the phone allows, with a button to the right Android screen',
   async (t, platform) => {
     await pairWithLink(t);

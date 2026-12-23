@@ -20,6 +20,7 @@ import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameD
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { Markdown } from './markdown.tsx';
+import { usePlatform } from './platform.ts';
 import { sessionStatusPhrase, statusTone } from './home.tsx';
 import { ProjectBadge } from './project-icon.tsx';
 import { choiceFrom, choiceInput, defaultChoice, describeChoice, restoredChoice, ScheduleCard, ScheduleDialog, type ScheduleChoice } from './schedule.tsx';
@@ -178,6 +179,8 @@ export function MessageBox(props: {
   const picker = useAttachmentPicker(props.files, props.setFiles);
   const ref = useRef<HTMLTextAreaElement>(null);
   const toEnd = useRef(false);
+  // In the Mac app Return sends and Shift-Return adds a line, as in Slack and the Swift app.
+  const returnSends = usePlatform().kind === 'macos';
   const canSend = !!props.text.trim() || props.files.length > 0;
   const [over, setOver] = useState(false);
   useLayoutEffect(() => {
@@ -233,11 +236,14 @@ export function MessageBox(props: {
               e.preventDefault();
               if (e.shiftKey && props.onQueue) props.onQueue();
               else if (canSend) props.onSend();
+            } else if (returnSends && e.key === 'Enter' && !modified && !e.isComposing) {
+              e.preventDefault();
+              if (canSend) props.onSend();
             }
           }}
         />
         {props.trailing}
-        <button type="button" class="send" aria-label="Send" title="Send (Ctrl+Enter)" data-testid="send" disabled={!canSend} onClick={() => canSend && props.onSend()}>
+        <button type="button" class="send" aria-label="Send" title={returnSends ? 'Send (Return)' : 'Send (Ctrl+Enter)'} data-testid="send" disabled={!canSend} onClick={() => canSend && props.onSend()}>
           <Icon name="send" />
         </button>
         {!!props.sendOptions?.length && (
@@ -359,6 +365,23 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const [scheduling, setScheduling] = useState<{ initial: ScheduleChoice; prompt: string; editing: boolean } | null>(null);
   const [stopAt, setStopAt] = useState<number | null>(null);
   const [forceStop, setForceStop] = useState(false);
+  const platform = usePlatform();
+  const stop = () => {
+    setStopAt(Date.now());
+    hub.perform('sessions.stop', { sessionId }, server.key);
+  };
+  // Cmd-. stops the turn in the Mac app, as it did in the Swift app.
+  useEffect(() => {
+    if (platform.kind !== 'macos' || !view.turnRunning) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && e.key === '.') {
+        e.preventDefault();
+        stop();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [platform.kind, view.turnRunning, sessionId, server.key]);
   const isSettled = !!session && (view.settled || session.status === 'settled');
   const statusNote: [string, string | undefined] | null = !session
     ? null
@@ -599,12 +622,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
             ) : (
               <IconButton
                 icon="stop"
-                label="Stop"
+                label={platform.kind === 'macos' ? 'Stop (⌘.)' : 'Stop'}
                 testid="stop"
-                onClick={() => {
-                  setStopAt(Date.now());
-                  hub.perform('sessions.stop', { sessionId }, server.key);
-                }}
+                onClick={stop}
               />
             ))
           }
