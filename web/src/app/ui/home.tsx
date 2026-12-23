@@ -447,10 +447,10 @@ function rowMenu(
       collapses ? actions.runAfterCollapse(s.id, 'sessions.settle', { sessionId: s.id }, 'Settled') : actions.run('sessions.settle', { sessionId: s.id }, 'Settled', server.key),
     );
   if (known) {
-    items.push({ label: s.pinned ? 'Unpin' : 'Pin', testid: 'row-pin', onClick: () => actions.run('sessions.pin', { sessionId: s.id, pinned: !s.pinned }, s.pinned ? 'Unpinned' : 'Pinned', server.key) });
+    items.push({ label: s.pinned ? 'Unpin' : 'Pin', testid: 'row-pin', onClick: () => actions.run('sessions.pin', { sessionId: s.id, pinned: !s.pinned }, undefined, server.key) });
     if (s.status !== 'settled' && s.status !== 'scheduled') {
       if (showsUnread(s)) items.push({ label: 'Mark as read', testid: 'row-mark-read', onClick: markRead });
-      else items.push({ label: 'Mark as unread', testid: 'row-mark-unread', onClick: () => actions.run('sessions.unread', { sessionId: s.id, unread: true }, 'Marked as unread', server.key) });
+      else items.push({ label: 'Mark as unread', testid: 'row-mark-unread', onClick: () => actions.run('sessions.unread', { sessionId: s.id, unread: true }, undefined, server.key) });
       if (s.snoozedUntil !== undefined) items.push({ label: 'Unsnooze', testid: 'row-unsnooze', onClick: () => actions.run('sessions.snooze', { sessionId: s.id }, 'Unsnoozed', server.key) });
       else items.push({ label: 'Snooze…', testid: 'row-snooze', onClick: askSnooze });
     }

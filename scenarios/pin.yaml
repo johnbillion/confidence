@@ -1,18 +1,17 @@
 scenarios:
-  - id: undo.sessions.pin.online
-    title: Pinning syncs and undo restores the prior state
+  - id: pin.online
+    title: Pinning and unpinning sync, with no Undo
     given: {server: {sessions: [{id: s1, title: Session}]}}
     steps:
       - user: {op: sessions.pin, input: {sessionId: s1, pinned: true}}
-      - expect: {server: {sessions: {s1: {pinned: true}}}, undoOffered: 1}
-      - user: {undo: last}
-      - expect: {server: {sessions: {s1: {pinned: false}}}, undoResult: sent}
-  - id: undo.sessions.pin.offline
-    title: Undo cancels a queued pin before delivery
+      - expect: {server: {sessions: {s1: {pinned: true}}}, undoOffered: 0}
+      - user: {op: sessions.pin, input: {sessionId: s1, pinned: false}}
+      - expect: {server: {sessions: {s1: {pinned: false}}}, undoOffered: 0}
+  - id: pin.offline
+    title: A pin queued offline is sent on reconnect
     given: {network: offline, server: {sessions: [{id: s1, title: Session}]}}
     steps:
       - user: {op: sessions.pin, input: {sessionId: s1, pinned: true}}
       - expect: {outbox: [{op: sessions.pin, status: queued}]}
-      - user: {undo: last}
       - network: online
-      - expect: {outbox: [], serverRan: [], server: {sessions: {s1: {pinned: false}}}}
+      - expect: {server: {sessions: {s1: {pinned: true}}}, undoOffered: 0}

@@ -408,9 +408,7 @@ export const handlers: Handlers = {
     if (session.trashedAt) throw invalid('Restore this session before pinning it.');
     app.store.updateSession(sessionId, { pinned });
     app.changed('sessions', sessionId);
-    const output = { session: app.sessionView(requireSession(app, sessionId)) };
-    if (!!session.pinned === pinned) return { output };
-    return { output, undo: { input: { sessionId, pinned: !!session.pinned }, description: `${pinned ? 'Pinned' : 'Unpinned'} "${session.title}"` } };
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
 
   'sessions.unread': ({ sessionId, unread }, { app }) => {
@@ -419,10 +417,7 @@ export const handlers: Handlers = {
     if (unread && (s.status === 'settled' || s.status === 'scheduled')) throw invalid('Only an unsettled session can be marked unread.');
     app.store.updateSession(sessionId, { unread });
     app.changed('sessions', sessionId);
-    const output = { session: app.sessionView(requireSession(app, sessionId)) };
-    // Opening a session marks it read, which shouldn't leave an Undo behind.
-    if (!unread || s.unread) return { output };
-    return { output, undo: { input: { sessionId, unread: false }, description: `Marked "${s.title}" unread` } };
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
 
   'sessions.snooze': ({ sessionId, until }, { app }) => {

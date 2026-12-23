@@ -1415,7 +1415,7 @@ await run('search cards show query, mode, safe linked titles and Markdown summar
  const link=within(results).getByRole('link',{name:'Hooks guide'});assert.equal(link.getAttribute('href'),'https://example.com/guide/hooks/');assert.ok(!link.closest('summary'));assert.ok(results.textContent?.includes('Only example.com'));assert.ok(results.querySelector('strong'));assert.equal(within(results).queryAllByRole('link').length,1);
 });
 
-await run('pinning a session reorders it immediately offline and Undo cancels the pin', async(t)=>{
+await run('pinning a session reorders it immediately offline, with no Undo',async(t)=>{
  await startSession('pin this older session');await said('pin this older session');back();
  await startSession('newer session');await said('newer session');back();
  await eventually(()=>assert.equal(screen.getAllByTestId('session-row').length,2));
@@ -1424,9 +1424,8 @@ await run('pinning a session reorders it immediately offline and Undo cancels th
  fireEvent.click(within(row).getByTestId('row-menu'));fireEvent.click(await eventually(()=>byTestId('row-pin')));
  await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('pin this older')));
  assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
- fireEvent.click(byTestId('undo'));
- await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('newer session')));
- t.network.set(Network.online);await settle();assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
+ gone('undo');
+ t.network.set(Network.online);await eventually(()=>assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,1));
 });
 
 
@@ -1451,9 +1450,13 @@ await run('a session that finished while away is unread until opened, and can be
   fireEvent.click(await eventually(() => byTestId('row-mark-unread')));
   await eventually(() => byTestId('unread-dot'));
   await eventually(() => assert.equal(t.server.sessions.get(id)!.unread, true));
-  fireEvent.click(byTestId('undo'));
+  gone('undo');
+
+  fireEvent.click(byTestId('row-menu'));
+  fireEvent.click(await eventually(() => byTestId('row-mark-read')));
   await eventually(() => assert.equal(t.server.sessions.get(id)!.unread, false));
   await eventually(() => gone('unread-dot'));
+  gone('undo');
 });
 
 await run('a snoozed session leaves the Active list until it is unsnoozed', async (t) => {

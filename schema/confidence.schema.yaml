@@ -1597,8 +1597,7 @@ x-operations:
       required: [session]
 
   sessions.pin:
-    kind: reversible
-    undo: sessions.pin
+    kind: change
     agent: allow
     description: Pin or unpin a session in session lists. Pinning syncs across clients.
     input:
@@ -1614,10 +1613,9 @@ x-operations:
       required: [session]
 
   sessions.unread:
-    kind: reversible
-    undo: sessions.unread
+    kind: change
     agent: allow
-    description: Mark a session read or unread. A session becomes unread when a turn ends while no device has it open, and read when a device opens it. Only marking a session unread offers Undo.
+    description: Mark a session read or unread. A session becomes unread when a turn ends while no device has it open, and read when a device opens it.
     input:
       type: object
       properties:
