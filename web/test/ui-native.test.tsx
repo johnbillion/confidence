@@ -42,6 +42,10 @@ class FakePlatform implements Platform {
   openUrl(url: string) {
     this.urls.push(url);
   }
+  readonly shared: string[] = [];
+  share(text: string) {
+    this.shared.push(text);
+  }
   async requestNotifications() {
     this.notificationRequests++;
     return true;
@@ -163,6 +167,115 @@ await run(
   },
   {},
   'macos',
+);
+
+const chatLink = (text: string) =>
+  eventually(() => {
+    const a = [...byTestId('assistant-message').querySelectorAll('a')].find((x) => x.textContent === text);
+    assert.ok(a, `no link "${text}"`);
+    return a;
+  });
+
+async function sendLinks(t: Launched) {
+  await pairWithLink(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', 'see [the docs](https://example.com/docs) and https://example.org/x');
+  fireEvent.click(byTestId('send'));
+}
+
+const longPress = (el: Element) => {
+  const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  Object.defineProperty(e, 'pointerType', { value: 'touch' });
+  fireEvent(el, e);
+  return e;
+};
+
+await run('a long press on a link in the Android app opens a menu to open, copy or share it', async (t, platform) => {
+  await sendLinks(t);
+  const docs = await chatLink('the docs');
+  assert.equal(longPress(docs).defaultPrevented, true);
+  const menu = await eventually(() => byTestId('context-menu'));
+  assert.deepEqual([...menu.querySelectorAll('button')].map((b) => b.textContent), ['Open link', 'Copy link address', 'Copy link text', 'Share link']);
+  assert.deepEqual(platform.urls, []);
+  fireEvent.click(byTestId('link-open'));
+  assert.deepEqual(platform.urls, ['https://example.com/docs']);
+  await eventually(() => gone('context-menu'));
+
+  longPress(docs);
+  fireEvent.click(await eventually(() => byTestId('link-copy-address')));
+  await eventually(() => assert.equal(byTestId('toast').textContent, 'Copied'));
+  assert.equal(await navigator.clipboard.readText(), 'https://example.com/docs');
+
+  longPress(docs);
+  fireEvent.click(await eventually(() => byTestId('link-copy-text')));
+  await eventually(async () => assert.equal(await navigator.clipboard.readText(), 'the docs'));
+
+  // A plain URL's text is its address, so there is no text to copy.
+  longPress(await chatLink('https://example.org/x'));
+  fireEvent.click(await eventually(() => byTestId('link-share')));
+  gone('link-copy-text');
+  assert.deepEqual(platform.shared, ['https://example.org/x']);
+
+  // Text beside the link keeps the web view's own long press, which selects it.
+  assert.equal(longPress(byTestId('assistant-message')).defaultPrevented, false);
+});
+
+await run('a link in an expanded table has its menu and "Copied" inside the dialog, as the rest of the page is inert', async (t) => {
+  await pairWithLink(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', 'a table\n\n| Report |\n|---|\n| [Unit](https://example.com/unit) |');
+  fireEvent.click(byTestId('send'));
+  fireEvent.click(await eventually(() => screen.getByRole('button', { name: 'Maximise table' })));
+  const dialog = await eventually(() => byTestId('expanded-table'));
+  longPress(dialog.querySelector('a')!);
+  const menu = await eventually(() => byTestId('context-menu'));
+  assert.ok(dialog.contains(menu));
+  fireEvent.click(byTestId('link-copy-address'));
+  await eventually(() => assert.equal(dialog.querySelector('.toast')?.textContent, 'Copied'));
+});
+
+await run('Shift+F10 and the Menu key open the menu of a focused link, and Escape closes it', async (t) => {
+  await sendLinks(t);
+  const docs = await chatLink('the docs');
+  for (const key of [{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }]) {
+    fireEvent.keyDown(docs, key);
+    await eventually(() => assert.equal(document.activeElement?.getAttribute('data-testid'), 'link-open'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await eventually(() => gone('context-menu'));
+  }
+});
+
+await run(
+  'the Mac app shows a native link menu, at the pointer or under the link from the keyboard',
+  async (t, platform) => {
+    await sendLinks(t);
+    const docs = await chatLink('the docs');
+    platform.pick = 'Share link';
+    fireEvent.contextMenu(docs);
+    await eventually(() => assert.deepEqual(platform.shared, ['https://example.com/docs']));
+    assert.deepEqual(platform.menus, [['Open link', 'Copy link address', 'Copy link text', 'Share link']]);
+    fireEvent.keyDown(docs, { key: 'F10', shiftKey: true });
+    await eventually(() => assert.deepEqual(platform.anchored, [false, true]));
+    gone('context-menu');
+  },
+  {},
+  'macos',
+);
+
+await run(
+  'in a browser, links keep the browser\'s own menu',
+  async (t) => {
+    await sendLinks(t);
+    const docs = await chatLink('the docs');
+    assert.equal(longPress(docs).defaultPrevented, false);
+    assert.equal(fireEvent.contextMenu(docs), true);
+    assert.equal(fireEvent.keyDown(docs, { key: 'F10', shiftKey: true }), true);
+    gone('context-menu');
+  },
+  {},
+  'browser',
 );
 
 await run(

@@ -243,7 +243,12 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
   An agent or user message, a question, a permission request or a centred item ends the group.
 - **Links:** plain URLs become links everywhere in the chat: your messages, agent messages
   (including inline code, but not code blocks), thinking, tool output, plans, notices, and
-  approval and question text.
+  approval and question text. In the Android and Mac apps a long press or right-click on any of
+  them, or Shift+F10 or the Menu key on a focused one, opens a context menu with 20px icons: Open
+  link (open in new), Copy link address (link), Copy link text (copy, only when the text differs
+  from the URL) and Share link (share). It opens at the finger or pointer, or under the link from
+  the keyboard. The Mac's is a native menu, without icons. Copying says "Copied" or "Couldn't
+  copy". A browser keeps its own link menu.
 - **Tool calls:** rows in the activity bubble, `extraSmall` shape, on `surfaceContainerHigh` when
   open or hovered. A spinner shows while the tool runs, then a 7 dot in the unsettled `accent`, or
   an error icon on an `errorContainer` row. Tapping a row shows the output in

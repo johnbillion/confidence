@@ -116,6 +116,11 @@ export class NativeApp {
     void this.call('open_url', { url }).catch(() => {});
   }
 
+  /** Neither app's web view can be relied on for `navigator.share`: Android's has none, and a Mac's needs a click just before. */
+  share(text: string, anchor: MenuAnchor) {
+    void this.call('share', { text, anchor }).catch(() => {});
+  }
+
   async contextMenu(items: NativeMenuItem[], anchor?: MenuAnchor): Promise<number | null> {
     return this.call<number | null>('context_menu', { items, anchor: anchor ?? null }).catch(() => null);
   }

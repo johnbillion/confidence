@@ -12,6 +12,8 @@ export interface Platform {
   openTailscale?(): void;
   /** Opens a link in the device's default browser. Native apps only. */
   openUrl?(url: string): void;
+  /** Opens the system share sheet with a link, by the anchor (page pixels) on a Mac. Android and Mac apps only. */
+  share?(text: string, anchor: MenuAnchor): void;
   /** Asks the OS for permission to notify. Native apps only; the browser asks through its own API. */
   requestNotifications?(): Promise<boolean>;
   /**

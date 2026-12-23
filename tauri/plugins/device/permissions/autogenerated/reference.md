@@ -14,6 +14,7 @@ Every command: the plugin only serves the app's own bundled web app.
 - `allow-open-screen`
 - `allow-open-tailscale`
 - `allow-open-url`
+- `allow-share`
 - `allow-shortcuts`
 - `allow-servers`
 - `allow-register-listener`
@@ -391,6 +392,32 @@ Enables the set_launch_at_login command without any pre-configured scope.
 <td>
 
 Denies the set_launch_at_login command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:allow-share`
+
+</td>
+<td>
+
+Enables the share command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:deny-share`
+
+</td>
+<td>
+
+Denies the share command without any pre-configured scope.
 
 </td>
 </tr>

@@ -218,6 +218,15 @@ pub async fn context_menu<R: Runtime>(app: AppHandle<R>, items: Vec<ContextItem>
     }
 }
 
+/// Shows the share sheet for a link, below the anchor. Mac only.
+#[tauri::command]
+pub fn share<R: Runtime>(app: AppHandle<R>, text: String, anchor: MenuAnchor) {
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(move || crate::macos::share(&text, &anchor));
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, text, anchor);
+}
+
 #[tauri::command]
 pub fn set_launch_at_login(enabled: bool) {
     #[cfg(target_os = "macos")]

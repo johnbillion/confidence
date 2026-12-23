@@ -9,6 +9,7 @@ const COMMANDS: &[&str] = &[
     "open_screen",
     "open_tailscale",
     "open_url",
+    "share",
     "shortcuts",
     "servers",
     "register_listener",

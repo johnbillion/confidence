@@ -11,6 +11,7 @@ permissions = [
   "allow-open-screen",
   "allow-open-tailscale",
   "allow-open-url",
+  "allow-share",
   "allow-shortcuts",
   "allow-servers",
   "allow-register-listener",

@@ -10,9 +10,9 @@ use std::time::Duration;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel};
-use objc2::{define_class, msg_send, sel, ClassType, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSApplication, NSControlStateValueOn, NSEvent, NSMenu, NSMenuItem, NSWorkspace};
-use objc2_foundation::{NSBundle, NSError, NSPoint, NSString, NSURL};
+use objc2::{define_class, msg_send, sel, AnyThread, ClassType, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{NSApplication, NSControlStateValueOn, NSEvent, NSMenu, NSMenuItem, NSSharingServicePicker, NSWorkspace};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use objc2_user_notifications::{
     UNAlertStyle, UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
@@ -356,6 +356,23 @@ pub fn context_menu(items: &[ContextItem], anchor: Option<&MenuAnchor>) -> Optio
         }
     }
     CHOSEN.with(|c| c.take())
+}
+
+/// Shows the share sheet for a URL under the anchor, or above it when there's no room.
+pub fn share(url: &str, anchor: &MenuAnchor) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(view) = NSApplication::sharedApplication(mtm).keyWindow().and_then(|w| w.contentView()) else { return };
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else { return };
+    let items: Retained<NSArray> = NSArray::from_retained_slice(&[url.into_super().into_super()]);
+    let picker = unsafe { NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &items) };
+    let height = anchor.bottom - anchor.top;
+    let (y, edge) = if view.isFlipped() {
+        (anchor.top, NSRectEdge::MaxY)
+    } else {
+        (view.frame().size.height - anchor.bottom, NSRectEdge::MinY)
+    };
+    let rect = NSRect::new(NSPoint::new(anchor.x, y), NSSize::new(1.0, height));
+    picker.showRelativeToRect_ofView_preferredEdge(rect, &view, edge);
 }
 
 /// AppKit asks the app delegate for the Dock menu. Tauri's delegate (tao's) doesn't answer, so the

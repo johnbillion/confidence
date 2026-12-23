@@ -55,6 +55,7 @@ const platform: Platform = native
       openTailscale: () => native.openTailscale(),
       openUrl: (url) => native.openUrl(url),
       requestNotifications: () => native.requestNotifications(),
+      ...(native.kind !== 'desktop' ? { share: (text, anchor) => native.share(text, anchor) } : {}),
       ...(native.kind === 'macos' ? { contextMenu: (items, anchor) => native.contextMenu(items, anchor) } : {}),
     }
   : browserPlatform;
