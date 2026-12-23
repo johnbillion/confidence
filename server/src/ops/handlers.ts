@@ -365,10 +365,20 @@ export const handlers: Handlers = {
     return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: undoInput, description } };
   },
 
-  'sessions.settle': async ({ sessionId }, { app }) => {
+  'sessions.pin': ({ sessionId, pinned }, { app }) => {
+    const session = requireSession(app, sessionId);
+    if (session.trashedAt) throw invalid('Restore this session before pinning it.');
+    app.store.updateSession(sessionId, { pinned });
+    app.changed('sessions', sessionId);
+    const output = { session: app.sessionView(requireSession(app, sessionId)) };
+    if (!!session.pinned === pinned) return { output };
+    return { output, undo: { input: { sessionId, pinned: !!session.pinned }, description: `${pinned ? 'Pinned' : 'Unpinned'} "${session.title}"` } };
+  },
+
+  'sessions.settle': async ({ sessionId }, { app, caller }) => {
     const s = requireSession(app, sessionId);
     if (s.status === 'scheduled') throw invalid(NOT_STARTED);
-    await app.runtime.settle(sessionId);
+    await app.runtime.settle(sessionId, caller.kind === 'agent' && caller.sessionId === sessionId);
     const output = { session: app.sessionView(requireSession(app, sessionId)) };
     // Undoing a settle of an already settled session would wrongly reopen it.
     if (s.status === 'settled') return { output };

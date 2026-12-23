@@ -180,7 +180,7 @@ pub fn set_launch_at_login(on: bool) {
     }
 }
 
-fn open_url(url: &str) {
+pub fn open_url(url: &str) {
     if let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) {
         NSWorkspace::sharedWorkspace().openURL(&url);
     }

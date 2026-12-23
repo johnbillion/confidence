@@ -1,5 +1,6 @@
 // Material icons, as SVG paths on a 24×24 grid.
 const paths = {
+  pushPin: 'M16 9V4h1V2H7v2h1v5l-2 2v2h5v9l1 1 1-1v-9h5v-2l-2-2zm-6 1V4h4v6l1 1H9l1-1z',
   arrowBack: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
   moreVert:
     'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',

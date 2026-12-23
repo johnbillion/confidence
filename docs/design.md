@@ -214,10 +214,12 @@ title, joined with " · ".
   monospace. The chip's label is the tool's title, else its name. An MCP tool
   (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
   word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
+  Tool output uses a native disclosure; its summary toggles it with a tap, Enter or Space.
 - **File changes:** a `medium` card with "Changed n files" and one monospace line per file.
 - **Plan:** a `large` card with "Plan" and "done of total", a progress bar, then the entries. The
   entry in progress is SemiBold and finished entries are dimmed.
-- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`.
+- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`. Reasoning uses a
+  native disclosure labelled "Thinking…", with the text below it when expanded.
 - **Status notes** ("Waiting for you.", fork notes): a `medium` block in `surfaceContainerHigh`,
   with text in `onSurfaceVariant`.
 
@@ -262,7 +264,7 @@ Connection and version banners run full width under the top bar, as today:
 
 | Status | Short label (tags) | Phrase (session subtitle) |
 | --- | --- | --- |
-| Idle | Unsettled | Done, not settled |
+| Idle | Unsettled (screen readers only, no visible tag) | Done, not settled |
 | Running | Running | Running |
 | Waiting | Waiting | Waiting for you |
 | Background | Background | Waiting on background work |
@@ -304,4 +306,6 @@ Background work uses the purple status tone, an hourglass in a rounded square wi
 
 Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.
 
-WebSearch chips use the query as their title. Expanded results show the search mode, linked page titles with their site names, and the summary as Markdown. Links stay outside the disclosure button so they can be selected and opened independently.
+Pinned sessions appear first in each session list with a small pin beside the title. Pin and Unpin live in the row menu, sync across devices, work offline and offer Undo. Within each group, user-interaction ordering stays stable.
+
+WebSearch chips use the query as their title. Expanded results show the search mode, linked page titles with their site names, and the summary as Markdown. Links stay outside the disclosure summary so they can be selected and opened independently.

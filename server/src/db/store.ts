@@ -24,6 +24,7 @@ interface SessionRow {
   created_at: number;
   last_activity_at: number;
   last_interacted_at: number;
+  pinned: number;
   last_sequence: number;
   forked_from: string | null;
   trashed_at: number | null;
@@ -126,6 +127,7 @@ export class Store {
       lastSequence: r.last_sequence,
       needsReplay: r.needs_replay === 1,
       titleSource: r.title_source,
+      pinned: r.pinned === 1,
     };
     if (r.project_id) s.projectId = r.project_id;
     if (r.next_config) s.nextConfig = JSON.parse(r.next_config) as AgentConfig;
@@ -162,7 +164,7 @@ export class Store {
     }
     if (filter.noProject) where.push('project_id IS NULL');
     const rows = this.db
-      .prepare(`SELECT * FROM sessions WHERE ${where.join(' AND ')} ORDER BY last_interacted_at DESC, created_at DESC, id ASC`)
+      .prepare(`SELECT * FROM sessions WHERE ${where.join(' AND ')} ORDER BY pinned DESC, last_interacted_at DESC, created_at DESC, id ASC`)
       .all(...args) as unknown as SessionRow[];
     return rows.map((r) => this.session(r));
   }
@@ -202,6 +204,7 @@ export class Store {
       nextConfig?: AgentConfig | null;
       lastActivityAt?: number;
       lastInteractedAt?: number;
+      pinned?: boolean;
       trashedAt?: number | null;
       native?: NativeState | null;
       needsReplay?: boolean;
@@ -215,6 +218,7 @@ export class Store {
       sets.push(`${col} = ?`);
       args.push(v);
     };
+    if (f.pinned !== undefined) put('pinned', f.pinned ? 1 : 0);
     if (f.title !== undefined) put('title', f.title);
     if (f.titleSource !== undefined) put('title_source', f.titleSource);
     if (f.status !== undefined) put('status', f.status);

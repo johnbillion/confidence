@@ -547,7 +547,7 @@ await run('session lists show status, and hide the project inside a project', as
   screen.getByText(/No project · /);
   fireEvent.click(await noProjectRow());
   await eventually(() => byTestId('session-row'));
-  screen.getByText('Unsettled');
+  assert.equal(screen.getByText('Unsettled').className, 'sr-only');
   absent(screen.queryByText(/No project · /), 'project name');
 });
 
@@ -1188,10 +1188,49 @@ await run('background work has a distinct row shape, explicit label and explanat
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
 });
 
-await run('search cards show query, mode, safe linked titles and Markdown summary outside the button',async(t)=>{
+await run('search cards show query, mode, safe linked titles and Markdown summary outside the summary',async(t)=>{
  await startSession('search docs');await said('search docs');const id=[...t.server.sessions.keys()][0]!;
  t.server.emit(id,{type:'toolCall',itemId:'search',name:'WebSearch',title:'Preact hooks',searchMode:'Only preactjs.com'});
  t.server.emit(id,{type:'toolResult',itemId:'search',output:'**Use hooks.**',searchResults:[{title:'Hooks guide',url:'https://preactjs.com/guide/v10/hooks/'},{title:'Unsafe',url:'javascript:alert(1)'}]});
- fireEvent.click(await eventually(()=>byTestId('tool')));const results=await eventually(()=>byTestId('search-results'));
- const link=within(results).getByRole('link',{name:'Hooks guide'});assert.equal(link.getAttribute('href'),'https://preactjs.com/guide/v10/hooks/');assert.ok(!link.closest('button'));assert.ok(results.textContent?.includes('Only preactjs.com'));assert.ok(results.querySelector('strong'));assert.equal(within(results).queryAllByRole('link').length,1);
+ const card=await eventually(()=>byTestId('search-results').closest('details') as HTMLDetailsElement);card.open=true;const results=byTestId('search-results');
+ const link=within(results).getByRole('link',{name:'Hooks guide'});assert.equal(link.getAttribute('href'),'https://preactjs.com/guide/v10/hooks/');assert.ok(!link.closest('summary'));assert.ok(results.textContent?.includes('Only preactjs.com'));assert.ok(results.querySelector('strong'));assert.equal(within(results).queryAllByRole('link').length,1);
+});
+
+await run('pinning a session reorders it immediately offline and Undo cancels the pin', async(t)=>{
+ await startSession('pin this older session');await said('pin this older session');back();
+ await startSession('newer session');await said('newer session');back();
+ await eventually(()=>assert.equal(screen.getAllByTestId('session-row').length,2));
+ t.network.set(Network.offline);
+ const row=screen.getAllByTestId('session-row').find(r=>r.textContent?.includes('pin this older'))!;
+ fireEvent.click(within(row).getByTestId('row-menu'));fireEvent.click(await eventually(()=>byTestId('row-pin')));
+ await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('pin this older')));
+ assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
+ fireEvent.click(byTestId('undo'));
+ await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('newer session')));
+ t.network.set(Network.online);await settle();assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
+});
+
+
+await run('native chat disclosures keep their open state as content streams', async (t) => {
+  await startSession('disclosures');
+  await said('disclosures');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'reasoning', itemId: 'reason-1', text: 'Considering the files' });
+  t.server.emit(id, { type: 'toolCall', itemId: 'tool-1', name: 'Bash', title: 'List files' });
+  const tool = await eventually(() => byTestId('tool')) as HTMLDetailsElement;
+  const reasoning = screen.getByText('Thinking…').parentElement as HTMLDetailsElement;
+  assert.equal(tool.tagName, 'DETAILS');
+  assert.equal(reasoning.tagName, 'DETAILS');
+  assert.equal(tool.open, false);
+  assert.equal(reasoning.open, false);
+  // Set the browser-owned state; happy-dom does not implement native summary activation.
+  tool.open = true;
+  reasoning.open = true;
+  t.server.emit(id, { type: 'reasoningDelta', itemId: 'reason-1', delta: ' carefully' });
+  t.server.emit(id, { type: 'toolResult', itemId: 'tool-1', output: 'files listed', isError: true });
+  await eventually(() => assert.equal(tool.querySelector('pre')?.textContent, 'files listed'));
+  assert.equal(tool.open, true);
+  assert.equal(reasoning.open, true);
+  assert.match(reasoning.textContent ?? '', /Considering the files carefully/);
+  assert.equal(tool.classList.contains('tool-error'), true);
 });
