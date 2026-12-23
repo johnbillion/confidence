@@ -3,7 +3,7 @@ import { watchBuildUpdates } from './build-updates.ts';
 import { screenPath } from './ui/context.ts';
 import { realClock } from '../core/platform.ts';
 import { browserNetwork, browserNotifier, watchPage, webSocketTransport } from './browser.ts';
-import { applyColors, nativeApp } from './native.ts';
+import { nativeApp } from './native.ts';
 import { Hub } from './hub.ts';
 import { IndexedDbPersistence } from './persist.ts';
 import { App, browserRouter } from './ui/app.tsx';
@@ -63,7 +63,6 @@ watchPage(hub, window, document);
 if (!native) watchBuildUpdates(() => hub.state.loaded && hub.state.servers.every(s => s.outbox.every(item => item.status !== 'sending')));
 
 if (native) {
-  void native.colors().then((c) => c && applyColors(c, document));
   native.onPushToken((push) => hub.registerPushToken(push));
   native.onMenu((command) => router.open(screenPath(command === 'settings' ? { name: 'settings' } : { name: 'newSession' })));
   // What the OS allows can change while the app is in the background, in the system settings.

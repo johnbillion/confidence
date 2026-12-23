@@ -15,9 +15,8 @@ copy Android's widgets pixel for pixel.
 Colours are named by Material 3 colour role. Use the role, never a raw hex value, in component
 code.
 
-- **Android** takes the base roles from dynamic colour (the wallpaper).
-- **The Mac app and browsers** use the fixed palette below, which is the same purple seed the
-  mockups used.
+Every client uses the fixed palette below, which is the same purple seed the mockups used. The
+Android app doesn't take colours from the wallpaper (dynamic colour).
 
 | Role | Light | Dark |
 | --- | --- | --- |
@@ -51,9 +50,8 @@ Each session status has a tone of four colours:
 - `container` tints the session card, the approval card and the swipe background.
 - `onContainer` is the text on top of `container`.
 
-Every status has its own colour, so no two statuses look the same. Waiting, running, background,
-unsettled and scheduled have fixed hues, so a wallpaper or system accent can't make two of them
-match. Error and neutral come from the base roles.
+Every status has its own colour, so no two statuses look the same. Error and neutral come from the
+base roles.
 
 | Tone | Used for | accent | onAccent | container | onContainer |
 | --- | --- | --- | --- | --- | --- |
@@ -320,8 +318,7 @@ points of the tick is on pace. The label and the window's line say "On pace", "U
 "Over pace".
 
 The Claude brand role is rusty orange (#C15F3C light, #E49B7E dark); the Codex role is black
-(#000000 light, #FFFFFF dark). Other agents use primary. Tracks use outlineVariant. These
-brand roles remain fixed when Android supplies dynamic base colours. Entries use extraSmall
+(#000000 light, #FFFFFF dark). Other agents use primary. Tracks use outlineVariant. Entries use extraSmall
 shape, surfaceContainerHigh and onSurfaceVariant text. The lines list every window, including
 model windows, with its pace and the time to its reset, such as "Session: under pace, resets
 in 2 hours" (minutes under an hour, hours under a day, else days, each rounded); hovering the

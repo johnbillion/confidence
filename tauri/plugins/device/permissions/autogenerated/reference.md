@@ -16,7 +16,6 @@ Every command: the plugin only serves the app's own bundled web app.
 - `allow-open-url`
 - `allow-shortcuts`
 - `allow-servers`
-- `allow-colors`
 - `allow-register-listener`
 - `allow-remove-listener`
 - `allow-notify`
@@ -31,32 +30,6 @@ Every command: the plugin only serves the app's own bundled web app.
 <th>Description</th>
 </tr>
 
-
-<tr>
-<td>
-
-`device:allow-colors`
-
-</td>
-<td>
-
-Enables the colors command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`device:deny-colors`
-
-</td>
-<td>
-
-Denies the colors command without any pre-configured scope.
-
-</td>
-</tr>
 
 <tr>
 <td>

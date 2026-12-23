@@ -13,7 +13,6 @@ permissions = [
   "allow-open-url",
   "allow-shortcuts",
   "allow-servers",
-  "allow-colors",
   "allow-register-listener",
   "allow-remove-listener",
   "allow-notify",

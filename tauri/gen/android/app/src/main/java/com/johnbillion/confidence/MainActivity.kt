@@ -18,7 +18,7 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     val content = findViewById<View>(android.R.id.content)
     // The WebView doesn't get the system bars or the keyboard as CSS insets, so the content view is
-    // padded instead. The window background (the wallpaper's surface colour) shows behind the bars.
+    // padded instead. The window background (the web app's surface colour) shows behind the bars.
     ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
       val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
       v.setPadding(bars.left, bars.top, bars.right, bars.bottom)

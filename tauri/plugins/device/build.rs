@@ -11,7 +11,6 @@ const COMMANDS: &[&str] = &[
     "open_url",
     "shortcuts",
     "servers",
-    "colors",
     "register_listener",
     "remove_listener",
     // Desktop only.
