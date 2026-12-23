@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import type { AcpAgentConfig } from '../config.ts';
-import type { AgentConfig, EventBody, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, Attachment, EventBody, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
 import { sleep } from '../util.ts';
 import type { FakeOptions } from './fake.ts';
 import type { AgentAdapter, AgentHost, AgentStartOptions, ApprovalAnswer, ApprovalRequest } from './types.ts';
@@ -266,12 +266,12 @@ export class RemoteAgent implements AgentAdapter {
     return this.call<boolean>('forkFrom', options, sourceId, upTo ?? null, atEnd);
   }
 
-  startTurn(text: string, messageId: string): Promise<void> {
-    return this.call('startTurn', text, messageId);
+  startTurn(text: string, messageId: string, attachments?: Attachment[]): Promise<void> {
+    return this.call('startTurn', text, messageId, attachments ?? null);
   }
 
-  steer(text: string, messageId: string): Promise<void> {
-    return this.call('steer', text, messageId);
+  steer(text: string, messageId: string, attachments?: Attachment[]): Promise<void> {
+    return this.call('steer', text, messageId, attachments ?? null);
   }
 
   interrupt(): Promise<void> {

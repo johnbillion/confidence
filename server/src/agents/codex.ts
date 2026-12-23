@@ -1,6 +1,7 @@
 // Codex through `codex app-server` (JSON-RPC over stdio, protocol v2).
 import process from 'node:process';
-import type { AgentConfig, AgentInfo, FileChange, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, Attachment, FileChange, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
+import { copyAgentImage, fileKind, saveAgentImage, saveImageBlocks } from '../attachments.ts';
 import { JsonRpcProcess } from './jsonrpc.ts';
 import { allowDenyOptions, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { SERVER_VERSION } from '../config.ts';
@@ -19,6 +20,21 @@ export function codexLimitHit(limits: { primary?: unknown; secondary?: unknown }
 }
 const sandbox = 'danger-full-access';
 
+/**
+ * A message's input items: the text (which lists every file's path), then images as `localImage`,
+ * audio as `localAudio` and any other file as a `mention`. Videos are only in the text.
+ */
+export function codexInput(text: string, attachments: Attachment[] | undefined): unknown[] {
+  const items: unknown[] = [{ type: 'text', text, text_elements: [] }];
+  for (const a of attachments ?? []) {
+    const kind = fileKind(a.mimeType);
+    if (kind === 'image') items.push({ type: 'localImage', path: a.path });
+    else if (kind === 'audio') items.push({ type: 'localAudio', path: a.path });
+    else if (kind !== 'video') items.push({ type: 'mention', name: a.name, path: a.path });
+  }
+  return items;
+}
+
 async function startAppServer(cwd: string, env: Record<string, string>): Promise<JsonRpcProcess> {
   const rpc = new JsonRpcProcess('codex', ['app-server'], { cwd, env: { ...process.env, ...env } });
   await rpc.request('initialize', { clientInfo: { name: 'confidence', title: 'Confidence', version: SERVER_VERSION }, capabilities: { experimentalApi: true } }, 30000);
@@ -35,6 +51,7 @@ export class CodexAgent implements AgentAdapter {
   private config!: AgentConfig;
   private closing = false;
   private cwd = '';
+  private filesDir: string | undefined;
   private titling = false;
   /** A final error Codex sent before the failed `turn/completed` that repeats it. */
   private turnError: string | undefined;
@@ -62,6 +79,7 @@ export class CodexAgent implements AgentAdapter {
 
   private async boot(o: AgentStartOptions) {
     this.config = o.config;
+    this.filesDir = o.sessionFilesDir;
     this.closing = false;
     const rpc = await startAppServer(o.cwd, o.env);
     this.rpc = rpc;
@@ -114,11 +132,11 @@ export class CodexAgent implements AgentAdapter {
     this.host.emit({ type: 'agentState', state: 'ready' });
   }
 
-  async startTurn(text: string, messageId: string): Promise<void> {
+  async startTurn(text: string, messageId: string, attachments?: Attachment[]): Promise<void> {
     const res = await this.rpc!.request('turn/start', {
       threadId: this.threadId,
       clientUserMessageId: messageId,
-      input: [{ type: 'text', text, text_elements: [] }],
+      input: codexInput(text, attachments),
       approvalPolicy,
       ...(this.config.model ? { model: this.config.model } : {}),
       ...(this.config.effort ? { effort: this.config.effort } : {}),
@@ -130,13 +148,13 @@ export class CodexAgent implements AgentAdapter {
     }
   }
 
-  async steer(text: string, messageId: string): Promise<void> {
+  async steer(text: string, messageId: string, attachments?: Attachment[]): Promise<void> {
     try {
-      await this.rpc!.request('turn/steer', { threadId: this.threadId, clientUserMessageId: messageId, input: [{ type: 'text', text, text_elements: [] }], expectedTurnId: this.turnId });
+      await this.rpc!.request('turn/steer', { threadId: this.threadId, clientUserMessageId: messageId, input: codexInput(text, attachments), expectedTurnId: this.turnId });
     } catch (e) {
       // Codex's turn ended without telling us, so the message starts the next one.
       if (!/no active turn/i.test((e as Error).message)) throw e;
-      await this.startTurn(text, messageId);
+      await this.startTurn(text, messageId, attachments);
     }
   }
 
@@ -284,7 +302,22 @@ export class CodexAgent implements AgentAdapter {
       case 'webSearch':
         this.host.emit({ type: 'toolCall', itemId: item.id, name: 'webSearch', ...(item.query ? { title: item.query } : {}) }, ref);
         return;
+      case 'imageView':
+        this.host.emit({ type: 'toolCall', itemId: item.id, name: 'imageView', ...(item.path ? { title: item.path } : {}) }, ref);
+        return;
+      case 'imageGeneration':
+        this.host.emit({ type: 'toolCall', itemId: item.id, name: 'imageGeneration', ...(item.revisedPrompt ? { title: item.revisedPrompt } : {}) }, ref);
+        return;
     }
+  }
+
+  /** Codex gives a generated image as a saved file, or as base64 PNG bytes in `result`. */
+  private generatedImage(item: any): Attachment | undefined {
+    if (typeof item.savedPath === 'string') {
+      const copied = copyAgentImage(this.filesDir, item.savedPath);
+      if (copied) return copied;
+    }
+    return typeof item.result === 'string' && item.result ? saveAgentImage(this.filesDir, Buffer.from(item.result, 'base64'), 'image/png') : undefined;
   }
 
   private itemCompleted(item: any, ref: string | undefined) {
@@ -303,12 +336,27 @@ export class CodexAgent implements AgentAdapter {
       case 'mcpToolCall': {
         const content = item.result?.content;
         const text = Array.isArray(content) ? content.map((c: { text?: string }) => c.text ?? '').join('') : JSON.stringify(item.result ?? item.error ?? null);
-        this.host.emit({ type: 'toolResult', itemId: item.id, output: text.slice(0, 20000), ...(item.error ? { isError: true } : {}) }, ref);
+        const images = Array.isArray(content) ? saveImageBlocks(this.filesDir, content) : [];
+        this.host.emit({ type: 'toolResult', itemId: item.id, output: text.slice(0, 20000), ...(images.length ? { images } : {}), ...(item.error ? { isError: true } : {}) }, ref);
         return;
       }
       case 'webSearch':
         this.host.emit({ type: 'toolResult', itemId: item.id }, ref);
         return;
+      case 'imageView': {
+        const image = typeof item.path === 'string' ? copyAgentImage(this.filesDir, item.path) : undefined;
+        this.host.emit({ type: 'toolResult', itemId: item.id, ...(image ? { images: [image] } : {}) }, ref);
+        return;
+      }
+      case 'imageGeneration': {
+        if (item.failure || item.status === 'failed') {
+          this.host.emit({ type: 'toolResult', itemId: item.id, output: item.failure?.type === 'usageLimitExceeded' ? 'Image generation usage limit reached' : 'Image generation failed', isError: true }, ref);
+          return;
+        }
+        const image = this.generatedImage(item);
+        this.host.emit({ type: 'toolResult', itemId: item.id, ...(image ? { images: [image] } : {}) }, ref);
+        return;
+      }
       case 'fileChange': {
         const changes: FileChange[] = (item.changes as { path: string; kind: { type: string }; diff: string }[]).map((c) => ({
           path: c.path,

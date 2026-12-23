@@ -29,7 +29,8 @@
   ],
   "ToolResultEvent": [
     {"type": "toolResult", "itemId": "tool-1", "output": "1 failing", "isError": true},
-    {"type": "toolResult", "itemId": "tool-2"}
+    {"type": "toolResult", "itemId": "tool-2"},
+    {"type": "toolResult", "itemId": "tool-3", "images": [{"id": "img-1", "name": "chart.png", "mimeType": "image/png", "size": 2048, "path": "/home/me/.confidence/attachments/s-1/img-1/chart.png"}]}
   ],
   "FileChangeEvent": [
     {"type": "fileChange", "itemId": "fc-1", "changes": [{"path": "test/upload.test.ts", "kind": "update", "diff": "-100\n+1000\n"}]}

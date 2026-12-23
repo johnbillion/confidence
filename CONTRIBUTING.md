@@ -155,6 +155,9 @@ in `server/src/agents/fake.ts`.
 - `test/attachments.test.ts`: files sent with a message: where they are saved, what the agent is
   told, the limits, reading them back with `sessions.attachment`, and removing them when a session
   is deleted for good.
+- `test/native-content.test.ts`: attached files sent as each agent's own content types (Claude
+  content blocks, Codex input items, ACP prompt blocks by the agent's prompt capabilities), and
+  images from tool results, Codex image views and generated images saved and kept in the events.
 - `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
 - `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
   the QR code as terminal text and as a PNG, and the pairing message printed at start.

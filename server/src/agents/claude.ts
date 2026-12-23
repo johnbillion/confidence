@@ -3,13 +3,51 @@ import { parseSearchResults } from './web-search.ts';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { z } from 'zod';
-import type { AgentConfig, AgentInfo, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, Attachment, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
+import { fileKind, readForAgent, saveAgentImage } from '../attachments.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { cachedAgentInfo } from './info-cache.ts';
 import { agentUsage, claudeLimitType, claudeWindows } from '../usage-limits.ts';
 import { claudeModels } from './model-tiers.ts';
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+type ContentBlockParam = Exclude<SDKUserMessage['message']['content'], string>[number];
+
+/** The API refuses an image over 5 MB once base64 encoded, and fails the whole message with it. */
+const MAX_CLAUDE_IMAGE_BYTES = Math.floor((5 * 1024 * 1024 * 3) / 4);
+
+/**
+ * The user message's content: the text (which lists every file's path), then images as image
+ * blocks and PDFs and text files as document blocks. Other files are only in the text.
+ */
+export function claudeContent(text: string, attachments: Attachment[] | undefined): string | ContentBlockParam[] {
+  const blocks: ContentBlockParam[] = [];
+  for (const a of attachments ?? []) {
+    const kind = fileKind(a.mimeType);
+    if (kind === 'image') {
+      const bytes = readForAgent(a, MAX_CLAUDE_IMAGE_BYTES);
+      if (bytes) blocks.push({ type: 'image', source: { type: 'base64', media_type: a.mimeType.split(';')[0]!.trim().toLowerCase() as 'image/png', data: bytes.toString('base64') } });
+    } else if (kind === 'pdf') {
+      const bytes = readForAgent(a);
+      if (bytes) blocks.push({ type: 'document', title: a.name, source: { type: 'base64', media_type: 'application/pdf', data: bytes.toString('base64') } });
+    } else if (kind === 'text') {
+      const bytes = readForAgent(a);
+      if (bytes) blocks.push({ type: 'document', title: a.name, source: { type: 'text', media_type: 'text/plain', data: bytes.toString('utf8') } });
+    }
+  }
+  return blocks.length ? [{ type: 'text', text }, ...blocks] : text;
+}
+
+/** Saves the image blocks of a tool result's content. */
+function savedImages(dir: string | undefined, content: unknown): Attachment[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((c: any) => {
+    if (c?.type !== 'image' || c.source?.type !== 'base64' || typeof c.source.data !== 'string') return [];
+    const saved = saveAgentImage(dir, Buffer.from(c.source.data, 'base64'), String(c.source.media_type ?? 'image/png'));
+    return saved ? [saved] : [];
+  });
+}
 
 /** In-process tools for the session itself, as opposed to the `confidence` server's operations. */
 export const SESSION_TOOLS = 'confidence_session';
@@ -71,6 +109,7 @@ export class ClaudeAgent implements AgentAdapter {
   private rateLimited = false;
   private limitHit: UsageLimitHit = {};
   private cwd = '';
+  private filesDir: string | undefined;
   private titled = false;
   private titleChecks = 0;
   /** How long to wait before each look for Claude's title after a turn; it is written in the background. */
@@ -86,6 +125,7 @@ export class ClaudeAgent implements AgentAdapter {
     this.config = o.config;
     this.sessionId = o.resume;
     this.cwd = o.cwd;
+    this.filesDir = o.sessionFilesDir;
     // The SDK sends the background task set only on change, never at process start.
     this.liveTasks.clear();
     this.awaited.clear();
@@ -146,18 +186,18 @@ export class ClaudeAgent implements AgentAdapter {
     return { content: [{ type: 'text' as const, text: `Waiting on ${taskIds.join(', ')}.` }] };
   }
 
-  private send(text: string) {
-    this.inbox!.push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, uuid: randomUUID(), session_id: this.sessionId ?? '' } as SDKUserMessage);
+  private send(text: string, attachments?: Attachment[]) {
+    this.inbox!.push({ type: 'user', message: { role: 'user', content: claudeContent(text, attachments) }, parent_tool_use_id: null, uuid: randomUUID(), session_id: this.sessionId ?? '' } as SDKUserMessage);
   }
 
-  async startTurn(text: string): Promise<void> {
+  async startTurn(text: string, _messageId: string, attachments?: Attachment[]): Promise<void> {
     this.interrupted = false;
     this.inTurn = true;
-    this.send(text);
+    this.send(text, attachments);
   }
 
-  async steer(text: string): Promise<void> {
-    this.send(text);
+  async steer(text: string, _messageId: string, attachments?: Attachment[]): Promise<void> {
+    this.send(text, attachments);
   }
 
   async interrupt(): Promise<void> {
@@ -334,7 +374,8 @@ export class ClaudeAgent implements AgentAdapter {
           if (block.type !== 'tool_result') continue;
           const output = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c: any) => c.text ?? '').join('') : '';
           const search = this.searchCalls.delete(block.tool_use_id) ? parseSearchResults(output) : null;
-          this.host.emit({ type: 'toolResult', itemId: block.tool_use_id, output: search ? search.summary : output.slice(0, 20000), ...(search ? { searchResults: search.results } : {}), ...(block.is_error ? { isError: true } : {}) });
+          const images = savedImages(this.filesDir, block.content);
+          this.host.emit({ type: 'toolResult', itemId: block.tool_use_id, output: search ? search.summary : output.slice(0, 20000), ...(search ? { searchResults: search.results } : {}), ...(images.length ? { images } : {}), ...(block.is_error ? { isError: true } : {}) });
         }
         return;
       }
