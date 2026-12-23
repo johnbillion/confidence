@@ -350,6 +350,9 @@ The field has no border of its own, so the pill gets a 2 `primary` outline while
 focus. The menu button beside Send gives Queue, Fork and Schedule. In New session it gives
 Schedule only.
 
+Enter sends and Shift+Enter adds a line. On a touch device Enter adds a line, since touch
+keyboards have no Shift+Enter. Ctrl/Cmd+Enter sends everywhere.
+
 ### Banners
 
 Connection and version banners run full width under the top bar, as today:
