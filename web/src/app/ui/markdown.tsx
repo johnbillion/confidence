@@ -15,7 +15,8 @@ function CodeBlock({ text }: { text: string }) {
 }
 
 
-const bareUrl = /\b(?:https?:\/\/|www\.)[^\s<>]+/gi;
+// URLs don't contain these unencoded, so a URL inside JSON or a code span ends before them.
+const bareUrl = /\b(?:https?:\/\/|www\.)[^\s<>"{}`\\]+/gi;
 
 /** Splits `text` into plain runs and bare URLs, trimming trailing punctuation and unmatched `)` as GFM does. */
 export function autolinks(text: string): [string, string | null][] {

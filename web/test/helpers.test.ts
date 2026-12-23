@@ -43,6 +43,16 @@ test('trailing punctuation is not part of the URL', () => {
   assert.deepEqual(autolinks('https://en.wikipedia.org/wiki/A_(b)'), [['https://en.wikipedia.org/wiki/A_(b)', 'https://en.wikipedia.org/wiki/A_(b)']]);
 });
 
+test('a URL inside JSON stops at the quote, brace or escape', () => {
+  assert.deepEqual(autolinks('{"url":"https://x.io/a"},{"b":"https://x.io/b\\n"}'), [
+    ['{"url":"', null],
+    ['https://x.io/a', 'https://x.io/a'],
+    ['"},{"b":"', null],
+    ['https://x.io/b', 'https://x.io/b'],
+    ['\\n"}', null],
+  ]);
+});
+
 test('text without URLs is one plain run', () => {
   assert.deepEqual(autolinks('no links: http:// or www.'), [['no links: http:// or www.', null]]);
 });
