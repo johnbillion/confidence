@@ -4,7 +4,7 @@ import type { Project, Session } from '../../core/protocol.ts';
 import { currentServer, type ServerState } from '../hub.ts';
 import { ConnectionBanner, IconButton } from './common.tsx';
 import { LayoutContext, NavContext, SidebarContext, useAppState, useHub, useNav, type Nav, type Screen } from './context.ts';
-import { activeSessions, FailedActions, HomeTitle, sortedProjects, StatusBlob, statusTone, SwipeableSessionRow } from './home.tsx';
+import { activeSessions, FailedActions, HomeTitle, interactionOrder, scheduledSessions, sortedProjects, StatusBlob, statusTone, SwipeableSessionRow } from './home.tsx';
 import { Icon } from './icons.tsx';
 import { ProjectBadge } from './project-icon.tsx';
 import { SessionScreen } from './session.tsx';
@@ -270,7 +270,8 @@ function laneOf(server: ServerState, s: Session): string {
 }
 
 function BoardView({ server, top }: { server: ServerState; top: Screen }) {
-  const active = activeSessions(server);
+  // The Not started lane is where scheduled sessions show on the board.
+  const active = [...activeSessions(server), ...scheduledSessions(server)].sort(interactionOrder);
   return (
     <div class="board">
       <SidebarContext.Provider value={true}>

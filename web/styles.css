@@ -36,10 +36,10 @@
   --status-unsettled-on-accent: light-dark(#ffffff, #003910);
   --status-unsettled-container: light-dark(#d9f2dc, #1f4d27);
   --status-unsettled-on-container: light-dark(#0b2e10, #c8f0cb);
-  --status-scheduled-accent: light-dark(#006a6a, #80d5d4);
-  --status-scheduled-on-accent: light-dark(#ffffff, #003737);
-  --status-scheduled-container: light-dark(#9cf1f0, #004f4f);
-  --status-scheduled-on-container: light-dark(#002020, #9cf1f0);
+  --status-scheduled-accent: light-dark(#3f6766, #a6cdcb);
+  --status-scheduled-on-accent: light-dark(#ffffff, #0d3533);
+  --status-scheduled-container: light-dark(#dcebe9, #2a3f3e);
+  --status-scheduled-on-container: light-dark(#102624, #d2e8e6);
 
   --radius-xs: 8px;
   --radius-sm: 12px;

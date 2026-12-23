@@ -61,7 +61,7 @@ match. Error and neutral come from the base roles.
 | running | Running, the unsettle swipe | light `#0B57D0`, dark `#A8C7FA` | light `#FFFFFF`, dark `#062E6F` | light `#D3E3FD`, dark `#0842A0` | light `#041E49`, dark `#D3E3FD` |
 | background | Background | light `#6750A4`, dark `#D0BCFF` | light `#FFFFFF`, dark `#381E72` | light `#EADDFF`, dark `#4F378B` | light `#21005D`, dark `#EADDFF` |
 | unsettled | Idle (done, not settled), the settle swipe | light `#2E7D32`, dark `#8FD894` | light `#FFFFFF`, dark `#003910` | light `#D9F2DC`, dark `#1F4D27` | light `#0B2E10`, dark `#C8F0CB` |
-| scheduled | Scheduled | light `#006A6A`, dark `#80D5D4` | light `#FFFFFF`, dark `#003737` | light `#9CF1F0`, dark `#004F4F` | light `#002020`, dark `#9CF1F0` |
+| scheduled | Scheduled | light `#3F6766`, dark `#A6CDCB` | light `#FFFFFF`, dark `#0D3533` | light `#DCEBE9`, dark `#2A3F3E` | light `#102624`, dark `#D2E8E6` |
 | error | Error, the delete swipe | `error` | `onError` | `errorContainer` | `onErrorContainer` |
 | neutral | Settled, drafts, not sent, answered approvals, the cancel swipe on a scheduled session | `onSurfaceVariant` | `surface` | `surfaceContainerHigh` | `onSurface` |
 
@@ -139,6 +139,11 @@ Spacing is on a 2 grid, mostly in steps of 4.
 The home screen has "Active · n" (selected) and "Settled · n" chips at the top of the list.
 Settled opens the settled list. A wide window shows the two as a segmented control in the
 sidebar, with the same text.
+
+Scheduled sessions that haven't started stay out of the Active list. While there are any, a
+"Scheduled · n" chip after Active opens the Scheduled list (next to start first), and the
+sidebar's segmented control gains a Scheduled segment after Active. The project columns view
+leaves them out too; the status board keeps them in its Not started lane.
 
 ### Session card
 

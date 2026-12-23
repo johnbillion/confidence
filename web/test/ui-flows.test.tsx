@@ -902,6 +902,7 @@ await run('a scheduled session has no Settle in its menus', async (t) => {
   gone('settle');
   gone('unsettle');
   back();
+  fireEvent.click(await eventually(() => byTestId('open-scheduled')));
   await eventually(() => byTestId('row-menu'));
   fireEvent.click(byTestId('row-menu'));
   await eventually(() => byTestId('row-delete'));
@@ -912,6 +913,7 @@ await run('a scheduled session has no Settle in its menus', async (t) => {
 await run('swipe a scheduled session to cancel it, and Undo brings its schedule back', async (t) => {
   const when = await scheduleOne(t, 'cancel by swipe');
   back();
+  fireEvent.click(await eventually(() => byTestId('open-scheduled')));
   await eventually(() => byTestId('session-swipe'));
   swipe(byTestId('session-swipe'), 300);
   await eventually(() => gone('session-swipe'));
@@ -924,7 +926,32 @@ await run('swipe a scheduled session to cancel it, and Undo brings its schedule 
   assert.equal(onlySession(t).schedule?.runAt, when.at);
   t.server.announceChanged('sessions');
   await eventually(() => screen.getByText('cancel by swipe'));
-  await eventually(() => screen.getByText('Scheduled'));
+  await eventually(() => assert.match(byTestId('session-row').textContent ?? '', /Scheduled/));
+});
+
+await run('scheduled sessions leave the Active list for the Scheduled list until they start', async (t) => {
+  await home(t);
+  absent(screen.queryByTestId('open-scheduled'), 'Scheduled chip');
+  const soon = Date.now() + 3_600_000;
+  t.hub.perform('sessions.create', { sessionId: 'later', prompt: 'later one', config: { agent: 'fake' }, schedule: { runAt: soon + 3_600_000 } });
+  t.hub.perform('sessions.create', { sessionId: 'sooner', prompt: 'sooner one', config: { agent: 'fake' }, schedule: { runAt: soon } });
+  await eventually(() => assert.match(byTestId('open-scheduled').textContent ?? '', /Scheduled · 2/));
+  absent(screen.queryByTestId('session-row'), 'scheduled row in Active');
+
+  fireEvent.click(byTestId('open-scheduled'));
+  await eventually(() => assert.equal(screen.getAllByTestId('session-row').length, 2));
+  assert.deepEqual(
+    screen.getAllByTestId('session-row').map((r) => /sooner|later/.exec(r.textContent ?? '')?.[0]),
+    ['sooner', 'later'],
+  );
+  fireEvent.click(screen.getAllByTestId('session-row')[0]!.querySelector('.session-row-main')!);
+  fireEvent.click(await eventually(() => byTestId('schedule-run-now')));
+  await said('sooner one');
+  back();
+  await eventually(() => assert.equal(screen.getAllByTestId('session-row').length, 1));
+  back();
+  await eventually(() => assert.match(byTestId('open-scheduled').textContent ?? '', /Scheduled · 1/));
+  await eventually(() => assert.match(byTestId('session-row').textContent ?? '', /sooner/));
 });
 
 await run('schedule a message in a started session, then stop the repeat', async (t) => {
