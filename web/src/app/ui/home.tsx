@@ -1,8 +1,8 @@
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { sessionLinkText } from '../../core/links.ts';
 import type { Project, Session } from '../../core/protocol.ts';
-import { currentServer, type ServerState } from '../hub.ts';
-import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useContextMenu, useSettleConfirm } from './common.tsx';
+import { currentServer, decodeFiles, messageDraftKey, messageDraftFilesKey, type ServerState } from '../hub.ts';
+import { ago, ConnectionBanner, copyText, Dialog, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useContextMenu, useSettleConfirm } from './common.tsx';
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
@@ -339,6 +339,7 @@ function rowMenu(
   actions: ReturnType<typeof useActions>,
   nav: ReturnType<typeof useNav>,
   askSettle: ReturnType<typeof useSettleConfirm>['ask'],
+  discard?: () => void,
 ) {
   const items = [];
   const settle = () =>
@@ -351,7 +352,8 @@ function rowMenu(
     items.push({ label: 'Delete', testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) });
   }
   const home = server.projects.find((p) => p.kind === 'home')?.id;
-  items.push({ label: 'New session', testid: 'row-new-session', onClick: () => nav.go({ name: 'newSession', ...((s.projectId ?? home) ? { projectId: s.projectId ?? home! } : {}) }) });
+  if (discard) items.push({ label: 'Discard', testid: 'row-discard-draft', onClick: discard });
+  else items.push({ label: 'New session', testid: 'row-new-session', onClick: () => nav.go({ name: 'newSession', ...((s.projectId ?? home) ? { projectId: s.projectId ?? home! } : {}) }) });
   if (known) {
     items.push({
       label: 'Copy link',
@@ -375,6 +377,9 @@ export function SessionRow({
   collapses?: boolean;
   selected?: boolean;
 }) {
+  const hub = useHub();
+  const state = useAppState();
+  const [discarding, setDiscarding] = useState(false);
   const navigation = useNav();
   const inSidebar = useContext(SidebarContext);
   const nav = { ...navigation, go: inSidebar ? navigation.show : navigation.go };
@@ -383,9 +388,11 @@ export function SessionRow({
   const p = server.projects.find((x) => x.id === s.projectId);
   const draft = server.draftIds.has(s.id);
   const unsent = server.sessionDrafts.get(s.id);
+  const messageDraft = !!state.prefs.get(messageDraftKey(server.key, s.id))?.trim() || decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, s.id))).length > 0;
+  const rowTime = unsent ? 'Draft' : `${ago(s.lastActivityAt)}${messageDraft ? ' · Draft' : ''}`;
   const known = s.trashedAt === undefined && !draft && !unsent;
   const open = () => nav.go(unsent ? { name: 'newSession', draftId: unsent.id, ...(unsent.projectId ? { projectId: unsent.projectId } : {}) } : { name: 'session', sessionId: s.id });
-  const items = () => rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask);
+  const items = () => rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask, unsent ? () => setDiscarding(true) : undefined);
   const context = useContextMenu(items);
   return (
     <div
@@ -400,7 +407,7 @@ export function SessionRow({
           <span class="card-title session-title">{s.title}</span>
           <small class="meta session-sub">
             {showProject && <ProjectIcon project={p} size={14} fallback={false} />}
-            {showProject ? `${p?.name ?? 'No project'} · ${ago(s.lastActivityAt)}` : ago(s.lastActivityAt)}
+            {showProject ? `${p?.name ?? 'No project'} · ${rowTime}` : rowTime}
           </small>
         </span>
         <span class="status-tag">{sessionStatusLabel(s, draft, !!unsent)}</span>
@@ -408,6 +415,10 @@ export function SessionRow({
       <Menu items={items()} trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />} />
       {context.menu}
       {settleConfirm.dialog}
+      {discarding && <Dialog title="Discard draft?" testid="discard-draft-confirm" onDismiss={() => setDiscarding(false)}
+        actions={<><button type="button" class="text-button" onClick={() => setDiscarding(false)}>Cancel</button><button type="button" class="text-button danger" data-testid="confirm-discard-draft" onClick={() => { hub.discardSessionDraft(server.key, s.id); setDiscarding(false); }}>Discard</button></>}>
+        <p>The unsent text and attachments in “{s.title}” will be lost.</p>
+      </Dialog>}
     </div>
   );
 }
