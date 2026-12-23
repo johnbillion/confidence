@@ -389,6 +389,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead (`sessions.send` takes `queue`)
 1. [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
 1. [x] A failed turn (for example a usage limit or spend cap) leaves the session in `error` instead of `idle`, through a server restart, until the next turn starts
+1. [x] A session shows `running` from the moment its message is taken, while the agent process is still starting. A new session used to show as `idle` (the green, unsettled look) for that time
 1. [x] A tool result that arrives after its turn ended doesn't start a turn. A long Codex command that ended after its turn failed opened a turn that never ended, so the session showed as running and the next message steered nothing
 1. [x] A message the agent refuses to steer shows the error as a notice and is queued for when the turn ends, instead of getting no reaction. When Codex says it has no active turn, the message starts a new Codex turn
 1. [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts and the agent did not survive it

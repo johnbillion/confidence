@@ -111,6 +111,53 @@ test('a failed turn leaves the session in error until the next message starts a 
   assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'idle');
 });
 
+test('a session shows as running while its agent is still starting', async () => {
+  const fake = server.app.agents.get('fake')!;
+  let release = () => {};
+  server.app.agents.set('fake-slow-start', {
+    info: async () => ({ ...(await fake.info()), id: 'fake-slow-start' }),
+    create: (host) => {
+      const adapter = fake.create(host);
+      const start = adapter.start.bind(adapter);
+      adapter.start = async (o) => {
+        await new Promise<void>((r) => (release = r));
+        await start(o);
+      };
+      return adapter;
+    },
+  });
+  const starting = (b: EventBody) => b.type === 'agentState' && b.state === 'starting';
+  const listed = async (id: string) => {
+    const s = (await phone.run('sessions.list', { view: 'active' })).sessions.find((x) => x.id === id)!;
+    return { status: s.status, activity: s.activity };
+  };
+  try {
+    const id = newId('s-');
+    const created = phone.run('sessions.create', { sessionId: id, prompt: 'hello', config: { agent: 'fake-slow-start' } });
+    await waitForEvent(server.app, id, starting);
+    const first = await listed(id);
+    release();
+    await created;
+    await waitForEvent(server.app, id, turnEnded);
+    assert.deepEqual(first, { status: 'running', activity: 'Working…' });
+
+    // A later message can need a new agent process too, here after a switch of agent.
+    const later = await create('hello');
+    await waitForEvent(server.app, later, turnEnded);
+    await phone.run('sessions.configure', { sessionId: later, config: { agent: 'fake-slow-start' } });
+    const sent = phone.run('sessions.send', { sessionId: later, messageId: newId('m-'), text: 'again' });
+    await waitUntil(() => bodies(later).filter(starting).length === 2);
+    const second = await listed(later);
+    release();
+    await sent;
+    await waitUntil(() => types(later).filter((t) => t === 'turnEnded').length === 2);
+    assert.deepEqual(second, { status: 'running', activity: 'Working…' });
+  } finally {
+    release();
+    server.app.agents.delete('fake-slow-start');
+  }
+});
+
 test('a turn that fails on a usage limit records which window ran out', async () => {
   const usageLimit = { period: 'weekly' as const, resetsAt: 1766534400000 };
   const id = await create(script([{ fail: "You've hit your limit", usageLimit }]));
