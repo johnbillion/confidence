@@ -117,6 +117,7 @@ export interface HubOptions {
   selfUrl?: string | null;
   /** The `client` the WebSocket address names. Default `web`; null connects as a native app. */
   client?: 'web' | null;
+  backgroundDisconnectMs?: number;
   notifier?: Notifier;
   idFactory?: () => string;
   /** Whether the user is looking at the app. Notifications for an open session show only when not. */
@@ -278,7 +279,10 @@ export class Hub {
     this.cache = new PersistentCache(this.o.persistence, s);
     for (const [k, v] of s.prefs) this.prefs.set(k, v);
     for (const [k, v] of s.files) this.files.set(k, v);
-    for (const row of s.servers.sort((a, b) => a.position - b.position)) this.addEngine(row);
+    for (const row of s.servers.sort((a, b) => a.position - b.position)) {
+      this.addEngine(row);
+      if (this.o.selfUrl && serverUrl(row.url) === serverUrl(this.o.selfUrl)) this.setPrefNow('servingServerId', row.key);
+    }
     this.o.network.subscribe((n) => {
       for (const e of this.engines.values()) this.networkChanged(e, n);
       if (this.pairingSelf) this.pairWithSelf();
@@ -392,6 +396,7 @@ export class Hub {
       cache: this.cache,
       idFactory: this.idFactory,
       attachments: (id) => this.files.get(id) ?? null,
+      config: { backgroundDisconnectMs: this.o.backgroundDisconnectMs ?? null },
     });
     engine.addListener({
       onChanged: () => this.schedulePublish(),
@@ -426,6 +431,12 @@ export class Hub {
     });
   }
 
+  refreshAgents(key: string) {
+    this.engines.get(key)?.request('agents.list', {}, (r) => {
+      if (r.ok && r.output) this.setPref(`agents:${key}`, JSON.stringify(r.output));
+    });
+  }
+
   private welcomed(key: string, welcome: WelcomeMessage) {
     const row = this.rows.get(key);
     if (row && welcome.serverName !== row.name) {
@@ -435,9 +446,7 @@ export class Hub {
     }
     this.setPrefNow(`deviceId:${key}`, welcome.deviceId);
     // Agents are cached so a session can be configured while offline.
-    this.engines.get(key)?.request('agents.list', {}, (r) => {
-      if (r.ok && r.output) this.setPref(`agents:${key}`, JSON.stringify(r.output));
-    });
+    this.refreshAgents(key);
     this.refreshSettingsNow(key);
     this.reportDevice(key);
     void this.o.pushToken?.().then((push) => {
@@ -475,7 +484,8 @@ export class Hub {
   private publishNow() {
     const servers: ServerState[] = [...this.engines.values()].map((e) => {
       const items = this.outbox.all(e.serverKey);
-      const sessions = this.cache.sessions(e.serverKey);
+      const pins = new Map(items.filter(i => i.op === 'sessions.pin' && (i.status === 'queued' || i.status === 'sending')).map(i => [i.input.sessionId, i.input.pinned === true]));
+      const sessions = this.cache.sessions(e.serverKey).map(s => pins.has(s.id) ? { ...s, pinned: pins.get(s.id)! } : s);
       const known = new Set(sessions.map((s) => s.id));
       const drafts = items
         .filter((i) => i.op === 'sessions.create' && i.status !== 'sent')
@@ -517,7 +527,7 @@ export class Hub {
         serverNewer: e.serverNewer,
       };
     });
-    this.collectFiles(servers.flatMap((s) => s.outbox));
+    this.collectFiles([...servers.flatMap((s) => s.outbox), ...this.disconnectedServers().flatMap(s => this.outbox.all(s.key))]);
     this.state = {
       loaded: true,
       servers,
@@ -597,6 +607,8 @@ export class Hub {
    * server updates its address and name instead of adding it twice. It becomes the current one.
    */
   pair(link: PairingLink) {
+    this.removePrefNow(`disconnected:${link.serverId}`);
+    if (this.o.selfUrl && serverUrl(link.url) === serverUrl(this.o.selfUrl)) this.setPrefNow('servingServerId', link.serverId);
     const existing = this.rows.get(link.serverId);
     const row: ServerRow = { key: link.serverId, url: link.url, name: link.name, position: existing?.position ?? this.rows.size };
     if (!existing || existing.url !== row.url) {
@@ -641,6 +653,36 @@ export class Hub {
     else this.schedulePublish();
   }
 
+  /** The browser's serving origin stays paired; native clients can disconnect their last server. */
+  canUnpair(key: string): boolean {
+    const row = this.rows.get(key);
+    return !!row && (!this.o.selfUrl || (this.prefs.get('servingServerId') !== key && serverUrl(row.url) !== serverUrl(this.o.selfUrl)));
+  }
+
+  disconnectedServers(): ServerRow[] {
+    return [...this.prefs].filter(([k]) => k.startsWith('disconnected:'))
+      .map(([, value]) => parseJson<ServerRow>(value)).filter((row): row is ServerRow => !!row);
+  }
+
+  /** Disconnect without discarding cached history, drafts or queued commands. Re-pairing undoes it. */
+  unpair(key: string): boolean {
+    if (!this.canUnpair(key)) return false;
+    const row = this.rows.get(key)!;
+    this.setPrefNow(`disconnected:${key}`, JSON.stringify(row));
+    this.engines.get(key)?.stop();
+    this.engines.delete(key);
+    this.rows.delete(key);
+    this.open.delete(key);
+    this.o.persistence.delete('servers', key);
+    if (this.prefs.get('currentServer') === key) {
+      const next = this.rows.keys().next().value;
+      if (next) this.setPrefNow('currentServer', next);
+      else this.removePrefNow('currentServer');
+    }
+    this.publishNow();
+    return true;
+  }
+
   setCurrentServer(key: string) {
     this.setPref('currentServer', key);
   }
@@ -667,6 +709,7 @@ export class Hub {
   /** Saves a new session that hasn't been sent. Blank text with no files removes it. */
   saveSessionDraft(serverKey: string, draft: SessionDraft) {
     const key = sessionDraftPrefix(serverKey) + draft.id;
+    if (this.discardedDrafts.has(key)) return;
     if (!draft.text.trim() && draft.attachments.length === 0) {
       if (this.removePrefNow(key)) this.schedulePublish();
       return;
@@ -678,7 +721,14 @@ export class Hub {
     this.schedulePublish();
   }
 
+  private readonly discardedDrafts = new Set<string>();
+
+  isDraftDiscarded(serverKey: string, id: string): boolean {
+    return this.discardedDrafts.has(sessionDraftPrefix(serverKey) + id);
+  }
+
   discardSessionDraft(serverKey: string, id: string) {
+    this.discardedDrafts.add(sessionDraftPrefix(serverKey) + id);
     if (this.removePrefNow(sessionDraftPrefix(serverKey) + id)) this.schedulePublish();
   }
 

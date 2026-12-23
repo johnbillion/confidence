@@ -139,6 +139,20 @@ pub fn open_screen(screen: String) {
     let _ = screen;
 }
 
+/// Opens a web or mail link in the default browser or mail app.
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    let scheme = url.split(':').next().unwrap_or_default().to_ascii_lowercase();
+    if !matches!(scheme.as_str(), "http" | "https" | "mailto") {
+        return Err("Not a web or mail link".into());
+    }
+    #[cfg(target_os = "macos")]
+    crate::macos::open_url(&url);
+    #[cfg(not(target_os = "macos"))]
+    std::process::Command::new("xdg-open").arg(&url).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn open_tailscale() {
     #[cfg(target_os = "macos")]

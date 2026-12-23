@@ -76,7 +76,7 @@ await run('an unsent new session is kept as a draft', async (t) => {
   fireEvent.click(byTestId('new-session'));
   type('message-input', 'half a thought');
   back();
-  await eventually(() => screen.getByText(/Draft/));
+  await eventually(() => screen.getAllByText(/Draft/)[0]!);
   fireEvent.click(screen.getByText('half a thought'));
   await eventually(() => assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, 'half a thought'));
   fireEvent.click(byTestId('send'));
@@ -547,7 +547,7 @@ await run('session lists show status, and hide the project inside a project', as
   screen.getByText(/No project · /);
   fireEvent.click(await noProjectRow());
   await eventually(() => byTestId('session-row'));
-  screen.getByText('Unsettled');
+  assert.equal(screen.getByText('Unsettled').className, 'sr-only');
   absent(screen.queryByText(/No project · /), 'project name');
 });
 
@@ -658,7 +658,7 @@ await run('a picked schedule is kept in the draft', async (t) => {
   fireEvent.click(byTestId('schedule-save'));
   await eventually(() => gone('schedule-dialog'));
   back();
-  await eventually(() => screen.getByText(/Draft/));
+  await eventually(() => screen.getAllByText(/Draft/)[0]!);
   fireEvent.click(screen.getByText('nightly report'));
   await eventually(() => assert.match(byTestId('schedule-picker').textContent ?? '', /^Tomorrow, /));
   fireEvent.click(byTestId('send'));
@@ -820,7 +820,7 @@ await run('schedule a new session to start when another is settled', async (t) =
 await run('a schedule that waits for a session is kept in the draft', async (t) => {
   const first = await pickAfterSettled(t, 'after the first');
   back();
-  await eventually(() => screen.getByText(/Draft/));
+  await eventually(() => screen.getAllByText(/Draft/)[0]!);
   fireEvent.click(screen.getByText('after the first'));
   await eventually(() => assert.equal(byTestId('schedule-picker').textContent, 'When "first" is settled'));
   fireEvent.click(byTestId('send'));
@@ -969,6 +969,7 @@ await run('a wide window shows the sidebar beside the open session', async (t) =
 
     // A project in the sidebar filters the sessions; it doesn't open anything.
     t.server.projects.set('p-web', { id: 'p-web', name: 'Website', path: '/code/website', kind: 'project', createdAt: 1 });
+    t.server.announceChanged('projects');
     const website = () => screen.getAllByTestId('project-row').find((r) => r.textContent?.includes('Website')) ?? assert.fail('no Website row');
     fireEvent.click(await eventually(website));
     await eventually(() => byTestId('project-filter'));
@@ -1073,43 +1074,63 @@ await run('a narrow window always shows the list', async (t) => {
   gone('view-switch');
 });
 
-await run('the model list is grouped by tier, with tags as badges', async (t) => {
+await run('models select their agent, show named defaults and account usage once', async (t) => {
   await home(t);
   fireEvent.click(byTestId('new-session'));
-  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude/));
+  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
   fireEvent.click(byTestId('agent-menu'));
-  const rows = () =>
-    [...document.querySelectorAll('.menu-header, .menu-subheader, .menu-item')].map((el) => {
-      const label = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('');
-      const badges = [...el.querySelectorAll('.tag-badge')].map((b) => ` [${b.textContent}]`).join('');
-      return `${el.className.replace('menu-', '')}: ${label}${badges}`;
-    });
-  const models = () => {
-    const all = rows();
-    return all.slice(all.indexOf('header: Model'), all.indexOf('header: Effort'));
-  };
-  await eventually(() => assert.ok(rows().includes('header: Model')));
-  assert.deepEqual(models(), [
-    'header: Model',
-    'item: Default',
-    'subheader: Most capable',
-    'item: Fable 5.2',
-    'item: Opus 5.6 [Security]',
-    'item: Opus 5.5',
-    'subheader: Balanced',
-    'item: Sonnet 5.6',
-    'subheader: Fast and cheap',
-    'item: Haiku 5.5',
-  ]);
-
-  // Codex's model has no tier, so it is under Other.
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Codex' }));
-  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Codex/));
-  fireEvent.click(byTestId('agent-menu'));
-  await eventually(() => assert.deepEqual(models(), ['header: Model', 'item: Default', 'subheader: Other', 'item: GPT-5']));
-
+  const headings = [...document.querySelectorAll('.menu-subheader')].map((el) => el.textContent);
+  assert.deepEqual(headings, ['Claude · 42% session · 18% week', 'Codex · 5% week']);
+  assert.ok(screen.getByRole('menuitem', { name: /Default \(Sonnet 5.6\)/ }));
+  assert.ok(screen.getByRole('menuitem', { name: /Opus 5.6.*Security.*23% week/ }));
+  assert.ok(!screen.queryByRole('menuitem', { name: 'Claude' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'GPT-5' }));
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Codex · GPT-5/));
+  fireEvent.click(byTestId('agent-menu'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Default (Sonnet 5.6)' }));
+  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
+});
+
+await run('home shows each agent’s usage, with reset times, and reads it again when a turn ends', async (t) => {
+  await home(t);
+  await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));
+  const entries = () => allTestIds('usage-entry').map((e) => e.querySelector('summary')!.textContent);
+  assert.deepEqual(entries(), ['Claude42%Session18%Week', 'Codex5%Week']);
+  const claude = allTestIds('usage-entry')[0]!;
+  assert.ok(claude.classList.contains('usage-brand-claude'));
+  assert.equal(claude.querySelector('.usage-progress')!.getAttribute('stroke-dasharray'), '42 100');
+  assert.equal(claude.querySelector('.usage-window')!.getAttribute('aria-label'), 'Session: 42% used');
+  assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-brand-codex'));
+  const lines = [...claude.querySelectorAll('li')].map((l) => l.textContent ?? '');
+  assert.equal(lines.length, 3);
+  assert.match(lines[0]!, /^Session: 42%, resets /);
+  assert.match(lines[2]!, /^Opus week: 23%$/);
+
+  t.server.codexWeek = 95;
+  await startSession('use some more');
+  await said('use some more');
+  back();
+  await eventually(() => assert.equal(entries()[1], 'Codex95%Week'));
+  assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-near'));
+});
+
+await run('a turn that hits a usage limit offers to resume when usage resets', async (t) => {
+  await home(t);
+  await startSession('limit: carry on');
+  await eventually(() => byTestId('usage-limit-card'));
+  assert.match(byTestId('usage-limit-card').textContent ?? '', /Claude reached its session limit/);
+  assert.match(byTestId('usage-limit-reset').textContent ?? '', /^Resets /);
+  fireEvent.click(byTestId('resume-on-reset'));
+  await eventually(() => byTestId('schedule-card'));
+  gone('usage-limit-card');
+  const sent = t.server.ran.find((c) => c.op === 'sessions.schedule')! as { input: { schedule?: ScheduleInput; prompt?: string } };
+  assert.deepEqual(sent.input.schedule, { afterUsageReset: 'periodic', repeat: 'sameSession' });
+  assert.equal(sent.input.prompt, 'Continue.');
+  assert.match(byTestId('schedule-card').textContent ?? '', /Continue\./);
+
+  // Stopping the schedule offers it again.
+  fireEvent.click(byTestId('schedule-stop'));
+  await eventually(() => byTestId('usage-limit-card'));
 });
 
 await run('no notification for the session on screen', async (t) => {
@@ -1149,3 +1170,175 @@ for (const wide of [false, true]) {
     } finally { if (wide) dom.setViewport({ width: 412, height: 860 }); }
   });
 }
+
+await run('draft rows show Draft instead of a date and offer confirmed Discard', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  type('message-input', 'draft to discard');
+  back();
+  const row = await eventually(() => byTestId('session-row'));
+  assert.ok(row.querySelector('.session-sub')?.textContent?.includes('Draft'));
+  assert.ok(!row.querySelector('.session-sub')?.textContent?.includes('ago'));
+  fireEvent.click(byTestId('row-menu'));
+  await eventually(() => byTestId('row-discard-draft'));
+  gone('row-new-session');
+  fireEvent.click(byTestId('row-discard-draft'));
+  fireEvent.click(await eventually(() => screen.getByRole('button', { name: /^Cancel$/ })));
+  await eventually(() => gone('discard-draft-confirm'));
+  byTestId('session-row');
+  fireEvent.click(byTestId('row-menu'));
+  fireEvent.click(await eventually(() => byTestId('row-discard-draft')));
+  fireEvent.click(await eventually(() => byTestId('confirm-discard-draft')));
+  await eventually(() => gone('session-row'));
+  assert.equal(t.server.sessions.size, 0);
+});
+
+await run('an existing session row shows unsent text and attachment drafts', async (t) => {
+  await startSession('existing session');
+  await said('existing session');
+  const id = [...t.server.sessions.keys()][0]!;
+  type('message-input', 'still writing');
+  back();
+  await eventually(() => assert.ok(byTestId('session-row').querySelector('.session-sub')?.textContent?.includes('Draft')));
+  t.hub.saveMessageDraft('fake', id, '', [{ id: 'f', name: 'image.png', mimeType: 'image/png', size: 1 }]);
+  await eventually(() => assert.ok(byTestId('session-row').querySelector('.session-sub')?.textContent?.includes('Draft')));
+  t.hub.saveMessageDraft('fake', id, '');
+  await eventually(() => assert.ok(!byTestId('session-row').querySelector('.session-sub')?.textContent?.includes('Draft')));
+});
+
+await run('Run now queues offline then consumes a scheduled one-off on reconnect', async (t) => {
+  await home(t);
+  const id = 'run-now-ui';
+  t.hub.perform('sessions.create', { sessionId: id, prompt: 'run this early', config: { agent: 'fake' }, schedule: { runAt: Date.now() + 3_600_000 } });
+  await eventually(() => assert.equal(t.server.sessions.get(id)?.status, 'scheduled'));
+  t.router.open(`/session/fake/${id}`);
+  await eventually(() => byTestId('schedule-run-now'));
+  t.network.set(Network.offline);
+  fireEvent.click(byTestId('schedule-run-now'));
+  await eventually(() => assert.equal((byTestId('schedule-run-now') as HTMLButtonElement).disabled, true));
+  assert.equal(t.server.sessions.get(id)?.status, 'scheduled');
+  t.network.set(Network.online);
+  await said('run this early');
+  await eventually(() => gone('schedule-card'));
+  assert.equal(t.server.ran.filter(c => c.op === 'sessions.runNow').length, 1);
+});
+
+await run('Run now leaves a same-session repeat at its existing next time', async (t) => {
+  await home(t);
+  const id = 'run-now-repeat';
+  const due = Date.now() + 3_600_000;
+  t.hub.perform('sessions.create', { sessionId: id, prompt: 'report', config: { agent: 'fake' }, schedule: { runAt: due, recurrence: { every: 1, unit: 'day', timeZone: 'UTC' }, repeat: 'sameSession' } });
+  await eventually(() => assert.equal(t.server.sessions.get(id)?.status, 'scheduled'));
+  t.router.open(`/session/fake/${id}`);
+  fireEvent.click(await eventually(() => byTestId('schedule-run-now')));
+  await said('report');
+  await eventually(() => assert.equal(t.hub.state.servers[0]!.sessions.find(s => s.id === id)?.status, 'idle'));
+  byTestId('schedule-card');
+  assert.equal(t.server.sessions.get(id)?.schedule?.runAt, due);
+  assert.equal(t.server.sessions.get(id)?.schedule?.repeat, 'sameSession');
+});
+
+for (const reopen of [false, true]) {
+  await run(`discarding an open draft cannot be reversed by its editor (${reopen ? 'reopened' : 'new'})`, async () => {
+    const dom = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM;
+    dom.setViewport({ width: 1280, height: 800 });
+    try {
+      await eventually(() => byTestId('new-session'));
+      fireEvent.click(byTestId('new-session'));
+      type('message-input', 'draft with a pending save');
+      await eventually(() => byTestId('session-row'));
+      if (reopen) {
+        fireEvent.click(byTestId('open-settings'));
+        fireEvent.click(byTestId('session-row').querySelector('.session-row-main')!);
+        await eventually(() => byTestId('message-input'));
+      }
+      type('message-input', 'edited just before discarding');
+      fireEvent.click(byTestId('row-menu'));
+      fireEvent.click(await eventually(() => byTestId('row-discard-draft')));
+      fireEvent.click(await eventually(() => byTestId('confirm-discard-draft')));
+      await eventually(() => byTestId('nothing-open'));
+      await settle(600); // Let the editor's pending save and unmount cleanup run.
+      gone('session-row');
+    } finally { dom.setViewport({ width: 412, height: 860 }); }
+  });
+}
+
+await run('background work has a distinct row shape, explicit label and explanatory session note', async (t) => {
+  await home(t);
+  t.server.sessions.set('background-test', { id: 'background-test', title: 'Watching tests', status: 'background', config: { agent: 'fake' }, createdAt: 1, lastActivityAt: 1, lastSequence: 0 });
+  t.server.announceChanged('sessions');
+  const row = await eventually(() => byTestId('session-row'));
+  assert.ok(row.querySelector('.shape-background'));
+  assert.ok(row.textContent?.includes('Background work'));
+  fireEvent.click(row.querySelector('.session-row-main')!);
+  await eventually(() => byTestId('background-note'));
+  assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
+});
+
+await run('search cards show query, mode, safe linked titles and Markdown summary outside the summary',async(t)=>{
+ await startSession('search docs');await said('search docs');const id=[...t.server.sessions.keys()][0]!;
+ t.server.emit(id,{type:'toolCall',itemId:'search',name:'WebSearch',title:'Preact hooks',searchMode:'Only preactjs.com'});
+ t.server.emit(id,{type:'toolResult',itemId:'search',output:'**Use hooks.**',searchResults:[{title:'Hooks guide',url:'https://preactjs.com/guide/v10/hooks/'},{title:'Unsafe',url:'javascript:alert(1)'}]});
+ const card=await eventually(()=>byTestId('search-results').closest('details') as HTMLDetailsElement);card.open=true;const results=byTestId('search-results');
+ const link=within(results).getByRole('link',{name:'Hooks guide'});assert.equal(link.getAttribute('href'),'https://preactjs.com/guide/v10/hooks/');assert.ok(!link.closest('summary'));assert.ok(results.textContent?.includes('Only preactjs.com'));assert.ok(results.querySelector('strong'));assert.equal(within(results).queryAllByRole('link').length,1);
+});
+
+await run('pinning a session reorders it immediately offline and Undo cancels the pin', async(t)=>{
+ await startSession('pin this older session');await said('pin this older session');back();
+ await startSession('newer session');await said('newer session');back();
+ await eventually(()=>assert.equal(screen.getAllByTestId('session-row').length,2));
+ t.network.set(Network.offline);
+ const row=screen.getAllByTestId('session-row').find(r=>r.textContent?.includes('pin this older'))!;
+ fireEvent.click(within(row).getByTestId('row-menu'));fireEvent.click(await eventually(()=>byTestId('row-pin')));
+ await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('pin this older')));
+ assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
+ fireEvent.click(byTestId('undo'));
+ await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('newer session')));
+ t.network.set(Network.online);await settle();assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
+});
+
+
+await run('native chat disclosures keep their open state as content streams', async (t) => {
+  await startSession('disclosures');
+  await said('disclosures');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'reasoning', itemId: 'reason-1', text: 'Considering the files' });
+  t.server.emit(id, { type: 'toolCall', itemId: 'tool-1', name: 'Bash', title: 'List files' });
+  const tool = await eventually(() => byTestId('tool')) as HTMLDetailsElement;
+  const reasoning = screen.getByText('Thinking…').parentElement as HTMLDetailsElement;
+  assert.equal(tool.tagName, 'DETAILS');
+  assert.equal(reasoning.tagName, 'DETAILS');
+  assert.equal(tool.open, false);
+  assert.equal(reasoning.open, false);
+  // Set the browser-owned state; happy-dom does not implement native summary activation.
+  tool.open = true;
+  reasoning.open = true;
+  t.server.emit(id, { type: 'reasoningDelta', itemId: 'reason-1', delta: ' carefully' });
+  t.server.emit(id, { type: 'toolResult', itemId: 'tool-1', output: 'files listed', isError: true });
+  await eventually(() => assert.equal(tool.querySelector('pre')?.textContent, 'files listed'));
+  assert.equal(tool.open, true);
+  assert.equal(reasoning.open, true);
+  assert.match(reasoning.textContent ?? '', /Considering the files carefully/);
+  assert.equal(tool.classList.contains('tool-error'), true);
+});
+
+await run('enum settings use a labelled native select and save the chosen value', async (t) => {
+  fireEvent.click(await eventually(() => byTestId('open-settings')));
+  const select = await eventually(() => screen.getByRole('combobox', { name: 'Agent used for new sessions.' })) as HTMLSelectElement;
+  assert.equal(select.value, 'claude');
+  assert.deepEqual([...select.options].map((o) => o.value), ['claude', 'codex']);
+  fireEvent.change(select, { target: { value: 'codex' } });
+  await eventually(() => assert.equal(t.server.settings.get('server:defaults.agent'), 'codex'));
+});
+
+await run('ci work has a distinct row shape, explicit label and explanatory session note', async (t) => {
+  await home(t);
+  t.server.sessions.set('ci-test', { id: 'ci-test', title: 'Watching tests', status: 'ci', config: { agent: 'fake' }, createdAt: 1, lastActivityAt: 1, lastSequence: 0 });
+  t.server.announceChanged('sessions');
+  const row = await eventually(() => byTestId('session-row'));
+  assert.ok(row.querySelector('.shape-ci'));
+  assert.ok(row.textContent?.includes('Waiting for CI'));
+  fireEvent.click(row.querySelector('.session-row-main')!);
+  await eventually(() => byTestId('ci-note'));
+  assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting for CI checks'));
+});

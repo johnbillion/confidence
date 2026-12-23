@@ -1,12 +1,22 @@
 // Codex through `codex app-server` (JSON-RPC over stdio, protocol v2).
 import process from 'node:process';
-import type { AgentConfig, AgentInfo, FileChange, PlanEntry } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, FileChange, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
 import { JsonRpcProcess } from './jsonrpc.ts';
 import { allowDenyOptions, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { SERVER_VERSION } from '../config.ts';
+import { cachedAgentInfo } from './info-cache.ts';
 import { withCodexTiers } from './model-tiers.ts';
+import { agentUsage, codexWindows } from '../usage-limits.ts';
 
 const approvalPolicy = 'never';
+
+/** The exhausted window that resets last, from the latest windows Codex sent. */
+export function codexLimitHit(limits: { primary?: unknown; secondary?: unknown }): UsageLimitHit {
+  const out = codexWindows({ rateLimits: limits })
+    .filter((w) => w.usedPercent >= 100)
+    .sort((a, b) => (b.resetsAt ?? 0) - (a.resetsAt ?? 0))[0];
+  return out ? { period: out.period, ...(out.resetsAt !== undefined ? { resetsAt: out.resetsAt } : {}) } : {};
+}
 const sandbox = 'danger-full-access';
 
 async function startAppServer(cwd: string, env: Record<string, string>): Promise<JsonRpcProcess> {
@@ -26,6 +36,12 @@ export class CodexAgent implements AgentAdapter {
   private closing = false;
   private cwd = '';
   private titling = false;
+  /** A final error Codex sent before the failed `turn/completed` that repeats it. */
+  private turnError: string | undefined;
+  /** Set when Codex said this turn's account ran out of usage. */
+  private usageLimited = false;
+  /** The latest Codex rate limit windows, merged from Codex's sparse updates. */
+  private limits: { primary?: unknown; secondary?: unknown } = {};
   /** Side threads that write a title, by thread id: the reply so far and what to call when done. */
   private readonly side = new Map<string, { text: string; done: () => void }>();
 
@@ -50,8 +66,15 @@ export class CodexAgent implements AgentAdapter {
     const rpc = await startAppServer(o.cwd, o.env);
     this.rpc = rpc;
     rpc.onNotification((method, params) => this.onNotification(method, params));
+    // Codex's rate limit updates are sparse, so start from a full read to know which window runs out.
+    void rpc.request('account/rateLimits/read', {}, 15000).then(
+      (r) => this.onNotification('account/rateLimits/updated', { rateLimits: r?.rateLimitsByLimitId?.codex ?? r?.rateLimits }),
+      () => {},
+    );
     rpc.onExited((detail) => {
       if (this.rpc !== rpc || this.closing) return;
+      if (this.turnError) this.host.emit({ type: 'notice', level: 'error', text: this.turnError });
+      this.turnError = undefined;
       this.host.exited(`Codex ${detail}${rpc.stderr ? `: ${rpc.stderr.trim().split('\n').pop()}` : ''}`);
     });
     rpc.onRequest('item/commandExecution/requestApproval', async (p) => {
@@ -108,7 +131,13 @@ export class CodexAgent implements AgentAdapter {
   }
 
   async steer(text: string, messageId: string): Promise<void> {
-    await this.rpc!.request('turn/steer', { threadId: this.threadId, clientUserMessageId: messageId, input: [{ type: 'text', text, text_elements: [] }], expectedTurnId: this.turnId });
+    try {
+      await this.rpc!.request('turn/steer', { threadId: this.threadId, clientUserMessageId: messageId, input: [{ type: 'text', text, text_elements: [] }], expectedTurnId: this.turnId });
+    } catch (e) {
+      // Codex's turn ended without telling us, so the message starts the next one.
+      if (!/no active turn/i.test((e as Error).message)) throw e;
+      await this.startTurn(text, messageId);
+    }
   }
 
   async interrupt(): Promise<void> {
@@ -193,7 +222,20 @@ export class CodexAgent implements AgentAdapter {
         return;
       case 'turn/completed': {
         const status = p.turn.status as string;
-        this.host.turnEnded(status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed', p.turn.error?.message);
+        const outcome = status === 'completed' ? 'completed' : status === 'interrupted' ? 'interrupted' : 'failed';
+        const held = this.turnError;
+        this.turnError = undefined;
+        const error: string | undefined = p.turn.error?.message ?? (outcome === 'failed' ? held : undefined);
+        if (held && held !== error) this.host.emit({ type: 'notice', level: 'error', text: held });
+        const limited = outcome === 'failed' && (this.usageLimited || p.turn.error?.codexErrorInfo === 'usageLimitExceeded');
+        this.usageLimited = false;
+        this.host.turnEnded(outcome, error, limited ? codexLimitHit(this.limits) : undefined);
+        return;
+      }
+      case 'account/rateLimits/updated': {
+        const r = p.rateLimits;
+        if (!r || (r.limitId && r.limitId !== 'codex')) return;
+        this.limits = { primary: r.primary ?? this.limits.primary, secondary: r.secondary ?? this.limits.secondary };
         return;
       }
       case 'thread/name/updated':
@@ -220,9 +262,14 @@ export class CodexAgent implements AgentAdapter {
       case 'item/completed':
         this.itemCompleted(p.item, ref);
         return;
-      case 'error':
-        this.host.emit({ type: 'notice', level: 'error', text: p.error?.message ?? 'Codex reported an error' });
+      case 'error': {
+        const text = p.error?.message ?? 'Codex reported an error';
+        if (p.error?.codexErrorInfo === 'usageLimitExceeded') this.usageLimited = true;
+        // An error Codex won't retry ends the turn, and the failed turn carries the same message.
+        if (p.willRetry === false && !this.turnError) this.turnError = text;
+        else this.host.emit({ type: 'notice', level: 'error', text });
         return;
+      }
     }
   }
 
@@ -304,27 +351,40 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-let cachedInfo: Promise<AgentInfo> | null = null;
-
 export const codexFactory: AgentFactory = {
-  info: () => {
-    cachedInfo ??= (async (): Promise<AgentInfo> => {
-      const base: AgentInfo = { id: 'codex', name: 'Codex', available: false, models: [], efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], canSteer: true, canFork: true };
+  info: cachedAgentInfo(async (): Promise<AgentInfo> => {
+    const base: AgentInfo = { id: 'codex', name: 'Codex', available: false, models: [], efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], canSteer: true, canFork: true };
+    try {
+      const rpc = await startAppServer(process.cwd(), {});
       try {
-        const rpc = await startAppServer(process.cwd(), {});
-        try {
-          const res = await rpc.request('model/list', {}, 15000);
-          const models = (res.data as { model: string; displayName: string; hidden: boolean; supportedReasoningEfforts: { reasoningEffort: string }[] }[]).filter((m) => !m.hidden);
-          const efforts = [...new Set(models.flatMap((m) => m.supportedReasoningEfforts.map((e) => e.reasoningEffort)))];
-          return { ...base, available: true, models: withCodexTiers(models.map((m) => ({ id: m.model, name: m.displayName }))), efforts: efforts.length ? efforts : base.efforts };
-        } finally {
-          rpc.kill();
-        }
-      } catch {
-        return base;
+        type Model = { model: string; displayName: string; hidden: boolean; isDefault?: boolean; supportedReasoningEfforts: { reasoningEffort: string }[] };
+        const models: Model[] = [];
+        let cursor: string | null = null;
+        do {
+          const res: { data: Model[]; nextCursor?: string | null } = await rpc.request('model/list', { cursor }, 15000);
+          models.push(...res.data.filter((m) => !m.hidden));
+          cursor = res.nextCursor ?? null;
+        } while (cursor);
+        const efforts = [...new Set(models.flatMap((m) => m.supportedReasoningEfforts.map((e) => e.reasoningEffort)))];
+        const config = await rpc.request('config/read', {}, 5000).catch(() => null);
+        const limits = await rpc.request('account/rateLimits/read', {}, 5000).catch(() => null);
+        const windows = codexWindows(limits);
+        const defaultModel = config?.config?.model ?? models.find((m) => m.isDefault)?.model;
+        const listed = withCodexTiers(models.map((m) => ({ id: m.model, name: m.displayName })));
+        return {
+          ...base,
+          available: true,
+          models: listed,
+          efforts: efforts.length ? efforts : base.efforts,
+          ...(defaultModel ? { defaultModel } : {}),
+          ...(windows.length ? { usage: agentUsage(windows, [], Date.now()) } : {}),
+        };
+      } finally {
+        rpc.kill();
       }
-    })();
-    return cachedInfo;
-  },
+    } catch {
+      return base;
+    }
+  }),
   create: (host) => new CodexAgent(host),
 };

@@ -1,25 +1,29 @@
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { sessionLinkText } from '../../core/links.ts';
 import type { Project, Session } from '../../core/protocol.ts';
-import { currentServer, type ServerState } from '../hub.ts';
-import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useContextMenu, useSettleConfirm } from './common.tsx';
+import { currentServer, decodeFiles, messageDraftKey, messageDraftFilesKey, type ServerState } from '../hub.ts';
+import { ago, ConnectionBanner, copyText, Dialog, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useContextMenu, useSettleConfirm } from './common.tsx';
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
+import { UsageBar } from './usage-bar.tsx';
 import { ViewSwitch } from './view-switch.tsx';
 
-/** Sessions that need attention: running, waiting for you and unsettled, newest activity first. */
+/** Stable ordering: agent output never moves a session above the user's last interaction. */
+export const interactionOrder = (a: Session, b: Session) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+
+/** Sessions that need attention, ordered by user interaction. */
 export const activeSessions = (server: ServerState) =>
-  server.sessions.filter((s) => s.trashedAt === undefined && s.status !== 'settled').sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  server.sessions.filter((s) => s.trashedAt === undefined && s.status !== 'settled').sort(interactionOrder);
 
 export const settledSessions = (server: ServerState) =>
-  server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'settled').sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'settled').sort(interactionOrder);
 
 /** The short label in a session card's status tag. */
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
   if (unsent) return 'Draft';
   if (draft) return 'Not sent';
-  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
+  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background work', ci: 'Waiting for CI', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
 }
 
 /** The phrase under a session's title. */
@@ -30,6 +34,7 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
     running: 'Running',
     waiting: 'Waiting for you',
     background: 'Waiting on background work',
+    ci: 'Waiting for CI checks',
     settled: 'Settled',
     error: 'Error',
     scheduled: 'Scheduled to start',
@@ -39,18 +44,18 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
 /** The colour tone for a status, from the design spec. Drafts and settled sessions are neutral. */
 export function statusTone(s: Session, draft: boolean, unsent = false): string {
   if (draft || unsent) return 'neutral';
-  return { idle: 'unsettled', running: 'running', waiting: 'waiting', background: 'background', settled: 'neutral', error: 'error', scheduled: 'scheduled' }[s.status];
+  return { idle: 'unsettled', running: 'running', waiting: 'waiting', background: 'background', ci: 'ci', settled: 'neutral', error: 'error', scheduled: 'scheduled' }[s.status];
 }
 
 function statusIcon(s: Session, draft: boolean, unsent: boolean): IconName {
   if (unsent) return 'editNote';
   if (draft) return 'cloudUpload';
-  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
+  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', ci: 'checks', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
 }
 
 /** The status icon in its shape. The shape differs by status, so it reads without colour. */
 export function StatusBlob({ s, draft, unsent }: { s: Session; draft: boolean; unsent: boolean }) {
-  const shape = unsent || draft ? 'draft' : s.status === 'background' ? 'running' : s.status;
+  const shape = unsent || draft ? 'draft' : s.status;
   return (
     <span class={`status-blob shape-${shape}`} data-testid="session-status" aria-hidden="true">
       <Icon name={statusIcon(s, draft, unsent)} size={22} class={!unsent && !draft && s.status === 'waiting' ? 'shake' : undefined} />
@@ -152,6 +157,7 @@ export function Sidebar() {
   return (
     <div class="sidebar-inner">
       <header class="sidebar-head">
+        <ViewSwitch />
         <h1 class="sidebar-title">
           <HomeTitle />
         </h1>
@@ -168,7 +174,6 @@ export function Sidebar() {
           <Icon name="add" />
           New session
         </button>
-        <ViewSwitch />
       </div>
       <ConnectionBanner server={server} />
       <div class="sidebar-scroll">
@@ -222,6 +227,7 @@ export function Sidebar() {
           ))}
         </div>
       </div>
+      <UsageBar server={server} />
       {renaming && (
         <RenameDialog
           current={renaming.name}
@@ -279,6 +285,7 @@ export function HomeScreen() {
             );
           })}
         </div>
+        <UsageBar server={server} />
       </main>
       <button type="button" class="fab" data-testid="new-session" onClick={() => nav.go({ name: 'newSession' })}>
         <Icon name="add" />
@@ -343,6 +350,7 @@ function rowMenu(
   actions: ReturnType<typeof useActions>,
   nav: ReturnType<typeof useNav>,
   askSettle: ReturnType<typeof useSettleConfirm>['ask'],
+  discard?: () => void,
 ) {
   const items = [];
   const settle = () =>
@@ -350,12 +358,14 @@ function rowMenu(
       collapses ? actions.runAfterCollapse(s.id, 'sessions.settle', { sessionId: s.id }, 'Settled') : actions.run('sessions.settle', { sessionId: s.id }, 'Settled', server.key),
     );
   if (known) {
+    items.push({ label: s.pinned ? 'Unpin' : 'Pin', testid: 'row-pin', onClick: () => actions.run('sessions.pin', { sessionId: s.id, pinned: !s.pinned }, s.pinned ? 'Unpinned' : 'Pinned', server.key) });
     if (s.status === 'settled') items.push({ label: 'Unsettle', testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) });
     else if (s.status !== 'scheduled') items.push({ label: 'Settle', testid: 'row-settle', onClick: settle });
     items.push({ label: 'Delete', testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) });
   }
   const home = server.projects.find((p) => p.kind === 'home')?.id;
-  items.push({ label: 'New session', testid: 'row-new-session', onClick: () => nav.go({ name: 'newSession', ...((s.projectId ?? home) ? { projectId: s.projectId ?? home! } : {}) }) });
+  if (discard) items.push({ label: 'Discard', testid: 'row-discard-draft', onClick: discard });
+  else items.push({ label: 'New session', testid: 'row-new-session', onClick: () => nav.go({ name: 'newSession', ...((s.projectId ?? home) ? { projectId: s.projectId ?? home! } : {}) }) });
   if (known) {
     items.push({
       label: 'Copy link',
@@ -379,6 +389,9 @@ export function SessionRow({
   collapses?: boolean;
   selected?: boolean;
 }) {
+  const hub = useHub();
+  const state = useAppState();
+  const [discarding, setDiscarding] = useState(false);
   const navigation = useNav();
   const inSidebar = useContext(SidebarContext);
   const nav = { ...navigation, go: inSidebar ? navigation.show : navigation.go };
@@ -387,9 +400,11 @@ export function SessionRow({
   const p = server.projects.find((x) => x.id === s.projectId);
   const draft = server.draftIds.has(s.id);
   const unsent = server.sessionDrafts.get(s.id);
+  const messageDraft = !!state.prefs.get(messageDraftKey(server.key, s.id))?.trim() || decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, s.id))).length > 0;
+  const rowTime = unsent ? 'Draft' : `${ago(s.lastActivityAt)}${messageDraft ? ' · Draft' : ''}`;
   const known = s.trashedAt === undefined && !draft && !unsent;
   const open = () => nav.go(unsent ? { name: 'newSession', draftId: unsent.id, ...(unsent.projectId ? { projectId: unsent.projectId } : {}) } : { name: 'session', sessionId: s.id });
-  const items = () => rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask);
+  const items = () => rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask, unsent ? () => setDiscarding(true) : undefined);
   const context = useContextMenu(items);
   return (
     <div
@@ -401,17 +416,22 @@ export function SessionRow({
       <button type="button" class="session-row-main" onClick={open}>
         <StatusBlob s={s} draft={draft} unsent={!!unsent} />
         <span class="list-item-text">
-          <span class="card-title session-title">{s.title}</span>
+          <span class="card-title session-title">{s.pinned && <Icon name="pushPin" label="Pinned" size={14} />} {s.title}</span>
           <small class="meta session-sub">
             {showProject && <ProjectIcon project={p} size={14} fallback={false} />}
-            {showProject ? `${p?.name ?? 'No project'} · ${ago(s.lastActivityAt)}` : ago(s.lastActivityAt)}
+            {showProject ? `${p?.name ?? 'No project'} · ${rowTime}` : rowTime}
           </small>
         </span>
-        <span class="status-tag">{sessionStatusLabel(s, draft, !!unsent)}</span>
+        {/* Unsettled is the common case and the green check already says it, so its tag is for screen readers only. */}
+        <span class={!draft && !unsent && s.status === 'idle' ? 'sr-only' : 'status-tag'}>{sessionStatusLabel(s, draft, !!unsent)}</span>
       </button>
       <Menu items={items()} trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />} />
       {context.menu}
       {settleConfirm.dialog}
+      {discarding && <Dialog title="Discard draft?" testid="discard-draft-confirm" onDismiss={() => setDiscarding(false)}
+        actions={<><button type="button" class="text-button" onClick={() => setDiscarding(false)}>Cancel</button><button type="button" class="text-button danger" data-testid="confirm-discard-draft" onClick={() => { hub.discardSessionDraft(server.key, s.id); setDiscarding(false); }}>Discard</button></>}>
+        <p>The unsent text and attachments in “{s.title}” will be lost.</p>
+      </Dialog>}
     </div>
   );
 }

@@ -11,6 +11,9 @@ import type { AgentConfig, AgentInfo, Project, Session } from './generated/proto
 import { Settings, settingDefinitions } from './settings.ts';
 import { Terminals } from './terminals.ts';
 import { Runtime } from './runtime.ts';
+import { readUsageReset } from './usage-limits.ts';
+import { CONFIDENCE_INSTRUCTIONS } from './agents/instructions.ts';
+import { WorkflowWatches, type ReadPullRequestChecks } from './workflow-watches.ts';
 import { Scheduler } from './scheduler.ts';
 import { removeSessionAttachments } from './attachments.ts';
 import { Dispatcher } from './ops/dispatch.ts';
@@ -32,6 +35,8 @@ export interface AppOptions {
   push?: PushSender;
   notificationTiming?: Partial<NotificationTiming>;
   clock?: Clock;
+  usageReset?: typeof readUsageReset;
+  workflowChecks?: ReadPullRequestChecks;
   eventLog?: Partial<EventLogOptions>;
   /** Replace the agent list (tests). */
   agents?: Map<string, AgentFactory>;
@@ -51,10 +56,12 @@ export class App {
   readonly terminals: Terminals;
   readonly runtime: Runtime;
   readonly scheduler: Scheduler;
+  readonly workflows: WorkflowWatches;
   readonly dispatcher: Dispatcher;
   readonly push: PushSender;
   readonly tailscale: Tailscale;
   readonly clock: Clock;
+  readonly usageReset: typeof readUsageReset;
   readonly agents: Map<string, AgentFactory>;
   readonly localToken: string;
   /** Token -> session id, for the CLI and MCP server running inside agent sessions. */
@@ -76,6 +83,7 @@ export class App {
   constructor(o: AppOptions) {
     this.config = o.config;
     this.clock = o.clock ?? systemClock;
+    this.usageReset = o.usageReset ?? readUsageReset;
     this.tailscale = o.tailscale;
     this.push = o.push ?? new FcmSender(paths(o.config).firebaseKey);
     this.notifications = new Notifications(
@@ -107,6 +115,7 @@ export class App {
       clock: this.clock,
       factory: (id) => this.agents.get(id),
       hosts: this.hosts,
+      workflowPending: (id) => this.workflows.hasPending(id),
       launch: (s, c) => this.launch(s, c),
       sessionChanged: (id) => this.changed('sessions', id),
       closeTerminals: (id) => {
@@ -116,6 +125,7 @@ export class App {
       onTurnEnded: (s, outcome, question) => this.afterTurn(s, outcome, question),
     });
     this.scheduler = new Scheduler(this);
+    this.workflows = new WorkflowWatches(this, o.workflowChecks);
     this.dispatcher = new Dispatcher(this);
   }
 
@@ -133,7 +143,7 @@ export class App {
     for (const a of acp) add(`acp:${a.id}`, acpFactory(a), { kind: 'acp', config: a });
     if (this.config.testMode) {
       for (const options of [
-        { id: 'fake', name: 'Fake agent', canSteer: false, canFork: true },
+        { id: 'fake', name: 'Fake agent', canSteer: false, canFork: true, reportsUsage: true },
         { id: 'fake-steer', name: 'Fake agent that steers', canSteer: true, canFork: false },
         { id: 'fake-late-id', name: 'Fake agent that reports its session id late', canSteer: false, canFork: false, lateId: true },
       ]) add(options.id, fakeFactory(options), { kind: 'fake', options });
@@ -166,12 +176,13 @@ export class App {
     }
     // Sessions whose agent did not keep running are idle now.
     for (const s of this.store.listSessions({ view: 'active' })) {
-      if (!this.runtime.hasAgent(s.id) && (s.status === 'running' || s.status === 'waiting' || s.status === 'background')) this.runtime.recover(s.id);
+      if (!this.runtime.hasAgent(s.id) && (s.status === 'running' || s.status === 'waiting' || (s.status === 'background' || s.status === 'ci'))) this.runtime.recover(s.id);
     }
     this.purgeTrash();
     this.purgeTimer = setInterval(() => this.purgeTrash(), 60 * 60 * 1000);
     this.purgeTimer.unref();
     this.scheduler.start();
+    this.workflows.start();
   }
 
   get homeProjectPath(): string {
@@ -248,9 +259,9 @@ export class App {
     };
     const cwd = this.cwdFor(s);
     const isHome = cwd === this.homeProjectPath;
-    let instructions: string | undefined;
+    let instructions = CONFIDENCE_INSTRUCTIONS;
     // Claude reads CLAUDE.md, not AGENTS.md, and the home folder has only AGENTS.md.
-    if (isHome && config.agent === 'claude' && existsSync(join(cwd, 'AGENTS.md'))) instructions = readFileSync(join(cwd, 'AGENTS.md'), 'utf8');
+    if (isHome && config.agent === 'claude' && existsSync(join(cwd, 'AGENTS.md'))) instructions += '\n' + readFileSync(join(cwd, 'AGENTS.md'), 'utf8');
     // Forks keep pointing at their parent's files, so the agent may read the whole folder.
     mkdirSync(this.attachmentsPath, { recursive: true });
     return { cwd, config, env, mcp: { command: process.execPath, args: [cliPath, 'mcp'], env }, attachmentsDir: this.attachmentsPath, ...(instructions ? { instructions } : {}) };
@@ -332,6 +343,7 @@ export class App {
     if (this.purgeTimer) clearInterval(this.purgeTimer);
     this.notifications.close();
     this.scheduler.stop();
+    await this.workflows.stop();
     await this.runtime.shutdown(options.detachAgents);
     this.terminals.closeAll();
     this.events.close();

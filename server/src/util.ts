@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import type { OperationSpec } from './generated/protocol.ts';
 
 export const newId = (prefix = '') => prefix + randomUUID();
+
+/** When an agent runs this operation, the server waits for the user to answer before running it. */
+export const asksUser = (spec: OperationSpec): boolean => spec.kind === 'permanent' || spec.agent === 'ask' || Boolean(spec.setting);
 
 export class OpError extends Error {
   code: string;

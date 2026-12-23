@@ -38,6 +38,10 @@ class FakePlatform implements Platform {
   openTailscale() {
     this.tailscaleOpened++;
   }
+  readonly urls: string[] = [];
+  openUrl(url: string) {
+    this.urls.push(url);
+  }
   async requestNotifications() {
     this.notificationRequests++;
     return true;
@@ -143,7 +147,7 @@ await run(
     fireEvent.click(byTestId('back'));
     const row = await eventually(() => byTestId('session-row'));
     fireEvent.contextMenu(row);
-    await eventually(() => assert.deepEqual(platform.menus, [['Settle', 'Delete', 'New session', 'Copy link']]));
+    await eventually(() => assert.deepEqual(platform.menus, [['Pin', 'Settle', 'Delete', 'New session', 'Copy link']]));
     gone('context-menu');
     fireEvent.click(byTestId('row-menu'));
     await eventually(() => assert.equal(platform.menus.length, 2));
@@ -269,3 +273,47 @@ await run(
     },
   },
 );
+
+await run('links in messages open in the default browser; links within the app stay in it', async (t, platform) => {
+  await pairWithLink(t);
+  fireEvent.click(byTestId('new-session'));
+  type('message-input', 'see https://example.com/docs');
+  fireEvent.click(byTestId('send'));
+  const link = await eventually(() => {
+    const a = document.querySelector('a[href="https://example.com/docs"]');
+    assert.ok(a, 'link shown');
+    return a;
+  });
+  assert.equal(fireEvent.click(link), false, 'the web view does not follow it');
+  assert.deepEqual(platform.urls, ['https://example.com/docs']);
+
+  const inApp = document.createElement('a');
+  inApp.href = '/settings';
+  document.body.append(inApp);
+  fireEvent.click(inApp);
+  inApp.remove();
+  assert.deepEqual(platform.urls, ['https://example.com/docs']);
+});
+
+await run('disconnecting the last server returns to pairing and can be undone offline', async (t) => {
+  await pairWithLink(t);
+  const key = t.hub.state.servers[0]!.key;
+  t.network.set(Network.offline);
+  const file = t.hub.addFile('kept.txt', 'text/plain', new Uint8Array([65, 66]));
+  t.hub.perform('sessions.create', { sessionId: 'queued-offline', prompt: 'queued', config: { agent: 'fake' }, attachments: [{ id: file.id, name: file.name, mimeType: file.mimeType }] }, key);
+  t.hub.saveSessionDraft(key, { id: 'kept-draft', text: 'Keep my draft', config: { agent: 'fake' }, attachments: [], updatedAt: 1 });
+  fireEvent.click(byTestId('open-settings'));
+  fireEvent.click(await eventually(() => byTestId('disconnect-server')));
+  await eventually(() => byTestId('first-run'));
+  assert.equal(t.hub.state.servers.length, 0);
+  assert.equal((await t.persistence.load()).servers.length, 0);
+  assert.ok((await t.persistence.load()).files.some(([id]) => id === file.id));
+  assert.ok((await t.persistence.load()).outbox.some(item => item.input.sessionId === 'queued-offline'));
+  assert.equal(t.hub.disconnectedServers().length, 1);
+  await eventually(() => byTestId('disconnected-servers'));
+  fireEvent.click(byTestId('reconnect-server'));
+  await eventually(() => byTestId('new-session'));
+  assert.equal(t.hub.state.servers[0]!.key, key);
+  assert.equal(t.hub.state.servers[0]!.sessionDrafts.get('kept-draft')?.text, 'Keep my draft');
+  assert.equal(t.hub.disconnectedServers().length, 0);
+});

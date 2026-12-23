@@ -7,7 +7,8 @@
     "build": "node scripts/build.ts",
     "typecheck": "tsc --noEmit -p .",
     "test": "tsc -p tsconfig.test.json && node --test --test-concurrency=4 'build/test/web/test/**/*.test.js'",
-    "test:indexeddb": "node --test browser-test/persistence.test.mjs"
+    "test:indexeddb": "node --test browser-test/persistence.test.mjs",
+    "test:browser": "node --test browser-test/*.test.mjs"
   },
   "engines": {
     "node": ">=24"

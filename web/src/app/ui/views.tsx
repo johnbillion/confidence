@@ -24,10 +24,10 @@ export function WideView({ view, top, renderScreen }: { view: Exclude<DesktopVie
   return (
     <div class="wide-view" data-testid={`${view}-view`}>
       <header class="wide-view-head">
+        <ViewSwitch />
         <h1 class="wide-view-title">
           <HomeTitle />
         </h1>
-        <ViewSwitch />
         <span class="spacer" />
         <button type="button" class="new-session-button" data-testid="new-session" onClick={() => nav.show({ name: 'newSession' })}>
           <Icon name="add" />

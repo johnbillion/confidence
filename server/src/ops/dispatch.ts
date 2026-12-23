@@ -3,7 +3,7 @@
 import { operations, type Actor, type OperationName, type OperationSpec, type ResultMessage, type UndoEntry } from '../generated/protocol.ts';
 import { validate } from '../protocol/validate.ts';
 import type { Caller } from '../auth/tailscale.ts';
-import { newId, OpError } from '../util.ts';
+import { asksUser, newId, OpError } from '../util.ts';
 import type { App } from '../app.ts';
 import { handlers, type HandlerContext } from './handlers.ts';
 
@@ -88,7 +88,7 @@ export class Dispatcher {
       throw new OpError('denied', 'Settings tools are off for Codex and ACP sessions');
     }
     const permanent = spec.kind === 'permanent';
-    if (!(permanent || spec.agent === 'ask' || spec.setting)) return 'ran';
+    if (!asksUser(spec)) return 'ran';
     const answer = await this.app.runtime.requestApproval(sessionId, {
       kind: spec.setting ? 'setting' : 'operation',
       title: permanent ? (spec.confirm ?? 'Are you sure?') : `The agent wants to run ${spec.name}`,

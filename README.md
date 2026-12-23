@@ -12,7 +12,7 @@ questions.
 <p>
   <img src="docs/screenshots/sessions.png" alt="The session list, with two sessions waiting for you" width="240">
   <img src="docs/screenshots/chat.png" alt="A session where the agent added a health check endpoint" width="240">
-  <img src="docs/screenshots/approval.png" alt="A session waiting for you to allow a command" width="240">
+  <img src="docs/screenshots/question.png" alt="A session asking which health checks to include" width="240">
 </p>
 
 To build, test or change Confidence, see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -148,8 +148,8 @@ a message, Shift-Return adds a line, and right-clicking a session or project sho
 ## Use the web app
 
 Open the server's `tailscale serve` address, for example `https://box.tail1234.ts.net/` (add the
-port if it isn't 443), in a browser on a device in your tailnet. It works in the latest Chrome,
-Firefox and Safari.
+port if it isn't 443), in a browser on a device in your tailnet. It supports the latest stable Chrome,
+Edge, Firefox and Safari. Keep your browser updated; older releases are not supported.
 
 The web app connects to the server it came from on its own, with no pairing step. To add another
 server, go to Settings, then Add another server, and paste the link from `confidence pair` or the
@@ -179,6 +179,40 @@ apply:
 - Agents can't change guard rail settings or answer approvals.
 - Everything an agent does is logged. See it with `confidence audit.list`.
 
+## Pull request workflow monitoring
+
+Agents receive Confidence's PR follow-through guidance in every project. After creating or
+updating a GitHub PR, they use `workflows_watch` to register the repository, PR number and full
+head SHA. The Confidence server polls GitHub every 30 seconds and persists watches and pending
+notifications in SQLite, so monitoring continues after a turn ends or the server restarts.
+While a registered watch is pending and the session is at rest, the app shows **Waiting for CI**,
+including after a server restart and for Codex and ACP sessions. Running turns and requests
+for your input keep their usual status. Cancelling or completing the last watch restores
+the session's remaining background status or idle state.
+
+This requires the GitHub CLI (`gh`) installed and authenticated on the server with access to
+the repository. The first version supports github.com.
+
+The agent gets a follow-up turn when a check fails, all reported checks pass or are explicitly
+neutral/skipped on two observations at least 30 seconds apart, or monitoring needs attention.
+A changed head supersedes the watch; the agent must watch the new commit. No checks after two
+minutes, three consecutive query errors, and a 24-hour timeout are reported as unverified,
+never as passing. The agent must inspect missing workflow triggers, failed job logs, and the
+latest head before reporting completion, and register a fresh watch after a fix or CI retry.
+Registration depends on the agent following the shared guidance; Confidence does not intercept
+arbitrary shell commands that create PRs.
+
+Results wait durably while the agent is busy or asking a question and start a follow-up turn
+when the session is free. Settling, trashing or deleting the session cancels monitoring.
+Use `workflows_list` and `workflows_cancel` to inspect or cancel watches; cancellation has Undo.
+The same operations are available through the CLI, with `--sessionId` for local callers:
+
+```sh
+confidence workflows.watch --sessionId s-1 --repo owner/repo --pullRequest 123 --headSha <full-head-sha>
+confidence workflows.list --sessionId s-1
+confidence workflows.cancel --watchId ww-…
+```
+
 ## "No project"
 
 Sessions without a project share one folder, `~/.confidence/home`. Changes made there can be
@@ -193,6 +227,10 @@ time, a session can wait until another session in the same project is settled. U
 the session shows as Scheduled; open it to edit the schedule or cancel it. In a session that has
 started, pick "Schedule…" from the menu next to Send to send the typed message later or on a
 repeat; the card above the message box edits or stops it.
+
+When Claude or Codex stops because your account has used up its usage limit, the session offers
+"Resume when usage resets", which sends "Continue." in that session once the limit resets. The
+bottom of the session list shows how much of each agent's session and weekly limits you have used.
 
 Schedules are kept on the server. If the server is off when a run is due, it runs once when the
 server starts and skips any other runs it missed.

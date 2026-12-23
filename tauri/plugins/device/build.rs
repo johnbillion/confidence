@@ -8,6 +8,7 @@ const COMMANDS: &[&str] = &[
     "request_notifications",
     "open_screen",
     "open_tailscale",
+    "open_url",
     "shortcuts",
     "colors",
     "register_listener",

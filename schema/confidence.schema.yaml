@@ -38,6 +38,24 @@ $defs:
         type: string
     required: [code, message]
 
+  WorkflowWatchState:
+    type: string
+    enum: [watching, passed, failed, blocked, superseded, cancelled]
+
+  WorkflowWatch:
+    type: object
+    description: A persistent watch of the checks on one GitHub pull request commit.
+    properties:
+      id: {type: string}
+      sessionId: {type: string}
+      repo: {type: string}
+      pullRequest: {type: integer}
+      headSha: {type: string}
+      state: {$ref: '#/$defs/WorkflowWatchState'}
+      detail: {type: string}
+      createdAt: {type: integer}
+    required: [id, sessionId, repo, pullRequest, headSha, state, detail, createdAt]
+
   AgentConfig:
     type: object
     description: Agents always run without asking before edits and commands.
@@ -83,6 +101,56 @@ $defs:
           type: string
     required: [id, name]
 
+  AgentUsageWindow:
+    type: object
+    description: One usage limit window of the agent's account.
+    properties:
+      period:
+        $ref: '#/$defs/UsagePeriod'
+      percent:
+        type: number
+        minimum: 0
+        description: Percentage of the window used, 0 to 100.
+      resetsAt:
+        type: integer
+        description: When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window.
+      label:
+        type: string
+        description: Only for a window of its own for some models, such as `Opus`.
+      models:
+        type: array
+        description: Only for a window of its own for some models. The ids of the models it applies to. Absent for a window that covers the whole account.
+        items:
+          type: string
+    required: [period, percent]
+
+  AgentUsage:
+    type: object
+    description: The agent's account usage, read from the agent without starting a model turn.
+    properties:
+      windows:
+        type: array
+        items:
+          $ref: '#/$defs/AgentUsageWindow'
+      readAt:
+        type: integer
+        description: When the server read it, in milliseconds since the epoch.
+    required: [windows, readAt]
+
+  UsageLimitHit:
+    type: object
+    description: The turn failed because the agent's account ran out of usage.
+    properties:
+      period:
+        $ref: '#/$defs/UsagePeriod'
+        description: The window that ran out. Absent when the agent didn't say.
+      resetsAt:
+        type: integer
+        description: When that window resets, in milliseconds since the epoch, when the agent said.
+      label:
+        type: string
+        description: Set when the window that ran out belongs to some models only, such as `Opus`.
+
   AgentInfo:
     type: object
     properties:
@@ -96,6 +164,12 @@ $defs:
         type: array
         items:
           $ref: '#/$defs/AgentModel'
+      defaultModel:
+        type: string
+        description: Resolved default model id, when reported by the agent.
+      usage:
+        $ref: '#/$defs/AgentUsage'
+        description: Absent for agents that don't report usage, such as API key accounts.
       efforts:
         type: array
         items:
@@ -161,8 +235,8 @@ $defs:
 
   SessionStatus:
     type: string
-    description: "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled."
-    enum: [idle, running, waiting, background, settled, error, scheduled]
+    description: "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `ci` has the same behavior as `background`, specifically while waiting for CI checks to complete. `error` means the last turn failed (for example on a usage limit), until the next turn starts. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled."
+    enum: [idle, running, waiting, background, ci, settled, error, scheduled]
 
   RecurrenceUnit:
     type: string
@@ -191,9 +265,16 @@ $defs:
     description: "`newSession` starts a new session for each run. `sameSession` sends the prompt to the same session each time."
     enum: [newSession, sameSession]
 
+  UsagePeriod:
+    type: string
+    enum: [periodic, weekly]
+
   ScheduleInput:
     type: object
     properties:
+      afterUsageReset:
+        $ref: '#/$defs/UsagePeriod'
+        description: Resolve the current subscription usage reset for the selected agent and save a one-off runAt. Also waits for other exhausted windows. Requires a known future reset; mutually exclusive with runAt, afterSettled and recurrence.
       runAt:
         type: integer
         description: When to send the prompt, in milliseconds since the epoch. Absent or in the past means now.
@@ -266,6 +347,12 @@ $defs:
         type: integer
       lastActivityAt:
         type: integer
+      lastInteractedAt:
+        type: integer
+        description: Latest user interaction, excluding agent activity and automatic scheduled runs.
+      pinned:
+        type: boolean
+        description: Pinned sessions stay above unpinned sessions in lists.
       lastSequence:
         type: integer
       forkedFrom:
@@ -281,7 +368,7 @@ $defs:
 
   SessionView:
     type: string
-    description: "`active` lists running, waiting and unsettled sessions across projects, newest activity first."
+    description: "`active` lists running, waiting and unsettled sessions across projects, newest user interaction first."
     enum: [active, all, trash]
 
   # ---------------------------------------------------------------- attachments
@@ -419,6 +506,7 @@ $defs:
       turnId: {type: string}
       outcome: {$ref: '#/$defs/TurnOutcome'}
       error: {type: string}
+      usageLimit: {$ref: '#/$defs/UsageLimitHit'}
     required: [type, turnId, outcome]
 
   UserMessageEvent:
@@ -471,6 +559,13 @@ $defs:
       text: {type: string}
     required: [type, itemId, text]
 
+  SearchResult:
+    type: object
+    properties:
+      title: {type: string}
+      url: {type: string}
+    required: [title, url]
+
   ToolCallEvent:
     type: object
     properties:
@@ -480,6 +575,7 @@ $defs:
         type: string
         description: 'The tool''s name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as "<server>: <tool>" with underscores as spaces and the server''s first word in bold.'
       title: {type: string}
+      searchMode: {type: string}
       input: {x-any: true}
     required: [type, itemId, name]
 
@@ -489,6 +585,9 @@ $defs:
       type: {const: toolResult}
       itemId: {type: string}
       output: {type: string}
+      searchResults:
+        type: array
+        items: {$ref: '#/$defs/SearchResult'}
       isError: {type: boolean}
     required: [type, itemId]
 
@@ -1149,7 +1248,7 @@ x-operations:
   sessions.list:
     kind: read
     agent: allow
-    description: List sessions. `active` is running, waiting and unsettled sessions, newest activity first.
+    description: List sessions. `active` is running, waiting and unsettled sessions, newest user interaction first.
     input:
       type: object
       properties:
@@ -1278,6 +1377,21 @@ x-operations:
           description: "`started`, `steered` or `queued`."
       required: [delivery]
 
+  sessions.runNow:
+    kind: change
+    agent: deny
+    description: Send a session's scheduled prompt now. A one-off schedule is consumed. A repeat runs once extra and keeps its existing next run time and recurrence, in a new scheduled session when repeat is newSession.
+    input:
+      type: object
+      properties:
+        sessionId: {type: string}
+      required: [sessionId]
+    output:
+      type: object
+      properties:
+        session: {$ref: '#/$defs/Session'}
+      required: [session]
+
   sessions.stop:
     kind: change
     agent: deny
@@ -1347,11 +1461,28 @@ x-operations:
         session: {$ref: '#/$defs/Session'}
       required: [session]
 
+  sessions.pin:
+    kind: reversible
+    undo: sessions.pin
+    agent: allow
+    description: Pin or unpin a session in session lists. Pinning syncs across clients.
+    input:
+      type: object
+      properties:
+        sessionId: {type: string}
+        pinned: {type: boolean}
+      required: [sessionId, pinned]
+    output:
+      type: object
+      properties:
+        session: {$ref: '#/$defs/Session'}
+      required: [session]
+
   sessions.settle:
     kind: reversible
     undo: sessions.reopen
     agent: allow
-    description: Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it. Agents may settle only their own session; this stops their current turn too.
+    description: Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it. Agents may settle only their own session; the session is settled at once, and the agent stops when its current turn ends.
     input:
       type: object
       properties:
@@ -1684,3 +1815,71 @@ x-operations:
           type: array
           items: {$ref: '#/$defs/AuditEntry'}
       required: [entries]
+
+
+  workflows.watch:
+    kind: create
+    agent: allow
+    removedBy: workflows.cancel
+    description: Watch a GitHub PR's checks persistently, including after this turn or a server restart. Use after opening or updating a PR, and again after a CI retry. Requires authenticated gh on the Confidence server. Supply owner/repo, PR number and the full latest head SHA. Confidence sends a follow-up message to this session on failure, stable completion, changed head, missing checks or blocked access. Registration is not a CI pass; report it as pending until the result is verified.
+    input:
+      type: object
+      properties:
+        sessionId: {type: string}
+        repo: {type: string, pattern: '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'}
+        pullRequest: {type: integer, minimum: 1}
+        headSha: {type: string, pattern: '^[a-fA-F0-9]{40}$'}
+      required: [repo, pullRequest, headSha]
+    output:
+      type: object
+      properties:
+        watch: {$ref: '#/$defs/WorkflowWatch'}
+      required: [watch]
+
+  workflows.list:
+    kind: read
+    agent: allow
+    description: List workflow watches and their latest observed result for this session. Agents may access only their own session.
+    input:
+      type: object
+      properties:
+        sessionId: {type: string}
+    output:
+      type: object
+      properties:
+        watches:
+          type: array
+          items: {$ref: '#/$defs/WorkflowWatch'}
+      required: [watches]
+
+  workflows.cancel:
+    kind: reversible
+    undo: workflows.resume
+    agent: allow
+    description: Cancel a workflow watch. Agents may cancel only their own watches. This does not cancel GitHub's workflow runs.
+    input:
+      type: object
+      properties:
+        watchId: {type: string}
+      required: [watchId]
+    output:
+      type: object
+      properties:
+        watch: {$ref: '#/$defs/WorkflowWatch'}
+      required: [watch]
+
+
+  workflows.resume:
+    kind: change
+    agent: deny
+    description: Restore a cancelled workflow watch. Used by Undo.
+    input:
+      type: object
+      properties:
+        watchId: {type: string}
+      required: [watchId]
+    output:
+      type: object
+      properties:
+        watch: {$ref: '#/$defs/WorkflowWatch'}
+      required: [watch]

@@ -20,11 +20,14 @@ import {
   type SettingEntry,
   type StoredEvent,
   type UndoEntry,
+  type WorkflowWatch,
 } from './protocol.ts';
 import type { Clock, Socket, Transport, TransportListener } from './platform.ts';
 import { sessionLinkText } from './links.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
+/** When the fake Claude account's session window resets, from now. */
+export const FAKE_RESET_MS = 2 * 60 * 60 * 1000;
 
 /** The Android and Mac device settings, as the real server defines them. */
 const FAKE_PLATFORM_SETTINGS: Omit<SettingEntry, 'scope' | 'changeableBy'>[] = [
@@ -67,6 +70,8 @@ export class FakeServer implements Transport {
   /** Icon bytes, base64 encoded, by project id. */
   readonly iconData = new Map<string, string>();
   readonly sessions = new Map<string, Session>();
+  readonly workflowWatches = new Map<string, WorkflowWatch>();
+  private readonly beforeWorkflowWatch = new Map<string, Session['status']>();
   readonly settings = new Map<string, unknown>([['server:server.name', 'fake']]);
   /** The `actual` values from `devices.report`. */
   readonly deviceActual = new Map<string, unknown>();
@@ -83,6 +88,8 @@ export class FakeServer implements Transport {
   private heldResults: [FakeConn, ServerMessage][] = [];
   private counter = 0;
   private respondFlag = true;
+  /** The fake Codex account's weekly usage, which tests change to see the clients refresh it. */
+  codexWeek = 5;
   readonly clock: Clock;
   private readonly latencyMs: number;
 
@@ -167,6 +174,10 @@ export class FakeServer implements Transport {
         this.send(c, { type: 'pong', nonce: m.nonce });
         return;
       case 'subscribe':
+        if (!this.sessions.has(m.sessionId)) {
+          this.send(c, { type: 'error', error: { code: 'not_found', message: `No session with id ${m.sessionId}` } });
+          return;
+        }
         c.subscriptions.add(m.sessionId);
         for (const e of this.events.get(m.sessionId) ?? []) if (e.sequence > m.afterSequence) this.send(c, { type: 'sessionEvent', event: e });
         return;
@@ -251,6 +262,20 @@ export class FakeServer implements Transport {
     }
   }
 
+  private updateWorkflowStatus(sessionId: string) {
+    const session = this.session(sessionId);
+    if (!['idle', 'background', 'ci'].includes(session.status)) return;
+    const pending = [...this.workflowWatches.values()].some(w => w.sessionId === sessionId && w.state === 'watching');
+    if (pending) {
+      if (!this.beforeWorkflowWatch.has(sessionId)) this.beforeWorkflowWatch.set(sessionId, session.status);
+      this.sessions.set(sessionId, { ...session, status: 'ci' });
+    } else if (this.beforeWorkflowWatch.has(sessionId)) {
+      this.sessions.set(sessionId, { ...session, status: this.beforeWorkflowWatch.get(sessionId)! });
+      this.beforeWorkflowWatch.delete(sessionId);
+    }
+    this.announceChanged('sessions');
+  }
+
   private project(id: string): Project {
     const p = this.projects.get(id);
     if (!p) throw new OpFail('not_found', `No project ${id}`);
@@ -295,6 +320,13 @@ export class FakeServer implements Transport {
       this.notify(sessionId, text.slice('approve:'.length).trim(), 'approval');
       return;
     }
+    if (text.startsWith('limit:')) {
+      const usageLimit = { period: 'periodic' as const, resetsAt: this.clock.now() + FAKE_RESET_MS };
+      this.emit(sessionId, { type: 'turnEnded', turnId: `turn-${messageId}`, outcome: 'failed', error: "You've hit your usage limit", usageLimit });
+      this.sessions.set(sessionId, { ...this.session(sessionId), status: 'error' });
+      this.notify(sessionId, 'Failed', 'turnEnded');
+      return;
+    }
     this.emit(sessionId, { type: 'message', itemId: `m-${messageId}`, text: `You said: ${text}` });
     this.emit(sessionId, { type: 'turnEnded', turnId: `turn-${messageId}`, outcome: 'completed' });
     this.sessions.set(sessionId, { ...this.session(sessionId), status: 'idle' });
@@ -303,7 +335,7 @@ export class FakeServer implements Transport {
 
   private toSchedule(i: ScheduleInput, prompt: string, repeat: ScheduleRepeat): Schedule {
     return {
-      runAt: i.runAt ?? this.clock.now(),
+      runAt: i.runAt ?? (i.afterUsageReset ? this.clock.now() + FAKE_RESET_MS : this.clock.now()),
       ...(i.afterSettled !== undefined ? { afterSettled: i.afterSettled } : {}),
       prompt,
       ...(i.recurrence ? { recurrence: i.recurrence } : {}),
@@ -356,6 +388,25 @@ export class FakeServer implements Transport {
       return v;
     };
     switch (op) {
+      case 'workflows.watch': {
+        this.session(req('sessionId'));
+        const watch: WorkflowWatch = { id: `ww-${++this.counter}`, sessionId: req('sessionId'), repo: req('repo'),
+          pullRequest: i.pullRequest as number, headSha: req('headSha'), state: 'watching', detail: 'Waiting for GitHub checks', createdAt: now };
+        this.workflowWatches.set(watch.id, watch);
+        this.updateWorkflowStatus(watch.sessionId);
+        return [{ watch }, null];
+      }
+      case 'workflows.list':
+        return [{ watches: [...this.workflowWatches.values()].filter(w => w.sessionId === req('sessionId')) }, null];
+      case 'workflows.cancel':
+      case 'workflows.resume': {
+        const watch = this.workflowWatches.get(req('watchId'));
+        if (!watch) throw new OpFail('not_found', 'No workflow watch');
+        const next: WorkflowWatch = { ...watch, state: op === 'workflows.cancel' ? 'cancelled' : 'watching' };
+        this.workflowWatches.set(watch.id, next);
+        this.updateWorkflowStatus(watch.sessionId);
+        return [{ watch: next }, op === 'workflows.cancel' ? [{ watchId: watch.id }, 'Cancel workflow watch'] : null];
+      }
       case 'server.info':
         return [{ serverId: 'fake', serverName: 'fake', version: '0', user: 'me@example.com', home: '/home/me' }, null];
       case 'projects.list':
@@ -432,10 +483,25 @@ export class FakeServer implements Transport {
       }
       case 'sessions.send': {
         const x = this.session(req('sessionId'));
-        this.sessions.set(x.id, { ...x, status: 'running' });
+        this.sessions.set(x.id, { ...x, status: 'running', lastInteractedAt: now });
         this.turn(x.id, req('messageId'), req('text'), i);
         this.announceChanged('sessions');
         return [{ delivery: 'started' }, null];
+      }
+      case 'sessions.runNow': {
+        const x = this.session(req('sessionId'));
+        if (x.trashedAt !== undefined || !x.schedule) throw new OpFail('invalid_input', 'This session has no available scheduled message');
+        const schedule = x.schedule;
+        const { schedule: _schedule, ...rest } = x;
+        const keep = schedule.recurrence && schedule.repeat === 'sameSession' ? { schedule } : {};
+        this.sessions.set(x.id, { ...rest, ...keep, status: 'running' });
+        if (schedule.recurrence && schedule.repeat === 'newSession') {
+          const id = `s-${++this.counter}`;
+          this.sessions.set(id, { ...x, id, status: 'scheduled', lastSequence: 0 });
+        }
+        this.turn(x.id, `run-now-${++this.counter}`, schedule.prompt, {});
+        this.announceChanged('sessions');
+        return [{ session: this.session(x.id) }, null];
       }
       case 'sessions.stop':
         return [{ forced: false }, null];
@@ -474,6 +540,14 @@ export class FakeServer implements Transport {
         const next = { ...x, title: req('title') };
         this.sessions.set(x.id, next);
         return [{ session: next }, [{ sessionId: x.id, title: x.title }, `Renamed ${x.title}`]];
+      }
+      case 'sessions.pin': {
+        const x = this.session(req('sessionId'));
+        if (x.trashedAt !== undefined) throw new OpFail('invalid_input', 'Restore this session first');
+        const pinned = i.pinned === true;
+        const updated = { ...x, pinned };
+        this.sessions.set(x.id, updated);
+        return [{ session: updated }, !!x.pinned === pinned ? null : [{ sessionId: x.id, pinned: !!x.pinned }, pinned ? 'Pinned' : 'Unpinned']];
       }
       case 'sessions.settle': {
         const x = this.session(req('sessionId'));
@@ -538,7 +612,8 @@ export class FakeServer implements Transport {
         this.emit(sid, { type: 'approvalResolved', requestId, optionId: option, by: 'user', ...(i.answers ? { answers: i.answers as Record<string, string> } : {}) });
         this.emit(sid, { type: 'message', itemId: `m-${requestId}`, text: option === 'deny' ? 'Denied' : 'Approved' });
         this.emit(sid, { type: 'turnEnded', turnId: `turn-${requestId}`, outcome: 'completed' });
-        this.sessions.set(sid, { ...this.session(sid), status: 'idle' });
+        this.sessions.set(sid, { ...this.session(sid), status: 'idle', lastInteractedAt: now });
+        this.announceChanged('sessions');
         return [{ resolved: true }, null];
       }
       case 'settings.set': {
@@ -584,14 +659,22 @@ export class FakeServer implements Transport {
         return [
           {
             agents: [
-              { id: 'claude', name: 'Claude', available: true, models: [
+              { id: 'claude', name: 'Claude', available: true, defaultModel: 'sonnet', usage: {
+                  readAt: this.clock.now(),
+                  windows: [
+                    { period: 'periodic', percent: 42, resetsAt: this.clock.now() + FAKE_RESET_MS },
+                    { period: 'weekly', percent: 18, resetsAt: this.clock.now() + 80 * 3_600_000 },
+                    { period: 'weekly', percent: 23, label: 'Opus', models: ['opus', 'opus-5-5'] },
+                  ],
+                }, models: [
                   { id: 'fable', name: 'Fable 5.2', tier: 'mostCapable' },
                   { id: 'opus', name: 'Opus 5.6', tier: 'mostCapable', tags: ['Security'] },
                   { id: 'opus-5-5', name: 'Opus 5.5', tier: 'mostCapable' },
                   { id: 'sonnet', name: 'Sonnet 5.6', tier: 'balanced' },
                   { id: 'haiku', name: 'Haiku 5.5', tier: 'fast' },
                 ], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
-              { id: 'codex', name: 'Codex', available: true, models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
+              { id: 'codex', name: 'Codex', available: true, defaultModel: 'gpt-5', usage: { readAt: this.clock.now(), windows: [{ period: 'weekly', percent: this.codexWeek, resetsAt: this.clock.now() + 80 * 3_600_000 }] },
+                models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
             ],
           },
           null,

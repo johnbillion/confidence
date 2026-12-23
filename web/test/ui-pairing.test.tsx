@@ -183,3 +183,20 @@ await run(
   },
   { permissions: denied },
 );
+
+await run('a web client cannot disconnect its serving origin but can disconnect another server', async (t) => {
+  await eventually(() => byTestId('open-settings'));
+  fireEvent.click(byTestId('open-settings'));
+  gone('disconnect-server');
+  const self = t.hub.state.servers[0]!.key;
+  assert.equal(t.hub.unpair(self), false);
+  t.hub.pair({ serverId: self, name: 'Same server, alternate address', url: 'https://alias.tail1234.ts.net' });
+  assert.equal(t.hub.unpair(self), false);
+  t.network.set({ hasNetwork: false, hasVpn: false, serverResolves: false });
+  t.hub.pair({ serverId: 'another', name: 'Another', url: 'https://another.tail1234.ts.net' });
+  await eventually(() => byTestId('disconnect-server'));
+  fireEvent.click(byTestId('disconnect-server'));
+  await eventually(() => assert.equal(t.hub.state.servers.length, 1));
+  assert.equal(t.hub.state.servers[0]!.key, self);
+  assert.equal(t.hub.disconnectedServers()[0]?.key, 'another');
+});

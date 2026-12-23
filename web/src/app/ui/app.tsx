@@ -110,6 +110,19 @@ export function App({ hub, router, platform }: { hub: Hub; router: Router; platf
   return platform ? <PlatformContext.Provider value={platform}>{shell}</PlatformContext.Provider> : shell;
 }
 
+/** A web or mail link that leaves the app, or null for one within it. */
+export function externalUrl(href: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(href, location.href);
+  } catch {
+    return null;
+  }
+  if (url.protocol === 'mailto:') return url.href;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  return url.origin === location.origin ? null : url.href;
+}
+
 /** Windows at least this wide get the sidebar layout. */
 export const WIDE_MIN_WIDTH = 900;
 
@@ -174,6 +187,25 @@ function Shell({ router }: { router: Router }) {
       },
     };
   }, [router]);
+
+  // In the native apps a link would otherwise open inside the app's own web view, with no way back.
+  useEffect(() => {
+    if (!platform.openUrl) return;
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button > 1) return;
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      const url = a && externalUrl(a.href);
+      if (!url) return;
+      e.preventDefault();
+      platform.openUrl?.(url);
+    };
+    document.addEventListener('click', onClick);
+    document.addEventListener('auxclick', onClick);
+    return () => {
+      document.removeEventListener('click', onClick);
+      document.removeEventListener('auxclick', onClick);
+    };
+  }, [platform]);
 
   // Back, Forward and typed addresses: go back to the screen if it is in the stack, else open it on top.
   useEffect(

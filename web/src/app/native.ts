@@ -112,6 +112,10 @@ export class NativeApp {
     void this.call('open_tailscale').catch(() => {});
   }
 
+  openUrl(url: string) {
+    void this.call('open_url', { url }).catch(() => {});
+  }
+
   async contextMenu(items: NativeMenuItem[], anchor?: MenuAnchor): Promise<number | null> {
     return this.call<number | null>('context_menu', { items, anchor: anchor ?? null }).catch(() => null);
   }

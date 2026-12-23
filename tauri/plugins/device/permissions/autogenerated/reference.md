@@ -13,6 +13,7 @@ Every command: the plugin only serves the app's own bundled web app.
 - `allow-request-notifications`
 - `allow-open-screen`
 - `allow-open-tailscale`
+- `allow-open-url`
 - `allow-shortcuts`
 - `allow-colors`
 - `allow-register-listener`
@@ -208,6 +209,32 @@ Enables the open_tailscale command without any pre-configured scope.
 <td>
 
 Denies the open_tailscale command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:allow-open-url`
+
+</td>
+<td>
+
+Enables the open_url command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`device:deny-open-url`
+
+</td>
+<td>
+
+Denies the open_url command without any pre-configured scope.
 
 </td>
 </tr>

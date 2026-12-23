@@ -3,8 +3,9 @@ import { useContext, useEffect, useState } from 'preact/hooks';
 import { operations, type OperationName, type SettingEntry, type UndoEntry, type UndoListOutput } from '../../core/protocol.ts';
 import { askNotificationPermission, notificationPermission, type NotificationPermissionState } from '../browser.ts';
 import { cachedSettings, currentServer } from '../hub.ts';
-import { ago, ConnectionBanner, Dialog, display, Menu, opLabel, SectionTitle, statusLabel, TopBar } from './common.tsx';
+import { ago, ConnectionBanner, Dialog, display, opLabel, SectionTitle, statusLabel, TopBar } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
+import { DisconnectServer, DisconnectedServers } from './server-connections.tsx';
 import { PairLinkDialog } from './pair-link.tsx';
 import { deviceName, systemSettingsLabel, usePlatform } from './platform.ts';
 
@@ -105,6 +106,7 @@ export function SettingsScreen() {
                   <small>{s.url}</small>
                 </span>
                 <span class="list-item-trailing">
+                  <DisconnectServer serverKey={s.key} />
                   {s.key === server.key ? (
                     'Current'
                   ) : (
@@ -117,6 +119,8 @@ export function SettingsScreen() {
             ))}
           </div>
         )}
+        {state.servers.length === 1 && <DisconnectServer serverKey={server.key} />}
+        <DisconnectedServers />
         <button type="button" class="list-item" data-testid="pair-another-device" onClick={() => setPairing(true)}>
           <span class="list-item-text">
             <span>Pair another device</span>
@@ -170,15 +174,15 @@ function SettingRow({ e, deviceSetting, onSet }: { e: SettingEntry; deviceSettin
               <span class="switch-track" />
             </label>
           ) : e.type === 'enum' ? (
-            <Menu
-              align="left"
-              items={(e.allowed ?? []).map((a) => ({ label: a, selected: a === e.value, onClick: () => onSet(a) }))}
-              trigger={(open) => (
-                <button type="button" class="text-button" onClick={open}>
-                  {display(e.value)}
-                </button>
-              )}
-            />
+            <select
+              class="text-field"
+              aria-label={e.description}
+              value={String(e.value ?? '')}
+              onChange={(ev) => onSet(ev.currentTarget.value)}
+            >
+              {!(e.allowed ?? []).includes(String(e.value ?? '')) && <option value={String(e.value ?? '')} disabled>{display(e.value)}</option>}
+              {(e.allowed ?? []).map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
           ) : (
             <button type="button" class="text-button" data-testid={`edit-${e.key}`} onClick={() => setEditing(true)}>
               {display(e.value)}

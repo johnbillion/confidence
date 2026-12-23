@@ -7,6 +7,10 @@ removed Kotlin and Swift apps are kept as a record. Update this file when scope 
 change; track new work and completion in GitHub issues. Status items remain ordered lists so
 existing section and item references stay valid.
 
+## Pull request follow-through
+
+1. [x] App-wide agent guidance and `workflows.watch/list/cancel` tools monitor GitHub PR checks independently of repository instruction files. Watches are tied to a full head SHA, persist in SQLite across server restarts, and deliver a follow-up turn when the session is free. Failures, stable observed completion, changed heads, missing checks, query failures and timeouts have distinct results. Settled/trashed/deleted sessions are not reopened. Cancellation has Undo. Pending watches drive the shared CI status for every provider, preserve busy/user-waiting states and restore remaining native background status when the last watch ends. Requires authenticated `gh` on the server; currently github.com only. Registration remains the agent's responsibility; shell PR creation is not intercepted. Tests cover schema/contracts, check parsing, session isolation, cancellation races, stable success, failures and restart recovery of watches and pending notifications.
+
 ## Scope
 
 A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu server, and macOS and Android apps drive them over Tailscale.
@@ -300,6 +304,7 @@ Every server and client feature, settings included, is an operation in one regis
 1. [x] CLI output is written in full when piped (it waits for stdout and stderr to drain before exiting)
 1. [x] MCP server generated from the registry
 1. [x] Agent sessions get the MCP server by default
+1. [x] An MCP tool call never waits forever. When the connection to the server closes (for example on a server restart), the MCP server reconnects and resends the command with the same id, so it runs once. After 60 s without a connection, or 15 minutes without an answer (no limit while the user is being asked), the call ends as an error that says the operation may or may not have run
 1. [x] Agent sessions get the CLI on PATH
 1. [x] Reads run freely
 1. [x] Reversible operations run without approval and show Undo
@@ -381,6 +386,9 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] Send during a turn: steer if supported, otherwise queue
 1. [x] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead (`sessions.send` takes `queue`)
 1. [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
+1. [x] A failed turn (for example a usage limit or spend cap) leaves the session in `error` instead of `idle`, through a server restart, until the next turn starts
+1. [x] A tool result that arrives after its turn ended doesn't start a turn. A long Codex command that ended after its turn failed opened a turn that never ended, so the session showed as running and the next message steered nothing
+1. [x] A message the agent refuses to steer shows the error as a notice and is queued for when the turn ends, instead of getting no reaction. When Codex says it has no active turn, the message starts a new Codex turn
 1. [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts and the agent did not survive it
 1. [x] Sessions survive a server restart: a session that was running, waiting or in the background when the server stopped keeps going afterwards, instead of losing its Claude process and its turn and dropping to `idle`. Each agent adapter runs in its own detached host process (`server/src/agents/host-process.ts`, its own session via `setsid`), which the server talks to over a unix socket with JSON lines at `~/.confidence/agents/<hash of session id>.sock`. The host buffers what the agent reports until the server acknowledges it, and keeps unanswered approvals open. A normal stop detaches from the hosts and leaves each one the turn id, whether a turn is running and the queued messages; the next server reconnects to every live socket, restores that state and the pending approvals, and replays the buffered events into the log. If a host has gone, its open turn ends as `interrupted` with a notice and any open approval is resolved by the system. After a crash, the open turn is read from the event log instead. Settle, delete, force stop and agent switches still stop the host; a host with no server and nothing running stops by itself after 30 minutes. Per-session tokens are an HMAC of the local token and the session id, so they stay valid. The systemd unit uses `KillMode=process` so a restart stops only the server; re-run `confidence install` to pick it up. `CONFIDENCE_AGENT_HOSTS=0` runs agents in the server process as before; tests do that unless they ask for hosts.
 1. [x] Sessions survive a restart: a stopping server ignores events a host sends after it detaches, instead of writing them to its closed database; the host resends them to the next server
@@ -390,6 +398,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] A Claude session with background subagents still running shows `background`, not `idle`, without the agent calling `wait_for_tasks`
 1. [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
 1. [x] App: the Unsettled status icon is a green check
+1. [x] App: session lists show no Unsettled tag, since the green check already says it (screen readers still get it)
 1. [x] App: the Waiting status icon shakes every few seconds
 1. [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
 1. Tracked in [Make sessions waiting on background work more visually distinct](https://github.com/johnbillion/confidence/issues/80).
@@ -429,6 +438,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] Changing agent mid-session continues on the new agent by replaying history
 1. [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
 1. [x] Settle is reversible with Undo: `sessions.reopen` puts a settled session back in the active list and emits a `reopened` event; settling an already settled session offers no Undo
+1. [x] An agent that settles its own session isn't stopped mid-turn: the session shows as settled at once, the turn finishes (so the agent can reply), and the agent process stops when the turn ends. Before this the settle force stopped the agent while its tool call was still open. Undo or a new message before the turn ends cancels the pending settle and leaves the agent running
 1. [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
 1. [x] Active list screen in the app
 1. [x] App: "Settled sessions" row under the active list opens a list of settled sessions across projects, newest activity first
@@ -514,6 +524,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 1. [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
 1. Tracked in [Prioritise conversation text and group tool activity in chat](https://github.com/johnbillion/confidence/issues/84).
 1. Tracked in [Prioritise conversation text and group tool activity in chat](https://github.com/johnbillion/confidence/issues/84).
+1. [x] A Codex error that ends the turn (such as hitting a usage limit or spend cap) shows once, as "Turn failed: …". Codex sends it as an `error` notification with `willRetry: false` and again on the failed `turn/completed`, so the adapter holds the first and only shows it as a notice if the turn doesn't repeat it. Errors Codex retries still show as notices
 1. [x] MCP tool calls show a readable name instead of the raw tool name: `mcp__confidence_session__wait_for_tasks` shows as "**confidence** session: wait for tasks" (the server's first word in bold, then the rest with underscores as spaces), on Android, web and macOS. Codex MCP calls are named `mcp__<server>__<tool>` like Claude's, a Claude MCP call takes no title from its input, and the approval for one says "Use github: create issue?"
 1. [x] Server op to fetch an attachment's bytes by session and attachment id (read only), so clients can show files they did not send themselves. Built: `sessions.attachment` (`sessionId`, `attachmentId`) returns the name, MIME type, size and base64 data, like `projects.icon`. The id is looked up in the session's own user messages and its schedule, so a fork can read files its parent's events point at, and the saved path must resolve (symlinks followed) to a file inside the attachments folder. One file is at most 10 MB, the upload limit, so its base64 fits the 16 MiB WebSocket limit. Agents can't run it (`agent: deny`); they read the path they were given
 1. Tracked in [Preview user and agent image and video attachments inline](https://github.com/johnbillion/confidence/issues/85).
@@ -590,7 +601,9 @@ To be added from the owner’s list.
 1. [x] Web: path-based URLs (such as `/sessions/<id>`) instead of URL hashes. Every screen has a path (`/session/<server id>/<session id>`, `/project/<id>`, `/new?project=…`, `/settings` and so on) kept with the History API. An old `/#/…` address is replaced with its path on load. The server sends index.html for any path without a file extension it has no file for; a missing file with an extension, such as a script, is a 404
 1. Tracked in [Combine agent and model selection and show account usage](https://github.com/johnbillion/confidence/issues/98).
 1. Tracked in [Combine agent and model selection and show account usage](https://github.com/johnbillion/confidence/issues/98).
-1. [x] Session options: group the model list by what each model is good for rather than by name. Groups are one tier per model: Most capable, Balanced, and Fast and cheap (speed and cost go together closely enough to share a group), with Other for models the server doesn't know yet. Specialties such as security work are badges on a model, not groups, because a model can have several and they cut across tiers. Each group lists the strongest model first, and each row shows the model name with its agent in smaller text. The server owns the mapping: `AgentModel` gains `tier` and `tags`, set from a table for Claude's fixed list and from id patterns for Codex's live list (such as `-mini`), so clients only render what they're sent. Goes with dropping the agent picker above. Built: `AgentModel` has an optional `tier` (`mostCapable`, `balanced`, `fast`; missing means Other) and optional `tags`, free text shown as given (such as `Security`), so a new tag needs no client change. Both are optional, so older clients and servers still work. The mapping is in `server/src/agents/model-tiers.ts`: a table for Claude (Opus most capable, Sonnet balanced, Haiku fast) and id patterns for Codex (`-astra`, `-pro`, `-max` and plain `gpt-<n>` most capable, `-sol` and `-terra` balanced, `-luna`, `-mini`, `-nano`, `-small`, `-spark` and `-lite` fast), keeping Codex's own order, which is newest first. Fable 5.2 is under Most capable for now, until the owner decides where it belongs. No real model has a tag yet; the fake agent's models cover every tier, Other and a tag. Android, web and macOS show tier headings under Model with the grouping in their core (`modelGroups`), and tags as tag badges (on macOS, the menu item's subtitle). While the agent picker stays, the list shows only the picked agent's models, so rows don't show the agent's name; that comes with dropping the agent picker
+1. [x] Session options: one model picker grouped by agent, replacing capability guesses and the separate agent choice. Picking a model picks its agent. Each agent has a named Default choice and the toolbar resolves the default name. Account session and weekly usage appears once per agent, with model-specific weekly limits on model rows. Discovery uses Claude SDK supportedModels and experimental usage controls and Codex model/list, config/read and account/rateLimits/read, cached for one minute and refreshed when the picker opens or the client reconnects. Unsupported usage controls leave figures hidden. Tier metadata remains wire-compatible but no longer controls the picker. `AgentInfo.usage` is a list of windows (period, percent, reset time, and for a window of its own for some models a label and the model ids it covers), read with the same parsing as usage reset scheduling, so Codex windows are told apart by length rather than by primary and secondary
+1. [x] Usage indicator at the bottom of the app ([#131](https://github.com/johnbillion/confidence/issues/131)): one entry per agent that reports usage, such as "Claude 42% · 18% wk", in the sidebar's footer in the wide layout and at the end of the home list on narrow screens and the phone app, where the bottom edge belongs to New session. Tapping or hovering an entry lists every window with its reset time, including model windows such as Claude's Opus week. An entry at 90% or more is highlighted, and at 100% shows in the error colours. Clients read usage again when the list is shown, every 5 minutes while the page is visible, and when a running turn ends. The server caches it for a minute and only reads account metadata. The fake agent reports made-up usage in test mode
+1. [x] Offer to resume a session when its usage limit resets ([#130](https://github.com/johnbillion/confidence/issues/130)): `turnEnded` gains an optional `usageLimit` (the window that ran out and when it resets, when the agent said). Claude: a result with `is_error` after an assistant message with `error: 'rate_limit'` or a rejected `rate_limit_event`, which with `api_retry`'s `usage_limit` names the window (`five_hour`, `seven_day`, `seven_day_opus` and so on) and its reset. Codex: `codexErrorInfo: 'usageLimitExceeded'` on the `error` notification or the failed turn, with the window taken from the latest rate limits (a full read when the app-server starts, then its sparse `account/rateLimits/updated` updates). The session shows a card with the reset time and "Resume when usage resets", which schedules "Continue." in the same session with `afterUsageReset` for the window that ran out (else a used up account window, else the session window), so the server reads the reset when it is chosen and also waits for any other used up window. The pending resume is the session's schedule card, so it can be edited, run now or stopped. A model-specific limit also suggests picking another model. Hidden for agents that don't report usage. Not done: checking usage again at the reset time before sending; a turn that hits the limit again shows the card again
 1. Tracked in [Add pinned sessions](https://github.com/johnbillion/confidence/issues/99).
 1. Tracked in [Reload open web clients when a newer build is available](https://github.com/johnbillion/confidence/issues/100).
 1. Tracked in [Improve draft indicators and draft session menu actions](https://github.com/johnbillion/confidence/issues/101).
@@ -688,7 +701,7 @@ Every client runs the web app. This section covers what differs in a browser and
 | Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
 | Chat scrolling | Same as Android. |
 | Attachments | Same limits as Android (10 files, 10 MB): file picker, paste, and drag and drop. |
-| Native elements | Native HTML elements where one exists, rather than a `div` with ARIA roles: `<dialog>` with `showModal()` for every dialog, `<progress>` for progress bars. Menus stay a `div` for now: the popover API would need CSS anchor positioning to sit beside the button, and happy-dom, which runs the screen tests, has no popover support. Tabs have no native element. |
+| Native elements | Native HTML elements where one exists, rather than a `div` with ARIA roles: `<dialog>` with `showModal()` for every dialog, `<progress>` for progress bars. Menus use native popovers and CSS anchor positioning; happy-dom screen tests use a test-only API shim, with browser behavior covered in Chromium. Tabs have no native element. |
 | Tests | Node's test runner. The sync core plays every file in `scenarios/`; the screens are tested with happy-dom and `@testing-library/preact`, in `ui-flows.test.tsx`, `ui-pairing.test.tsx` and `ui-native.test.tsx`. All of it runs in CI. |
 
 **Status**
@@ -699,6 +712,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] Security headers on every HTTP response, errors included: a CSP with `default-src 'none'`, no inline scripts or styles, Trusted Types for script URLs (one `confidence` policy, which allows only jsQR's script), and `*.ts.net:*` so other servers on any port can be reached; HSTS (two years, no preload, since `ts.net` isn't ours); `X-Frame-Options`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy`, a `Permissions-Policy` that allows only camera, clipboard writes and sharing, `nosniff` and `no-referrer`. The Tauri CSP also refuses plugins, frames, `<base>` and form posts
 1. [x] `/ws?client=web` gives the browser the device id `<node id>:web`
 1. [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
+1. [x] A new session's first reply shows without leaving the session: the screen subscribes before `sessions.create` has run, the server refuses a subscription to a session that doesn't exist yet, so the client subscribes again once the create succeeds. The fake server refuses it too
 1. [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
 1. [x] Coverage test for reversible, create and permanent operations (`web/test/scenario-coverage.test.ts`)
 1. Tracked in [Test persistence against IndexedDB itself](https://github.com/johnbillion/confidence/issues/104).
@@ -725,7 +739,8 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] README and CONTRIBUTING: use, build and test the web app
 1. [x] Native HTML elements where one exists: every dialog is a `<dialog>` opened with `showModal()`, and the plan card's progress bar is a `<progress>`
 1. [x] Wide window views, switched from the sidebar or the top bar and kept per device: List (the sidebar), Project columns (a column per project with active sessions, each opening a session in place, folding to a rail), and Status board (lanes for Needs you, Running, Done not settled and Not started, with the open screen in a pane). Narrow windows always use the list
-1. Tracked in [Use native popovers for menus when supported by screen tests](https://github.com/johnbillion/confidence/issues/105).
+1. [x] The view switch sits at the start of the sidebar header and the top bar, so it stays in the same place when the view changes
+1. [x] Menus use native popovers and CSS anchor positioning directly; production has no legacy fallback. Real-browser tests cover top-layer behavior and dismissal. See [#105](https://github.com/johnbillion/confidence/issues/105).
 1. Tracked in [Verify the web app in Chrome, Firefox and Safari over Tailscale Serve](https://github.com/johnbillion/confidence/issues/106).
 
 ## Tauri apps
@@ -757,10 +772,12 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. Tracked in [Mac: add Dock actions, application menus and keyboard shortcuts](https://github.com/johnbillion/confidence/issues/111).
 1. [x] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link) and on project rows (New session here, Rename, Remove), with a mouse only. The Mac app shows them as native menus; the browser draws its own
 1. [x] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
+1. [x] Web and mail links open in the device's default browser or mail app (`open_url` in the `device` plugin), not inside the app's web view. Links within the app stay in it
 1. Tracked in [Mac: validate, sign and notarize the first Tauri release](https://github.com/johnbillion/confidence/issues/112).
 1. Tracked in [Mac: validate, sign and notarize the first Tauri release](https://github.com/johnbillion/confidence/issues/112).
 1. Tracked in [Mac: install verified self updates from GitHub releases](https://github.com/johnbillion/confidence/issues/113).
 1. [x] CI builds the Android and Mac Tauri apps
+1. [x] CI's Android build compiles the Rust lib once, not twice (Gradle's Rust tasks are turned off, since the Tauri CLI has already built it), turns on Gradle's build cache, and uses the runner's Android SDK instead of `setup-android`
 1. [x] README and CONTRIBUTING: install, build and test the Tauri apps
 
 ## Delivery
@@ -780,6 +797,23 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
 1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
 
+## Browser support
+
+Target the latest stable Chrome, Edge, Firefox and Safari and current WebViews on the supported
+app platforms. Required platform features have no legacy rendering fallback; see the
+[browser support policy](../CONTRIBUTING.md#browser-support) for feature selection and testing.
+
+## Native web controls
+
+1. [x] Settings enums use native selects; scheduled-session dependencies use native radio inputs.
+1. [x] The base palette uses CSS `light-dark()` pairs with `color-scheme: light dark`, preserving system theme selection and Android dynamic-color overrides.
+
 ## Open questions
 
 None at the moment.
+
+Usage reset scheduling: resolve Claude and Codex subscription periodic/weekly reset
+metadata into a persistent one-off start. Unknown boundaries fail explicitly;
+other exhausted windows delay the start. See [integration details](usage-reset-scheduling.md).
+
+- CI waiting: Claude can mark awaited tasks with `reason: ci` in `wait_for_tasks`. While any of those tasks remain, the resting status is `ci`, with the same lifecycle and restart recovery as `background`. Other background tasks continue to count after CI finishes.

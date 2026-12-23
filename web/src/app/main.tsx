@@ -25,6 +25,7 @@ const hub = new Hub({
   network: native ? native.network() : browserNetwork,
   selfUrl: native ? null : location.origin,
   client: native ? null : 'web',
+  ...(native?.kind === 'android' ? { backgroundDisconnectMs: 5_000 } : {}),
   notifier: native ? native.notifier() : browserNotifier,
   // A session's notification shows unless the user is looking at that session now.
   visible: () => visible() && document.hasFocus(),
@@ -51,6 +52,7 @@ const platform: Platform = native
       kind: native.kind,
       openScreen: (screen) => native.openScreen(screen),
       openTailscale: () => native.openTailscale(),
+      openUrl: (url) => native.openUrl(url),
       requestNotifications: () => native.requestNotifications(),
       ...(native.kind === 'macos' ? { contextMenu: (items, anchor) => native.contextMenu(items, anchor) } : {}),
     }

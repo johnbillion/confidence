@@ -90,6 +90,15 @@ function mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
 
 const asPatch = (c: AgentConfig): AgentConfigPatch => ({ agent: c.agent, model: c.model ?? '', effort: c.effort ?? '' });
 
+/** Agent tools cannot register work in, or inspect, a different session. */
+function workflowSession(ctx: HandlerContext, requested?: string): string {
+  const id = requested ?? (ctx.caller.kind === 'agent' ? ctx.caller.sessionId : undefined);
+  if (!id) throw invalid('Provide sessionId');
+  if (ctx.caller.kind === 'agent' && id !== ctx.caller.sessionId) throw new OpError('denied', 'Agents may access only their own workflow watches');
+  requireSession(ctx.app, id);
+  return id;
+}
+
 const NOT_STARTED = "This session hasn't started yet. Change its schedule to start it now, or delete it to cancel it.";
 
 /** The session a schedule waits for must be another one in the same project, and waiting on it can't lead back to `sessionId`. */
@@ -106,16 +115,22 @@ function checkAfterSettled(app: App, targetId: string, sessionId: string, projec
   }
 }
 
-function buildSchedule(
+async function buildSchedule(
   app: App,
   input: ScheduleInput,
   repeat: ScheduleRepeat,
   prompt: string,
   attachments: Attachment[],
-  session: { id: string; projectId?: string },
+  session: { id: string; projectId?: string; config: AgentConfig },
   lastRunAt?: number,
-): StoredSchedule {
+): Promise<StoredSchedule> {
   if (input.runAt !== undefined && !Number.isSafeInteger(input.runAt)) throw invalid('Give the run time in milliseconds');
+  if (input.afterUsageReset !== undefined) {
+    if (input.runAt !== undefined || input.afterSettled !== undefined || input.recurrence) throw invalid('Usage reset schedules run once, with no other timing condition');
+    try {
+      input = { ...input, runAt: await app.usageReset(session.config.agent, input.afterUsageReset, app.clock.now()) };
+    } catch (e) { throw invalid((e as Error).message); }
+  }
   if (input.afterSettled !== undefined) {
     if (input.runAt !== undefined || input.recurrence) throw invalid('A schedule that waits for a session to be settled runs once, with no time');
     checkAfterSettled(app, input.afterSettled, session.id, session.projectId);
@@ -142,6 +157,16 @@ const scheduleInput = (s: StoredSchedule): ScheduleInput => ({
 });
 
 export const handlers: Handlers = {
+  'workflows.watch': (input, ctx) => ({ output: { watch: ctx.app.workflows.watch(workflowSession(ctx, input.sessionId), input) } }),
+  'workflows.list': (input, ctx) => ({ output: { watches: ctx.app.workflows.list(workflowSession(ctx, input.sessionId)) } }),
+  'workflows.cancel': ({ watchId }, ctx) => {
+    workflowSession(ctx, ctx.app.workflows.get(watchId).sessionId);
+    return { output: { watch: ctx.app.workflows.cancel(watchId) }, undo: { input: { watchId }, description: 'Cancel workflow watch' } };
+  },
+  'workflows.resume': ({ watchId }, ctx) => {
+    workflowSession(ctx, ctx.app.workflows.get(watchId).sessionId);
+    return { output: { watch: ctx.app.workflows.resume(watchId) } };
+  },
   'server.info': ({}, { app }) => ({
     output: { serverId: app.serverId, serverName: app.settings.get<string>('server.name') || app.config.serverName, version: SERVER_VERSION, user: app.ownerLogin, home: app.config.home },
   }),
@@ -270,7 +295,7 @@ export const handlers: Handlers = {
     await app.requireAgent(effective.agent);
     // Checked before anything is saved.
     const projectRef = project.kind === 'project' ? { projectId: project.id } : {};
-    const timing = schedule ? buildSchedule(app, schedule, schedule.repeat ?? 'newSession', prompt, [], { id: sessionId, ...projectRef }) : undefined;
+    const timing = schedule ? await buildSchedule(app, schedule, schedule.repeat ?? 'newSession', prompt, [], { id: sessionId, ...projectRef, config: effective }) : undefined;
     const now = app.clock.now();
     const saved = saveAttachments(app.attachmentsPath, sessionId, files);
     const record: SessionRecord = {
@@ -301,7 +326,18 @@ export const handlers: Handlers = {
     if (!text.trim() && !files.length) throw invalid('The message is empty');
     const saved = saveAttachments(app.attachmentsPath, sessionId, files);
     const delivery = await app.runtime.send(sessionId, text, messageId, saved, queue ?? false);
+    app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now() });
+    app.changed('sessions', sessionId);
     return { output: { delivery } };
+  },
+
+  'sessions.runNow': async ({ sessionId }, { app }) => {
+    const s = requireSession(app, sessionId);
+    if (s.trashedAt) throw invalid('Restore this session before running its schedule.');
+    if (!s.schedule) throw invalid('This session has no scheduled message.');
+    app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now() });
+    await app.scheduler.runEarly(sessionId);
+    return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
 
   'sessions.stop': async ({ sessionId, force }, { app }) => ({ output: { forced: await app.runtime.stop(sessionId, !!force) } }),
@@ -337,7 +373,7 @@ export const handlers: Handlers = {
       if (repeat === 'newSession' && schedule.recurrence && !pending) throw invalid('Only a session that has not started yet can start a new session for each run. Repeat in this session instead.');
       const text = prompt ?? before?.prompt;
       if (text === undefined || (!text.trim() && !before?.attachments?.length)) throw invalid('Type a message to schedule');
-      const next = buildSchedule(app, schedule, repeat, text, before?.attachments ?? [], s, before?.lastRunAt);
+      const next = await buildSchedule(app, schedule, repeat, text, before?.attachments ?? [], { ...s, config: s.nextConfig ?? s.config }, before?.lastRunAt);
       app.store.updateSession(sessionId, { schedule: next });
       // The timer only knows times, so a session that is already settled is handled here.
       if (next.afterSettled && app.scheduler.isDue(next, app.clock.now())) await app.scheduler.runNow(sessionId);
@@ -348,10 +384,20 @@ export const handlers: Handlers = {
     return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: undoInput, description } };
   },
 
-  'sessions.settle': async ({ sessionId }, { app }) => {
+  'sessions.pin': ({ sessionId, pinned }, { app }) => {
+    const session = requireSession(app, sessionId);
+    if (session.trashedAt) throw invalid('Restore this session before pinning it.');
+    app.store.updateSession(sessionId, { pinned });
+    app.changed('sessions', sessionId);
+    const output = { session: app.sessionView(requireSession(app, sessionId)) };
+    if (!!session.pinned === pinned) return { output };
+    return { output, undo: { input: { sessionId, pinned: !!session.pinned }, description: `${pinned ? 'Pinned' : 'Unpinned'} "${session.title}"` } };
+  },
+
+  'sessions.settle': async ({ sessionId }, { app, caller }) => {
     const s = requireSession(app, sessionId);
     if (s.status === 'scheduled') throw invalid(NOT_STARTED);
-    await app.runtime.settle(sessionId);
+    await app.runtime.settle(sessionId, caller.kind === 'agent' && caller.sessionId === sessionId);
     const output = { session: app.sessionView(requireSession(app, sessionId)) };
     // Undoing a settle of an already settled session would wrongly reopen it.
     if (s.status === 'settled') return { output };
@@ -437,7 +483,10 @@ export const handlers: Handlers = {
 
   'approvals.answer': ({ sessionId, requestId, optionId, answers }, { app }) => {
     requireSession(app, sessionId);
-    return { output: { resolved: app.runtime.answer(sessionId, requestId, optionId, answers) } };
+    const resolved = app.runtime.answer(sessionId, requestId, optionId, answers);
+    app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now() });
+    app.changed('sessions', sessionId);
+    return { output: { resolved } };
   },
 
   'terminal.open': ({ sessionId, cols, rows }, { app }) => {

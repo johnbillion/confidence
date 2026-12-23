@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Client } from '../src/client.ts';
 import { newId } from '../src/util.ts';
 import type { EventBody } from '../src/generated/protocol.ts';
-import { script, startServer, turnEnded, waitForEvent, type TestServer } from './helpers.ts';
+import { script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
 
 let server: TestServer;
 let phone: Client;
@@ -129,13 +129,31 @@ test('an agent can settle its own session with Undo, but not another session', a
   }
 });
 
-test('an agent can settle itself during a running turn', async () => {
+test('an agent that settles itself during a turn finishes the turn, then stops', async () => {
   const { agentClient, sessionId } = await agentSession();
   try {
     await phone.run('sessions.send', { sessionId, messageId: newId(), text: script([{ hang: true }]) });
     const result = await agentClient.command('sessions.settle', { sessionId });
     assert.equal(result.ok, true);
     assert.equal(server.app.store.getSession(sessionId)?.status, 'settled');
-    assert.equal(server.app.runtime.isTurnActive(sessionId), false);
+    assert.equal(server.app.runtime.isTurnActive(sessionId), true, 'the turn keeps going');
+    assert.ok(!server.app.events.read(sessionId, 0).some((e) => e.body.type === 'notice' && /Force stopped/.test(e.body.text)));
+    await phone.run('sessions.stop', { sessionId });
+    await waitUntil(() => !server.app.runtime.hasAgent(sessionId));
+    assert.equal(server.app.store.getSession(sessionId)?.status, 'settled');
+  } finally { agentClient.close(); }
+});
+
+test('undoing a self-settle before the turn ends keeps the agent running', async () => {
+  const { agentClient, sessionId } = await agentSession();
+  try {
+    await phone.run('sessions.send', { sessionId, messageId: newId(), text: script([{ hang: true }]) });
+    const settled = await agentClient.command('sessions.settle', { sessionId });
+    await phone.run('undo.run', { undoId: settled.undo!.undoId });
+    assert.equal(server.app.store.getSession(sessionId)?.status, 'running');
+    await phone.run('sessions.stop', { sessionId });
+    await waitUntil(() => !server.app.runtime.isTurnActive(sessionId));
+    assert.notEqual(server.app.store.getSession(sessionId)?.status, 'settled');
+    assert.ok(server.app.runtime.hasAgent(sessionId));
   } finally { agentClient.close(); }
 });

@@ -73,3 +73,11 @@ test('the build points bare preact and uqr imports at the served files', () => {
     `import { h } from "/vendor/preact.mjs";\nimport{useState as u}from"/vendor/preact-hooks.mjs";\nimport { jsx } from '/vendor/preact-jsx-runtime.mjs';\nimport { encode } from "/vendor/uqr.mjs";\nimport x from "./preact.js";\nconst s = "from preact";`,
   );
 });
+
+test('usage reset choices survive a restored draft and send only their reset condition', async () => {
+  const { choiceInput, describeChoice } = await import('../src/app/ui/schedule.tsx');
+  const choice: ScheduleChoice = { runAt: 1, every: 1, weekdays: [], repeat: 'newSession', timeZone: 'UTC', afterUsageReset: 'weekly' };
+  assert.equal(restoredChoice(choice, 2000), choice);
+  assert.deepEqual(choiceInput(choice), { afterUsageReset: 'weekly', repeat: 'newSession' });
+  assert.match(describeChoice(choice), /weekly usage limit resets/);
+});

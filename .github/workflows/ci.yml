@@ -40,8 +40,8 @@ jobs:
         run: npm run build
       - name: Install Chromium for IndexedDB tests
         run: npx playwright install --with-deps chromium
-      - name: Test real IndexedDB persistence
-        run: npm run test:indexeddb -w web
+      - name: Test real browser persistence and menus
+        run: npm run test:browser -w web
       - name: Server and web app tests
         run: npm test
 
@@ -61,7 +61,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v4.0.4
       - uses: gradle/actions/setup-gradle@v6.5.0
       - uses: actions/cache@v6.1.0
         with:
@@ -77,8 +76,22 @@ jobs:
       - name: Build the web app it bundles
         run: npm run build -w web
       - run: rustup target add aarch64-linux-android
-      # No google-services.json in CI, so the app builds without push. The runner image's NDK saves
-      # downloading one.
+      # No google-services.json in CI, so the app builds without push. The runner image's Android
+      # SDK, with its platforms, NDK and accepted licences, saves downloading them.
+      # The CLI builds the Rust lib before running Gradle, so turn off Gradle's own Rust tasks, which
+      # would build it again. tauri and wry recompile on each build because their build scripts
+      # write files they also watch. The CLI passes extra arguments to cargo, not Gradle, hence an
+      # init script. The build cache, which setup-gradle saves, lets unchanged Kotlin and dex tasks
+      # come from the cache.
+      - name: Configure Gradle
+        run: |
+          echo "org.gradle.caching=true" >> "$GRADLE_USER_HOME/gradle.properties"
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          cat > "$GRADLE_USER_HOME/init.d/skip-rust-build.gradle" <<'EOF'
+          allprojects {
+            tasks.matching { it.name.startsWith('rustBuild') }.configureEach { enabled = false }
+          }
+          EOF
       - name: Build a debug APK
         working-directory: tauri
         run: |
