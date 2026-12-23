@@ -583,6 +583,7 @@ To be added from the owner’s list.
 1. [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
 1. [x] Web: path-based URLs (such as `/sessions/<id>`) instead of URL hashes. Every screen has a path (`/session/<server id>/<session id>`, `/project/<id>`, `/new?project=…`, `/settings` and so on) kept with the History API. An old `/#/…` address is replaced with its path on load. The server sends index.html for any path without a file extension it has no file for; a missing file with an extension, such as a script, is a 404
 1. [ ] Session options: drop the separate agent picker. The model list shows every model from every agent, and picking a model picks its agent, on Android, web and macOS
+1. [ ] Pinned sessions: pin a session so it stays at the top of the session list, and unpin it, on Android, web and macOS
 
 ## macOS app
 
