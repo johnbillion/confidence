@@ -225,10 +225,11 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
 - **Your messages:** right-aligned, up to 85% of the chat and at most 420 wide, filled with
   `primary`, text in `onPrimary`. The corners are 22 except a 6 bottom-end corner. Links in it are
   underlined `onPrimary`.
-- **Agent messages:** Markdown in a left-aligned bubble, `surfaceContainerHigh` with text in
-  `onSurface`. The corners are 22 except a 6 bottom-start corner. It is as wide as its text needs,
-  up to 24 short of the chat's width and at most 760. Code in it sits on `surface`. Wide code and
-  tables scroll inside the bubble.
+- **Agent messages:** Markdown in a left-aligned bubble, `primaryContainer` with text in
+  `onPrimaryContainer`, a paler tint of yours. The corners are 22 except a 6 bottom-start corner.
+  It is as wide as its text needs, up to 24 short of the chat's width and at most 760. Code in it
+  sits on `surface`, and table and quote lines are the text colour at 30%. Wide code and tables
+  scroll inside the bubble.
 - **Activity:** everything the agent does between two messages (thinking, tool calls, file changes
   and plans) is one small left-aligned bubble: `surfaceContainerLow` with a 1 `outlineVariant`
   border, `small` corners except a 4 bottom-start corner, label text in `onSurfaceVariant`. It is a

@@ -2018,11 +2018,15 @@ button.filter-chip:hover {
   max-width: var(--agent-width);
   padding: 10px 16px;
   border-radius: 22px 22px 22px 6px;
-  background: var(--surface-container-high);
-  color: var(--on-surface);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
 }
 
-/* Code's usual background is the bubble's own colour. */
+.agent-bubble :is(.markdown blockquote, .md-table th, .md-table td) {
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  color: inherit;
+}
+
 .agent-bubble :is(.markdown code, .md-code) {
   background: var(--surface);
 }
