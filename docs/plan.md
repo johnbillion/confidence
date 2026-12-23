@@ -752,7 +752,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [ ] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
 1. [ ] Mac: built and checked on a Mac; App Sandbox with network client and user-selected file access; a release script for Developer ID signing, notarization and stapling
 1. [ ] CI builds the Android and Mac Tauri apps
-1. [ ] README and CONTRIBUTING: install, build and test the Tauri apps
+1. [x] README and CONTRIBUTING: install, build and test the Tauri apps
 
 ## Delivery
 

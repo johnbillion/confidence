@@ -391,6 +391,27 @@ adb install -r app/build/outputs/apk/universal/debug/app-universal-debug.apk
 The build uses several GB of memory, so cap it (`systemd-run --user --scope -p MemoryMax=6G …`)
 and stop the Gradle daemon after it.
 
+### Mac
+
+Build on the Mac. The Mac side of the device plugin is `tauri/plugins/device/src/macos.rs`
+(objc2): notifications, login items, System Settings, the Dock menu and the menu bar.
+`UNUserNotificationCenter` only works in a bundle, so a plain `cargo build` runs without
+notifications. For a bundle with the App Sandbox on (`tauri/Confidence.entitlements`), signed
+ad hoc:
+
+```sh
+npm run build -w web
+cd tauri
+APPLE_SIGNING_IDENTITY=- cargo tauri build --debug --bundles app
+open target/debug/bundle/macos/Confidence.app
+```
+
+Without `APPLE_SIGNING_IDENTITY` the bundle isn't sandboxed, and its data lives outside the
+container. It has the same bundle id as the Swift app, so the two share notification permission
+and data folders; open the one you mean by its path. `tauri/scripts/release-mac.sh` makes a
+Developer ID signed, notarized build (it needs the login keychain unlocked, so run it at the Mac
+rather than over SSH).
+
 ## Screenshots in pull requests
 
 Every pull request that changes how something looks on Android or the web gets screenshots of each

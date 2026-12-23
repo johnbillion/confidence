@@ -1,8 +1,8 @@
 # Confidence
 
 Run coding agents (Claude, Codex and others) on your own Ubuntu server and drive them from your
-Android phone or a web browser over Tailscale. A macOS app is in progress (build it from source, see
-CONTRIBUTING.md).
+Android phone, your Mac or a web browser over Tailscale. The Android and Mac apps are the web app
+in a [Tauri](https://tauri.app) shell, built from source (see CONTRIBUTING.md).
 
 There is no sign-in. Only your own Tailscale devices can connect.
 
@@ -76,17 +76,22 @@ link holds nothing secret, so it's safe to share.
 ## Install the Android app
 
 The app needs Android 17 or later and the Tailscale app, signed in to the same tailnet as the
-server. Connect the phone over USB debugging and run:
+server. Build it as CONTRIBUTING.md describes (Tauri app, Android), then connect the phone over USB
+or wireless debugging and install it:
 
 ```sh
-cd android
-./gradlew :app:installDebug
+adb install -r tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
 
 On first start, scan the QR code from `confidence pair`, pick a screenshot of it, or paste the
-link. You can add more servers later in Settings.
+link. You can add more servers later in Settings, and Settings → Pair another device shows a
+server's link and QR code for your next device.
 
-The app works offline. What you do is sent to the server once it can be reached.
+The app works offline. What you do is sent to the server once it can be reached, while the app is
+running: if Android has closed it, anything waiting is sent the next time you open it.
+
+The older Kotlin app in `android/` still builds (`cd android && ./gradlew :app:installDebug`) and is
+kept for reference while the Tauri app replaces it.
 
 ### Push notifications
 
@@ -96,10 +101,10 @@ one, the app and server work as normal but send no notifications.
 1. In the [Firebase console](https://console.firebase.google.com/), create a project. Google
    Analytics isn't needed.
 2. Add an Android app to it with the package name `com.johnbillion.confidence`. Download its
-   `google-services.json` and put it at `android/app/google-services.json` (git ignores it). Skip
-   the SDK steps; the build already has them.
-3. Rebuild and install the app (`./gradlew :app:installDebug`) and open it. It registers for push
-   each time it connects to a server.
+   `google-services.json` and put it at `tauri/gen/android/app/google-services.json` (git ignores
+   it). Skip the SDK steps; the build already has them.
+3. Rebuild and install the app and open it. It registers for push each time it connects to a
+   server.
 4. In Project settings → Cloud Messaging, check that "Firebase Cloud Messaging API (V1)" says
    Enabled.
 5. In Project settings → Service accounts, click "Generate new private key". Copy the file to the
@@ -128,6 +133,17 @@ Two server settings control this: `push.enabled` turns notifications off, and `p
 keeps only the ones for a session that needs you (an approval, a question or a failed turn). A
 question counts whether the agent asks it with its question tool or just ends its reply with one,
 and either way the session shows as waiting for you until you reply.
+
+## Install the Mac app
+
+The app needs macOS 26 and the Tailscale app on the same tailnet. Build it on the Mac as
+CONTRIBUTING.md describes (Tauri app), or a signed and notarized copy with
+`tauri/scripts/release-mac.sh`, and move `Confidence.app` to Applications. Open a `confidence://pair`
+link, or paste the link or its QR code on the first screen.
+
+Closing the window leaves the app running in the Dock, so it keeps syncing and notifying you; quit
+it to stop. Its Dock menu has New Session and the sessions waiting for you or working. Return sends
+a message, Shift-Return adds a line, and right-clicking a session or project shows its actions.
 
 ## Use the web app
 
