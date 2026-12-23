@@ -155,7 +155,7 @@ The web app connects to the server it came from on its own, with no pairing step
 server, go to Settings, then Add another server, and paste the link from `confidence pair` or the
 server's web app address, or pick or paste an image of its QR code.
 
-It has the same features as the Android app and keeps working offline while the tab is open.
+It is the same app as the Android and Mac apps, and keeps working offline while the tab is open.
 Notifications show only while a tab is open: allow them in Settings when the browser asks.
 
 ## The `confidence` command
@@ -186,13 +186,13 @@ undone.
 
 ## Scheduled sessions
 
-In New session, tap "Start now" (or long press Send and pick "Schedule…") to start the session
-later, and optionally repeat it every so many minutes, hours, days, weeks or months. A repeat can
-start a new session each time or send the prompt again in the same session. Until it starts, the
-session shows as Scheduled; open it to edit the schedule or cancel it. In a session that has
-started, long press Send and pick "Schedule…" to send the typed message later or on a repeat; the
-card above the message box edits or stops it. In the web and macOS apps, the same "Schedule…" option
-is in the menu next to Send.
+In New session, tap "Start now" (or open the menu next to Send and pick "Schedule…") to start the
+session later, and optionally repeat it every so many minutes, hours, days, weeks or months. A
+repeat can start a new session each time or send the prompt again in the same session. Instead of a
+time, a session can wait until another session in the same project is settled. Until it starts,
+the session shows as Scheduled; open it to edit the schedule or cancel it. In a session that has
+started, pick "Schedule…" from the menu next to Send to send the typed message later or on a
+repeat; the card above the message box edits or stops it.
 
 Schedules are kept on the server. If the server is off when a run is due, it runs once when the
 server starts and skips any other runs it missed.

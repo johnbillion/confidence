@@ -1,4 +1,4 @@
-// The flows of Android's FlowsTest, in the web app. Scrolling isn't covered: happy-dom has no layout.
+// The app's main flows. Scrolling isn't covered: happy-dom has no layout.
 import { fireEvent, screen, within } from './ui.tsx';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,15 +6,11 @@ import { Network } from '../src/core/platform.ts';
 import { operations, PROTOCOL_VERSION, type OperationName, type ScheduleInput } from '../src/core/protocol.ts';
 import { sessionLinkText } from '../src/core/links.ts';
 import { browserRouter } from '../src/app/ui/app.tsx';
-import { absent, allTestIds, byTestId, eventually, gone, launch, settle, type Launched } from './ui.tsx';
+import { absent, allTestIds, byTestId, eventually, gone, run, settle, type, type Launched } from './ui.tsx';
 
 async function home(t: Launched) {
   await eventually(() => byTestId('new-session'));
   void t;
-}
-
-function type(testId: string, text: string) {
-  fireEvent.input(byTestId(testId), { target: { value: text } });
 }
 
 async function startSession(prompt: string) {
@@ -45,19 +41,6 @@ function swipe(el: HTMLElement, dx: number) {
   fireEvent.pointerDown(el, { button: 0, pointerId: 1, clientX: 200, clientY: 10 });
   for (let i = 1; i <= 10; i++) fireEvent.pointerMove(el, { pointerId: 1, clientX: 200 + (dx * i) / 10, clientY: 10 });
   fireEvent.pointerUp(el, { pointerId: 1, clientX: 200 + dx, clientY: 10 });
-}
-
-async function run(name: string, body: (t: Launched) => Promise<void>, options: Parameters<typeof launch>[0] = {}) {
-  // ONLY=<part of a name> runs just the matching flows.
-  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
-  await test(name, async () => {
-    const t = await launch(options);
-    try {
-      await body(t);
-    } finally {
-      t.close();
-    }
-  });
 }
 
 await run('the app pairs itself with the server that served it', async (t) => {

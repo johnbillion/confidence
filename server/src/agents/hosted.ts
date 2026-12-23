@@ -77,7 +77,8 @@ export class LineSocket {
 
   constructor(socket: Socket) {
     this.socket = socket;
-    createInterface({ input: socket }).on('line', (line) => {
+    const lines = createInterface({ input: socket });
+    lines.on('line', (line) => {
       let m: unknown;
       try {
         m = JSON.parse(line);
@@ -87,6 +88,9 @@ export class LineSocket {
       if (this.handler) this.handler(m);
       else this.queue.push(m);
     });
+    // readline re-emits the socket's errors, such as ECONNRESET when the other end is killed, and
+    // throws them if nothing listens. The socket's 'close' does the handling.
+    lines.on('error', () => {});
     socket.on('error', () => {});
   }
 

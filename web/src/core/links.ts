@@ -84,7 +84,7 @@ export function webAppUrl(text: string | null | undefined): string | null {
 
 /**
  * The WebSocket address for a server's HTTPS address. `client=web` makes a browser a device of its
- * own; the desktop app passes null to connect as the computer's native app.
+ * own; the Tauri app passes null to connect as the device's native app.
  */
 export function socketUrl(httpsUrl: string, client: 'web' | null = 'web'): string {
   const base = `${httpsUrl.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:').replace(/\/$/, '')}/ws`;

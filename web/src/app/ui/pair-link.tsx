@@ -1,5 +1,5 @@
 // "Pair another device" in Settings: this server's pairing link and its QR code, so the next
-// device can pair from this one, as the Swift app's PairingLinkView did.
+// device can pair from this one.
 import { useEffect, useState } from 'preact/hooks';
 import { encode } from 'uqr';
 import type { ServerPairOutput } from '../../core/protocol.ts';

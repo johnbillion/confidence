@@ -1,4 +1,4 @@
-// Ports of the Android app's ShortcutsTest: launcher shortcuts and the Mac's Dock menu.
+// Launcher shortcuts and the Mac's Dock menu.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Session, SessionStatus } from '../src/core/protocol.ts';

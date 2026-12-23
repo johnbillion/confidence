@@ -1,4 +1,4 @@
-// Ports of Android's AutolinkTest and HelpersTest, and the build's import rewriting.
+// Autolinks, small UI helpers, restored schedules and the build's import rewriting.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autolinks } from '../src/app/ui/markdown.tsx';

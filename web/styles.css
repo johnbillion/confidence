@@ -689,7 +689,7 @@ button.filter-chip:hover {
   background: color-mix(in srgb, var(--on-surface) 6%, transparent);
 }
 
-/* Smaller cards, as in the macOS sidebar. */
+/* Smaller cards in the sidebar. */
 .sidebar .swipe {
   margin-bottom: 6px;
   border-radius: 20px;
@@ -1484,13 +1484,6 @@ button.filter-chip:hover {
 
 .new-session {
   padding: 16px;
-}
-
-.new-session-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 /* ------------------------------------------------------------------ schedules */

@@ -92,7 +92,7 @@ in `server/src/agents/fake.ts`.
 - On the server the CLI authenticates with `~/.confidence/local-token`. In agent sessions it uses
   the session's own token, so the agent guard rails apply.
 - Every agent runs without asking before edits and commands. Sessions that run Codex or ACP
-  agents don't get the settings tools, because those agents never ask before running a tool.
+  agents don't get the settings tools.
 - The "No project" folder has its own `AGENTS.md` (Claude gets the same text as extra
   instructions, there is no `CLAUDE.md`), `skills/` and `memory/`. It is a git repository and the
   server commits after each turn.
@@ -134,17 +134,26 @@ in `server/src/agents/fake.ts`.
 - `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
   the QR code as terminal text and as a PNG, and the pairing message printed at start.
 - `test/db.test.ts`: database migrations that change stored data.
+- `test/eventlog.test.ts`: the event log: streamed text joined into one event, batched writes,
+  catching up from a cursor, snapshots for clients too far behind, and compaction.
+- `test/notifications.test.ts`: which device is notified (the one you are using, or every device
+  after a delay when you are away), and when nothing is.
+- `test/push.test.ts`: the Firebase Cloud Messaging sender, with a fake `fetch`.
+- `test/questions.test.ts`: finding a question at the end of an agent's reply.
+- `test/web.test.ts`: allowed origins (including the Tauri app's), serving the web app, and
+  `client=web` connections.
 
 ## Web app
 
-Every client runs the web app, so new client features are built here. It uses Preact, compiled by the repo's TypeScript with no bundler.
+Every client runs the web app, so new client features are built here. It uses Preact, compiled by
+the repo's TypeScript with no bundler.
 
 - `web/src/core`: the sync core, with no DOM use. Protocol types come straight from
   `server/src/generated/protocol.ts`.
 - `web/src/app`: the app. `hub.ts` ties the sync core to the screens, `persist.ts` keeps everything
   in IndexedDB, and `ui/` has the screens.
-- `web/scripts/build.ts`: compiles `src` into `web/dist`, copies the page, styles and the Preact and
-  jsQR files, and points `preact` imports at the copies. The server's CSP allows no inline scripts,
+- `web/scripts/build.ts`: compiles `src` into `web/dist`, copies the page, styles and the Preact,
+  jsQR and uqr files, and points `preact` and `uqr` imports at the copies. The server's CSP allows no inline scripts,
   so there is no import map.
 
 ```sh
@@ -157,14 +166,23 @@ The server serves `web/dist`. Rebuild after a change and reload the page. Every 
 Tailscale check, so open it through `tailscale serve`, not at `127.0.0.1`. The fake-agent server
 above serves it too.
 
-`npm test -w web` plays every file in `scenarios/` against the sync core (format in
-[scenarios/README.md](scenarios/README.md)). `test/scenario-coverage.test.ts` fails if a reversible
-operation has no `undo.<op>.online` and `undo.<op>.offline` scenario, a create operation has no
-`create.<op>.online` and `create.<op>.offline` scenario, or a permanent operation has no
-`permanent.<op>.cancel.online` and `.cancel.offline` scenario. It also tests the screens in
-happy-dom with `@testing-library/preact`, against the fake server. `test/ui-flows.test.tsx` covers the main flows except chat scrolling, which needs
-real layout. `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification
-permission. Run just some flows with `ONLY='<part of a name>'`, for example
+`npm test -w web` runs:
+
+- `test/scenarios.test.ts`: plays every file in `scenarios/` against the sync core (format in
+  [scenarios/README.md](scenarios/README.md)).
+- `test/scenario-coverage.test.ts`: fails if a reversible operation has no `undo.<op>.online` and
+  `undo.<op>.offline` scenario, a create operation has no `create.<op>.online` and
+  `create.<op>.offline` scenario, or a permanent operation has no `permanent.<op>.cancel.online` and
+  `.cancel.offline` scenario.
+- `test/core.test.ts`, `test/reconnect.test.ts`, `test/shortcuts.test.ts`, `test/helpers.test.ts`:
+  the session view, backoff, links, reconnecting on `online` and when the tab is shown, launcher and
+  Dock shortcuts, autolinks and the build's import rewriting.
+- The screens, in happy-dom with `@testing-library/preact`, against the fake server.
+  `test/ui-flows.test.tsx` covers the main flows except chat scrolling, which needs real layout.
+  `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification permission.
+  `test/ui-native.test.tsx` covers the app inside the Tauri shell, through a fake platform.
+
+Run just some UI tests with `ONLY='<part of a name>'`, for example
 `cd web && npx tsc -p tsconfig.test.json && ONLY=swipe node --test build/test/web/test/ui-flows.test.js`.
 
 In UI tests, never pass DOM nodes to `assert.equal` or `deepEqual`. Their failure message walks the
@@ -175,11 +193,12 @@ whole happy-dom window and can use gigabytes of memory. Use `gone()` and `absent
 
 `tauri/` wraps the built web app (`web/dist`) in a Tauri 2 shell for Android and the Mac (and
 Linux, for development). The web app notices it is inside Tauri (`web/src/app/native.ts`), pairs
-from a link instead of with its own server, and connects as the device's native app (`/ws` with no `client=web`). The server accepts its
-`tauri://localhost` (Mac, Linux) and `https://tauri.localhost` (Android) origins.
+from a link instead of with its own server, and connects as the device's native app (`/ws` with no
+`client=web`). The server accepts its `tauri://localhost` (Mac, Linux) and
+`https://tauri.localhost` (Android) origins.
 
 The native side is the `device` plugin in `tauri/plugins/device`: Kotlin on Android
-(`android/src/main/java`), Rust on desktop. Web code calls it through `NativeApp` in `native.ts`.
+(`tauri/plugins/device/android/src/main/java`), Rust on desktop. Web code calls it through `NativeApp` in `native.ts`.
 `tauri/gen/android` is the Android project Tauri generated, checked in with our changes
 (`MainActivity.kt`, the manifest, themes and shortcuts).
 

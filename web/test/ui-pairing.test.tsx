@@ -1,27 +1,11 @@
-// Pairing, adding servers and device settings: the flows of Android's PairingTest, as they work in a browser.
+// Pairing, adding servers and device settings, as they work in a browser.
 import { fireEvent, screen } from './ui.tsx';
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeServer } from '../src/core/fake-server.ts';
 import { realClock } from '../src/core/platform.ts';
-import { absent, byTestId, eventually, FakePermissions, gone, launch, settle, type Launched, type LaunchOptions } from './ui.tsx';
+import { absent, byTestId, eventually, FakePermissions, gone, paired, run, settle, type } from './ui.tsx';
 
 const LINK = 'confidence://pair?v=1&url=https%3A%2F%2Fralph.tail1234.ts.net%3A7443&name=ralph&id=srv-test';
-
-const paired = (t: Launched) => t.hub.state.servers.map((s) => [s.key, s.url]);
-const type = (testId: string, text: string) => fireEvent.input(byTestId(testId), { target: { value: text } });
-
-async function run(name: string, body: (t: Launched) => Promise<void>, options: LaunchOptions = {}) {
-  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
-  await test(name, async () => {
-    const t = await launch(options);
-    try {
-      await body(t);
-    } finally {
-      t.close();
-    }
-  });
-}
 
 async function openAddServer() {
   await eventually(() => byTestId('open-settings'));

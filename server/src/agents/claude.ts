@@ -155,7 +155,8 @@ export class ClaudeAgent implements AgentAdapter {
   async applyConfig(config: AgentConfig): Promise<boolean> {
     if (!this.q) return false;
     if ((config.effort ?? '') !== (this.config.effort ?? '')) return false;
-    if ((config.model ?? '') !== (this.config.model ?? '')) await this.q.setModel(config.model || undefined);    this.config = config;
+    if ((config.model ?? '') !== (this.config.model ?? '')) await this.q.setModel(config.model || undefined);
+    this.config = config;
     return true;
   }
 

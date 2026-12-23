@@ -196,7 +196,7 @@ export function MessageBox(props: {
   const picker = useAttachmentPicker(props.files, props.setFiles);
   const ref = useRef<HTMLTextAreaElement>(null);
   const toEnd = useRef(false);
-  // In the Mac app Return sends and Shift-Return adds a line, as in Slack and the Swift app.
+  // In the Mac app Return sends and Shift-Return adds a line, as in Slack.
   const returnSends = usePlatform().kind === 'macos';
   const canSend = !!props.text.trim() || props.files.length > 0;
   const [over, setOver] = useState(false);
@@ -387,7 +387,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     setStopAt(Date.now());
     hub.perform('sessions.stop', { sessionId }, server.key);
   };
-  // Cmd-. stops the turn in the Mac app, as it did in the Swift app.
+  // Cmd-. stops the turn in the Mac app.
   useEffect(() => {
     if (platform.kind !== 'macos' || !view.turnRunning) return;
     const onKey = (e: KeyboardEvent) => {

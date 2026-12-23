@@ -1,4 +1,4 @@
-// Ports of the Android core unit tests: session view, backoff, attachments, API version, links.
+// Sync core units: session view, backoff, attachments, API version, links.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../src/core/fake-clock.ts';

@@ -28,7 +28,7 @@ const APP_ORIGINS = new Set(['tauri://localhost', 'https://tauri.localhost']);
  * any web page open on one of your tailnet devices could reach the server, since Tailscale
  * identifies the device, not the page. Allowed: this server's own origin, and other `*.ts.net`
  * hosts on the same tailnet (another Confidence server's web app). No `Origin` header means the
- * CLI or an old native app, which are not browsers. The Tauri app's origins are a native app too.
+ * CLI, which is not a browser. The Tauri app's origins are allowed too.
  */
 export function originAllowed(origin: string | undefined, publicUrl: string | null, host: string | undefined): boolean {
   if (origin === undefined || APP_ORIGINS.has(origin)) return true;

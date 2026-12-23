@@ -16,9 +16,8 @@ Colours are named by Material 3 colour role. Use the role, never a raw hex value
 code.
 
 - **Android** takes the base roles from dynamic colour (the wallpaper).
-- **macOS and web** use the fixed palette below, which is the same purple seed the mockups used.
-  macOS may use the system accent colour for `primary` if it passes contrast, but keep everything
-  else as listed.
+- **The Mac app and browsers** use the fixed palette below, which is the same purple seed the
+  mockups used.
 
 | Role | Light | Dark |
 | --- | --- | --- |
@@ -53,8 +52,7 @@ Each session status has a tone of four colours:
 
 Every status has its own colour, so no two statuses look the same. Waiting, running, background,
 unsettled and scheduled have fixed hues, so a wallpaper or system accent can't make two of them
-match. Error and neutral come from the base roles. On macOS the fixed hues are the system
-`.orange`, `.blue`, `.purple`, `.green` and `.teal`.
+match. Error and neutral come from the base roles.
 
 | Tone | Used for | accent | onAccent | container | onContainer |
 | --- | --- | --- | --- | --- | --- |
@@ -68,7 +66,7 @@ match. Error and neutral come from the base roles. On macOS the fixed hues are t
 
 ## Shape
 
-Corner radii, in dp on Android and points on macOS. On the web they are CSS px.
+Corner radii, in CSS px.
 
 | Token | Radius | Used for |
 | --- | --- | --- |
@@ -100,7 +98,7 @@ The icon is half the shape's size, in `onAccent`.
 
 ## Type
 
-Use the platform's system font: Roboto on Android, SF Pro on macOS, `system-ui` on the web.
+Use the platform's system font through `system-ui`: Roboto on Android, SF Pro on the Mac.
 Monospace (the platform's own) is only for code, paths, commands, tool output and file changes.
 
 | Style | Size | Weight | Used for |
@@ -138,7 +136,7 @@ Spacing is on a 2 grid, mostly in steps of 4.
 ### Filter chips
 
 The home screen has "Active · n" (selected) and "Settled · n" chips at the top of the list.
-Settled opens the settled list. macOS and web can show the two as a segmented control in the
+Settled opens the settled list. A wide window shows the two as a segmented control in the
 sidebar, with the same text.
 
 ### Session card
@@ -154,18 +152,18 @@ A full-width card, `large` shape, filled with the tone's `container`:
   It uses the short label from [Status text](#status-text).
 - The project icon and name are left out in a project's own session list.
 - The whole card is the click target.
-- Swiping a card (Android) shows the swipe action's tone `accent` behind it, with the icon and
-  label in `onAccent`, clipped to the card's shape.
+- Swiping a card (by touch, mouse drag or a sideways trackpad scroll) shows the swipe action's
+  tone `accent` behind it, with the icon and label in `onAccent`, clipped to the card's shape.
 - Removing a card collapses its height and margins over 250 ms.
-- On macOS the sidebar uses the same card at a smaller size: a 28 shape, one line of meta, and
-  6 between cards. Selection adds a 2 `primary` outline.
+- The sidebar of a wide window (at least 900 wide) uses the same card at a smaller size: a 20
+  shape, a 32 status shape, and 6 between cards. Selection adds a 2 `primary` outline.
 
 ### Project tile
 
 A 136-wide tile, `large` shape, `surfaceContainerLowest` with a 1 `outlineVariant` border. It
-holds a 34 project badge, the name (card title) and "n sessions" (meta). On Android and in a
-narrow web window the tiles scroll sideways under "Projects". The macOS sidebar and a wide web
-window list projects as rows with the same badge.
+holds a 34 project badge, the name (card title) and "n sessions" (meta). In a narrow window the
+tiles scroll sideways under "Projects". A wide window lists projects as rows in the sidebar, with
+the same badge.
 
 **Project badge:** the project's own icon, if the server found one. Otherwise its first letter in
 white on a colour picked from its name: `#6B4FA8`, `#2271B1`, `#D63638`, `#00796B`, `#B26A00`
@@ -174,8 +172,8 @@ project" uses a home icon on `secondaryContainer`.
 
 ### Floating button
 
-"New session": `primary`, `onPrimary`, radius 20, SemiBold label with a plus icon. On macOS it is
-a toolbar button and ⌘N. On the web it sits in the sidebar header.
+"New session": `primary`, `onPrimary`, radius 20, SemiBold label with a plus icon. In a wide window
+it sits in the sidebar header. The Mac app also has File > New Session (⌘N).
 
 ### Empty state
 
@@ -202,7 +200,8 @@ the choices' text. A model's tags follow its name as tag badges.
 
 A small label on a row, such as a model's specialty: `extraSmall` shape, `secondaryContainer`
 with text in `onSecondaryContainer`, label size 11 to 12, 6 horizontal by 1 vertical padding.
-macOS menus can't draw badges, so there the tags are the menu item's subtitle, joined with " · ".
+The Mac app's native menus can't draw badges, so there the tags follow the name in the item's
+title, joined with " · ".
 
 ### Chat
 
@@ -243,8 +242,8 @@ One pill (`extraLarge`, `surfaceContainerHigh`), 12 in from the screen edges. In
    and `onSurface` at 8% with a 38% icon when it can't.
 
 The field has no border of its own, so the pill gets a 2 `primary` outline while the field has
-focus. Long press (Android), right click or the arrow menu (macOS, web) on Send gives Queue, Fork
-and Schedule. In New session it gives Schedule only.
+focus. The menu button beside Send gives Queue, Fork and Schedule. In New session it gives
+Schedule only.
 
 ### Banners
 
@@ -255,8 +254,7 @@ Connection and version banners run full width under the top bar, as today:
 
 - Every clickable element has a visible hover state, where the platform has a pointer. Every
   focusable element has a visible focus state, and can be reached and used from the keyboard.
-  Cards, tiles, pills and chips use the platform's state layer: a ripple on Android, and a hover
-  tint and focus ring on macOS and the web. Use `primary` for focus rings.
+  Cards, tiles, pills and chips show a hover tint and a focus ring. Use `primary` for focus rings.
 - The waiting bell shakes for about half a second every 6 seconds.
 - Rows collapse and expand over 250 ms. Follow the system's reduced motion setting.
 
@@ -282,8 +280,8 @@ Connection and version banners run full width under the top bar, as today:
   (12), `--radius-md` (16), `--radius-lg` (24) and `--radius-xl` (28). A `tone-<name>` class
   sets `--accent`, `--on-accent`, `--container` and `--on-container` for what's inside it. Session
   cards keep a menu button for the row actions, since a pointer can't always swipe. A window at
-  least 900 wide has a sidebar (`surfaceContainerLow`, 320 to 400 wide) beside the open screen,
-  laid out like the macOS sidebar: Active and Settled as a segmented control, the smaller session
+  least 900 wide has a sidebar (`surfaceContainerLow`, 320 to 400 wide) beside the open screen:
+  Active and Settled as a segmented control, the smaller session
   cards without the status tag, and projects as rows. The New session button sits in the sidebar
   header. Use native HTML elements where one exists, styled with these tokens, rather than a
   `div` with ARIA roles: `<dialog>` opened with `showModal()` for dialogs (focus, Escape and

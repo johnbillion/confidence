@@ -1,9 +1,9 @@
 # Confidence plan
 
 The plan and its status in one place. Each area ends with its status: `[x]` is built and tested,
-`[ ]` is open. The status covers what is built so far, the Linux server and the Android app. Plan
-items with no status line, such as the macOS app, are not built yet. Every change updates this file
-in the same commit. Status items are ordered lists, so each one can be referred to by its section
+`[ ]` is open. The status covers the Linux server, the web app and the Tauri apps. Items about the
+removed Kotlin and Swift apps are kept as a record. Every change updates this file in the same
+commit. Status items are ordered lists, so each one can be referred to by its section
 and number.
 
 ## Scope
@@ -35,7 +35,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 1. [x] Tests: server tests for the link, serve-config lookup, terminal QR text, PNG and start-up print, plus `server.pair` contract cases
 1. [x] Tests: Android unit tests for link parsing and bad links, and ZXing decoding of the exact QR text the server prints (a server test keeps that fixture in sync)
 1. [x] Tests: Compose `PairingTest` with a fake scanner (first run, scan, paste, deep link confirm, re-pair, cancel)
-1. [ ] Every client can show a paired server's pairing link and QR code from its settings (from `server.pair`), with Copy link and, where the platform allows, Share and Save image, so the next device can pair from it
+1. [x] Every client can show a paired server's pairing link and QR code from its settings (from `server.pair`), with Copy link and, where the platform allows, Share and Save image, so the next device can pair from it
 1. [ ] Every client can disconnect from (unpair) a server in settings, even when it's the only one, which takes the app back to the first-run pairing screen. The web app can't remove the server it's served from, since that one comes from its own URL (open question: hide the action for it, or allow hiding it until re-added)
 1. [x] Every client's pairing link input also takes the server's web app URL (for example `https://box.tail1234.ts.net:7443/`). The app connects to it and takes the server's id and name from its welcome, so pairing again by link or URL updates the same server
 
@@ -49,7 +49,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 | --- | --- |
 | Sign-in | No sign-in. The server accepts only devices owned by your Tailscale account, checked with Tailscale whois on each connection. |
 | Transport | One WebSocket carrying JSON, served over HTTPS by `tailscale serve`. |
-| Protocol schema | One JSON Schema, with code generated for TypeScript, Swift and Kotlin. |
+| Protocol schema | One JSON Schema, with code generated for TypeScript. |
 | API version | `x-protocol-version` in the schema is the major API version, sent as `protocol` in `hello` and `welcome`. It goes up only for a breaking change. A client still connects to a server with a newer version, but shows a warning that some things may not work. |
 | Android notifications | Firebase Cloud Messaging from a Firebase project the owner controls. Data messages can wake the device. |
 | macOS notifications | Local notifications while the app runs. No APNs and no wake. |
@@ -68,7 +68,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 1. [x] `tailscale serve` command documented
 1. [x] One JSON Schema defines every message and operation
 1. [x] TypeScript types generated from the schema
-1. [x] Kotlin types generated from the schema
+1. [x] Kotlin types generated from the schema (removed with the Kotlin app)
 1. [x] Example messages for every type
 1. [x] Major API version in `hello` and `welcome`; Android warns when the server's is newer
 1. [x] Claude via `@anthropic-ai/claude-agent-sdk` with partial messages on
@@ -229,11 +229,11 @@ Everything has test coverage. Client behaviour is tested once, in the web app, s
 **Status**
 
 1. [x] Shared YAML scenario files in one folder at the repo root, each with an id, steps and expected results
-1. [x] Android JUnit runner plays them against the sync core with a fake clock and fake network
-1. [x] Runner and format documented so a Swift runner can use the same files
-1. [x] Every reversible operation has a do-undo-original-state scenario, online and offline (enforced by `ScenarioCoverageTest`)
-1. [x] Every create operation has a scenario, online and offline, that expects no Undo and removes the result with its `removedBy` operation (enforced by `ScenarioCoverageTest`)
-1. [x] Every permanent operation has a cancel-at-the-prompt scenario that expects nothing changed (enforced by `ScenarioCoverageTest`)
+1. [x] The web app's runner (`web/test/scenarios.test.ts`) plays them against the sync core with a fake clock and fake network (the Android JUnit runner went with the Kotlin app)
+1. [x] Runner and format documented in `scenarios/README.md`
+1. [x] Every reversible operation has a do-undo-original-state scenario, online and offline (enforced by `web/test/scenario-coverage.test.ts`)
+1. [x] Every create operation has a scenario, online and offline, that expects no Undo and removes the result with its `removedBy` operation (enforced by `web/test/scenario-coverage.test.ts`)
+1. [x] Every permanent operation has a cancel-at-the-prompt scenario that expects nothing changed (enforced by `web/test/scenario-coverage.test.ts`)
 1. [x] Server decodes and re-encodes every example unchanged (test)
 1. [x] Android decodes and re-encodes every example unchanged (test)
 1. [x] Server unit tests per operation
@@ -249,7 +249,8 @@ Everything has test coverage. Client behaviour is tested once, in the web app, s
 1. [x] README says which tests (emulator) run locally only, if CI cannot run them
 1. [x] No parity between platforms now that every client runs the web app: CI drops the Kotlin and Swift test jobs and the Android and macOS scenario parity check, and scenarios, the definition of done and CONTRIBUTING ask only for the web app's tests. The Kotlin and Swift apps stay frozen for reference, with open items that only kept them in step removed from this plan
 1. [x] The Kotlin and Swift apps are deleted: `android/`, `macos/`, the Kotlin and Swift code generators, the server test that kept the Android QR fixture in sync, their `.gitignore` entries, and their sections in CONTRIBUTING, README, the design spec and the scenarios README. The Tauri app's own Kotlin (`tauri/gen/android` and the `device` plugin) stays
-1. [x] CONTRIBUTING: every pull request with a visual change has Android and web screenshots in its description, with how to take them (the fake server on the emulator for Android, a test-mode server and Chrome on the emulator for the web), how Tailscale works on the emulator, and how to attach them with `gh`
+1. [x] Tidy-up after that: comments, docs and the design spec no longer point at the Kotlin and Swift apps, unused helpers, styles and the Tauri app's `serde` dependency are gone, the UI tests share one `run`, and CONTRIBUTING lists every test file
+1. [x] CONTRIBUTING: every pull request with a visual change has screenshots in its description, with how to take them (a test-mode server and Chrome on the emulator for the web app, plus the Tauri app when the change is in something only it shows), how Tailscale works on the emulator, and how to attach them with `gh`
 
 ## Architecture
 
@@ -382,6 +383,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts and the agent did not survive it
 1. [x] Sessions survive a server restart: a session that was running, waiting or in the background when the server stopped keeps going afterwards, instead of losing its Claude process and its turn and dropping to `idle`. Each agent adapter runs in its own detached host process (`server/src/agents/host-process.ts`, its own session via `setsid`), which the server talks to over a unix socket with JSON lines at `~/.confidence/agents/<hash of session id>.sock`. The host buffers what the agent reports until the server acknowledges it, and keeps unanswered approvals open. A normal stop detaches from the hosts and leaves each one the turn id, whether a turn is running and the queued messages; the next server reconnects to every live socket, restores that state and the pending approvals, and replays the buffered events into the log. If a host has gone, its open turn ends as `interrupted` with a notice and any open approval is resolved by the system. After a crash, the open turn is read from the event log instead. Settle, delete, force stop and agent switches still stop the host; a host with no server and nothing running stops by itself after 30 minutes. Per-session tokens are an HMAC of the local token and the session id, so they stay valid. The systemd unit uses `KillMode=process` so a restart stops only the server; re-run `confidence install` to pick it up. `CONFIDENCE_AGENT_HOSTS=0` runs agents in the server process as before; tests do that unless they ask for hosts.
 1. [x] Sessions survive a restart: a stopping server ignores events a host sends after it detaches, instead of writing them to its closed database; the host resends them to the next server
+1. [x] A reset on the socket between the server and an agent host (one end killed) no longer throws an uncaught `ECONNRESET` from readline, which could crash the other end and made the restart tests flaky
 1. [x] A session whose agent died in a server restart during its first turn continues with its history: the agent's own session id is saved as soon as the agent reports it, not only when a turn ends, and an agent started with no session to resume is given the history so far by replay, with a notice saying so
 1. [x] App: label, icon and colour for the `background` status
 1. [x] A Claude session with background subagents still running shows `background`, not `idle`, without the agent calling `wait_for_tasks`
@@ -409,7 +411,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 - **Active list:** shows running, waiting-for-you and unsettled sessions across projects, newest activity first.
 - **Session rows:** each row is a card tinted by its status, with the status icon in a status shape on the left and a short label in a tag on the right (see [design.md](design.md)). The project name shows under the title, except in a project's own session list.
 - **Drafts:** text typed and not sent is kept on the device. A new session that was never sent shows in the session lists as a draft, with its project and agent options, and opens back into the start screen with the text filled in. An unsent message in an existing session is put back in its message box. Clearing the text or sending removes the draft. Drafts are per device and never reach the server.
-- **Attachments:** files can be added to a message with an attach button (the system file picker, no storage permission) or by pasting them, or inserting an image from the keyboard, into the message box. A message can be files only. The app copies each file into its own storage at once, so a draft or a queued message keeps its files across restarts and offline time; the outbox holds only each file's id, name and type, and the bytes are read and base64 encoded when the command is sent. A queued message whose file has gone fails instead of going without it. Copies are deleted once nothing refers to them. Limit: 10 files and 10 MB per message, because OkHttp closes a WebSocket for any message over 16 MiB. The server saves files under `~/.confidence/attachments/<session>/<file>/<name>`, outside the project so they are never committed, records them on the user's message, and tells the agent their paths after the text. Claude gets that folder as an additional directory. Deleting a session for good deletes its files unless a fork still refers to them.
+- **Attachments:** files can be added to a message with an attach button (the system file picker, no storage permission) or by pasting them, or inserting an image from the keyboard, into the message box. A message can be files only. The app copies each file into its own storage at once, so a draft or a queued message keeps its files across restarts and offline time; the outbox holds only each file's id, name and type, and the bytes are read and base64 encoded when the command is sent. A queued message whose file has gone fails instead of going without it. Copies are deleted once nothing refers to them. Limit: 10 files and 10 MB per message, which fits the server's 16 MiB WebSocket message cap once base64 encoded. The server saves files under `~/.confidence/attachments/<session>/<file>/<name>`, outside the project so they are never committed, records them on the user's message, and tells the agent their paths after the text. Claude gets that folder as an additional directory. Deleting a session for good deletes its files unless a fork still refers to them.
 
 **Status**
 
@@ -662,7 +664,7 @@ The native Swift app, replaced by the Tauri app (see Tauri apps) and removed fro
 
 ## Web app
 
-The web app has the same features and behaviour as the Android app. This section covers only what differs in a browser and how it is built. Where it says nothing, the Android behaviour described elsewhere in this plan applies.
+Every client runs the web app. This section covers what differs in a browser and how the app is built. Where it says nothing, the behaviour described elsewhere in this plan (much of it first written for the Android app) applies.
 
 **Decisions**
 
@@ -671,7 +673,7 @@ The web app has the same features and behaviour as the Android app. This section
 | Hosting | The Confidence server serves the built app at `/` on its own port, so it is reached at the server's `tailscale serve` HTTPS address. Only tailnet devices owned by the same user get the page: the same Tailscale check as the WebSocket runs on every HTTP request. |
 | Browsers | The latest Chrome, Firefox and Safari. |
 | Stack | Preact with hooks and JSX, compiled by the repo's own TypeScript (no bundler). The build rewrites `preact` imports to point at its ES module files, copied into `web/dist` and served by the server. (An import map would be an inline script, which the server's CSP forbids.) Protocol types come straight from `server/src/generated/protocol.ts`. |
-| Code layout | `web/` as an npm workspace. `web/src/core` is the sync core (generated protocol types, sync engine, store interfaces, fake clock and fake server), with no DOM use, like `android/core`. `web/src/app` is the Preact app. |
+| Code layout | `web/` as an npm workspace. `web/src/core` is the sync core (generated protocol types, sync engine, store interfaces, fake clock and fake server), with no DOM use. `web/src/app` is the Preact app. |
 | Storage | IndexedDB behind the core's store interfaces, for the outbox, the cache, drafts and attachments. |
 | Device | A browser is a device of its own: it connects to `/ws?client=web`, and the server gives it the device id `<Tailscale node id>:web`, so its settings never mix with the macOS or Android app on the same machine. Every browser on one machine shares that device. |
 | Pairing | The app pairs itself with the server that serves it on first start, with no pairing screen. Adding another server from Settings: paste the `confidence://pair` link, or pick or paste a QR image (decoded with jsQR). No camera scan or address entry. |
@@ -686,7 +688,7 @@ The web app has the same features and behaviour as the Android app. This section
 | Chat scrolling | Same as Android. |
 | Attachments | Same limits as Android (10 files, 10 MB): file picker, paste, and drag and drop. |
 | Native elements | Native HTML elements where one exists, rather than a `div` with ARIA roles: `<dialog>` with `showModal()` for every dialog, `<progress>` for progress bars. Menus stay a `div` for now: the popover API would need CSS anchor positioning to sit beside the button, and happy-dom, which runs the screen tests, has no popover support. Tabs have no native element. |
-| Tests | Node's test runner. The sync core plays every file in `scenarios/`; the screens are tested with happy-dom and `@testing-library/preact`, covering the same flows as `FlowsTest` and `PairingTest`. All of it runs in CI. |
+| Tests | Node's test runner. The sync core plays every file in `scenarios/`; the screens are tested with happy-dom and `@testing-library/preact`, in `ui-flows.test.tsx`, `ui-pairing.test.tsx` and `ui-native.test.tsx`. All of it runs in CI. |
 
 **Status**
 
@@ -696,8 +698,8 @@ The web app has the same features and behaviour as the Android app. This section
 1. [x] `/ws?client=web` gives the browser the device id `<node id>:web`
 1. [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
 1. [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
-1. [x] Coverage test like `ScenarioCoverageTest` for reversible, create and permanent operations
-1. [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline
+1. [x] Coverage test for reversible, create and permanent operations (`web/test/scenario-coverage.test.ts`)
+1. [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline. Built in `web/src/app/persist.ts`; open: a test against IndexedDB itself, since the screen tests use `MemoryPersistence`
 1. [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
 1. [x] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
 1. [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
@@ -713,11 +715,11 @@ The web app has the same features and behaviour as the Android app. This section
 1. [x] Undo toast (3 s, ring countdown, dismissed by the next action), undo history, trash with days left, "Are you sure?" for permanent actions
 1. [x] Projects: list, create, clone with progress, add folder, rename, remove, server folder picker
 1. [x] Settings: device settings (wanted and actual), server settings, outbox with Retry, server list once there is more than one
-1. [ ] Browser notifications while a tab is open
+1. [x] Browser notifications while a tab is open
 1. [x] Terminal, opened from the session menu, same as Android
 1. [x] `/session/<server id>/<session id>` opens a session; pasted `confidence://session` links open too
 1. [x] Warning when the server's API version is newer
-1. [x] UI tests with happy-dom for the `FlowsTest` and `PairingTest` flows (chat scrolling needs real layout, so it is checked by hand)
+1. [x] UI tests with happy-dom for the main flows and pairing, as the Android app's `FlowsTest` and `PairingTest` had (chat scrolling needs real layout, so it is checked by hand)
 1. [x] README and CONTRIBUTING: use, build and test the web app
 1. [x] Native HTML elements where one exists: every dialog is a `<dialog>` opened with `showModal()`, and the plan card's progress bar is a `<progress>`
 1. [ ] Menus as native popovers (`popover` with CSS anchor positioning), once the screen tests can run them

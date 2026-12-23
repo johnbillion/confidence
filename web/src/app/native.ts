@@ -191,7 +191,7 @@ export function nativeApp(): NativeApp | null {
   return kind && t ? new NativeApp(kind, t) : null;
 }
 
-/** Applies the wallpaper's colours over the fixed palette, as the Android app does. */
+/** Applies the wallpaper's colours (Android's dynamic colour) over the fixed palette. */
 export function applyColors(colors: { light: Record<string, string>; dark: Record<string, string> }, doc: Document) {
   const block = (vars: Record<string, string>) =>
     Object.entries(vars)

@@ -137,18 +137,7 @@ test('a session whose agent host died during the restart ends its turn and rests
   try {
     const id = await create(s, script([{ approval: 'rm -rf build' }]));
     await waitForEvent(s.app, id, (b) => b.type === 'approvalRequested');
-    const pid = remote(s, id).hello!.pid;
-    await s.stopForRestart();
-    process.kill(pid, 'SIGKILL');
-    await waitUntil(() => {
-      try {
-        process.kill(pid, 0);
-        return false;
-      } catch {
-        return true;
-      }
-    });
-    s = await startServer({ agentHosts: true, dir: s.dir });
+    s = await killHostAndRestart(s, id);
     assert.equal(s.app.store.getSession(id)?.status, 'idle');
     assert.ok(!existsSync(s.app.hosts!.socketPath(id)));
     const tail = bodies(s, id).slice(-3).map((b) => b.type);

@@ -1,9 +1,9 @@
 # The Confidence wire protocol: every message and every operation.
 #
 # This is JSON Schema (draft 2020-12) written as YAML. `npm run codegen` turns it into
-# TypeScript (server/src/generated) and Kotlin (android/core/src/main/kotlin/.../generated).
+# TypeScript (server/src/generated).
 #
-# Rules the code generator enforces, so both languages can map every type exactly:
+# Rules the code generator enforces:
 # - Nested objects, enums and unions are named entries in $defs, referenced with $ref.
 # - Unions are `oneOf` lists of $refs; each member has a `type` property with a `const`.
 # - There are no nulls. A value that may be missing is an optional property.
@@ -932,7 +932,7 @@ $defs:
 # agent: what an agent (through MCP or the CLI) may do. `allow` runs it; `ask` asks the user in a
 #   client first; `deny` refuses. Permanent operations always ask, whatever this says.
 # setting: true marks operations that change a setting. Agents always ask before these, and
-#   Codex and ACP sessions with approvals off do not get them.
+#   Codex and ACP sessions do not get them.
 
 x-operations:
   server.info:
