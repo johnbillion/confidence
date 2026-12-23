@@ -303,3 +303,5 @@ Settings offers Disconnect for paired servers, including the last native server.
 Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. Running retains its circular shape.
 
 Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.
+
+Pinned sessions appear first in each session list with a small pin beside the title. Pin and Unpin live in the row menu, sync across devices, work offline and offer Undo. Within each group, user-interaction ordering stays stable.

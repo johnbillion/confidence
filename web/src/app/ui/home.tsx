@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
 
 /** Stable ordering: agent output never moves a session above the user's last interaction. */
-export const interactionOrder = (a: Session, b: Session) => (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+export const interactionOrder = (a: Session, b: Session) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
 
 /** Sessions that need attention, ordered by user interaction. */
 export const activeSessions = (server: ServerState) =>
@@ -350,6 +350,7 @@ function rowMenu(
       collapses ? actions.runAfterCollapse(s.id, 'sessions.settle', { sessionId: s.id }, 'Settled') : actions.run('sessions.settle', { sessionId: s.id }, 'Settled', server.key),
     );
   if (known) {
+    items.push({ label: s.pinned ? 'Unpin' : 'Pin', testid: 'row-pin', onClick: () => actions.run('sessions.pin', { sessionId: s.id, pinned: !s.pinned }, s.pinned ? 'Unpinned' : 'Pinned', server.key) });
     if (s.status === 'settled') items.push({ label: 'Unsettle', testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) });
     else if (s.status !== 'scheduled') items.push({ label: 'Settle', testid: 'row-settle', onClick: settle });
     items.push({ label: 'Delete', testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) });
@@ -407,7 +408,7 @@ export function SessionRow({
       <button type="button" class="session-row-main" onClick={open}>
         <StatusBlob s={s} draft={draft} unsent={!!unsent} />
         <span class="list-item-text">
-          <span class="card-title session-title">{s.title}</span>
+          <span class="card-title session-title">{s.pinned && <Icon name="pushPin" label="Pinned" size={14} />} {s.title}</span>
           <small class="meta session-sub">
             {showProject && <ProjectIcon project={p} size={14} fallback={false} />}
             {showProject ? `${p?.name ?? 'No project'} · ${rowTime}` : rowTime}

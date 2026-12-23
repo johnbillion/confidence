@@ -276,6 +276,9 @@ $defs:
       lastInteractedAt:
         type: integer
         description: Latest user interaction, excluding agent activity and automatic scheduled runs.
+      pinned:
+        type: boolean
+        description: Pinned sessions stay above unpinned sessions in lists.
       lastSequence:
         type: integer
       forkedFrom:
@@ -1366,6 +1369,23 @@ x-operations:
         schedule: {$ref: '#/$defs/ScheduleInput'}
         prompt: {type: string}
       required: [sessionId]
+    output:
+      type: object
+      properties:
+        session: {$ref: '#/$defs/Session'}
+      required: [session]
+
+  sessions.pin:
+    kind: reversible
+    undo: sessions.pin
+    agent: allow
+    description: Pin or unpin a session in session lists. Pinning syncs across clients.
+    input:
+      type: object
+      properties:
+        sessionId: {type: string}
+        pinned: {type: boolean}
+      required: [sessionId, pinned]
     output:
       type: object
       properties:

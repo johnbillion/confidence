@@ -1187,3 +1187,17 @@ await run('background work has a distinct row shape, explicit label and explanat
   await eventually(() => byTestId('background-note'));
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
 });
+
+await run('pinning a session reorders it immediately offline and Undo cancels the pin', async(t)=>{
+ await startSession('pin this older session');await said('pin this older session');back();
+ await startSession('newer session');await said('newer session');back();
+ await eventually(()=>assert.equal(screen.getAllByTestId('session-row').length,2));
+ t.network.set(Network.offline);
+ const row=screen.getAllByTestId('session-row').find(r=>r.textContent?.includes('pin this older'))!;
+ fireEvent.click(within(row).getByTestId('row-menu'));fireEvent.click(await eventually(()=>byTestId('row-pin')));
+ await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('pin this older')));
+ assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
+ fireEvent.click(byTestId('undo'));
+ await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('newer session')));
+ t.network.set(Network.online);await settle();assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
+});

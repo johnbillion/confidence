@@ -480,7 +480,8 @@ export class Hub {
   private publishNow() {
     const servers: ServerState[] = [...this.engines.values()].map((e) => {
       const items = this.outbox.all(e.serverKey);
-      const sessions = this.cache.sessions(e.serverKey);
+      const pins = new Map(items.filter(i => i.op === 'sessions.pin' && (i.status === 'queued' || i.status === 'sending')).map(i => [i.input.sessionId, i.input.pinned === true]));
+      const sessions = this.cache.sessions(e.serverKey).map(s => pins.has(s.id) ? { ...s, pinned: pins.get(s.id)! } : s);
       const known = new Set(sessions.map((s) => s.id));
       const drafts = items
         .filter((i) => i.op === 'sessions.create' && i.status !== 'sent')
