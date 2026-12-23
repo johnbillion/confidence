@@ -1398,6 +1398,7 @@ await run('background work has a distinct row shape, explicit label and explanat
   assert.ok(row.textContent?.includes('Background work'));
   fireEvent.click(row.querySelector('.session-row-main')!);
   await eventually(() => byTestId('background-note'));
+  assert.equal(byTestId('background-note').querySelectorAll('.waiting-dots.tone-background').length, 1);
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
 });
 
@@ -1575,5 +1576,6 @@ await run('ci work has a distinct row shape, explicit label and explanatory sess
   assert.ok(row.textContent?.includes('Waiting for CI'));
   fireEvent.click(row.querySelector('.session-row-main')!);
   await eventually(() => byTestId('ci-note'));
+  assert.equal(byTestId('ci-note').querySelectorAll('.waiting-dots.tone-ci').length, 1);
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting for CI checks'));
 });

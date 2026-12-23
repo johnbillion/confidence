@@ -1659,6 +1659,34 @@ button.filter-chip:hover {
   animation: search-pan 1.6s ease-in-out infinite;
 }
 
+.waiting-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 8px;
+  vertical-align: 1px;
+}
+
+.waiting-dots > i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: waiting-dot 1.4s ease-in-out infinite;
+}
+
+.waiting-dots > :nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.waiting-dots > :nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes waiting-dot {
+  0%, 60%, 100% { opacity: 0.35; transform: none; }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+
 @keyframes search-pan {
   0%, 100% { transform: translateX(-2px); }
   50% { transform: translateX(2px); }
@@ -1673,7 +1701,8 @@ button.filter-chip:hover {
 @media (prefers-reduced-motion: reduce) {
   .shake,
   .spinner,
-  .search-waiting {
+  .search-waiting,
+  .waiting-dots > i {
     animation-duration: 0s;
   }
   .swipe,

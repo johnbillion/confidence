@@ -640,7 +640,13 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
               <ChatRow key={item.key} item={item} sessionId={sessionId} server={server} />
             ))}
           </MediaContext.Provider>
-          {statusNote && <ChatStatus text={statusNote[0]} testid={statusNote[1]} />}
+          {statusNote && (
+            <ChatStatus
+              text={statusNote[0]}
+              testid={statusNote[1]}
+              {...(!isSettled && (session?.status === 'ci' || session?.status === 'background') ? { waitingOn: session.status } : {})}
+            />
+          )}
         </div>
         {!scroll.atBottom && (
           <button type="button" class="jump" aria-label="Jump to bottom" data-testid="jump-to-bottom" onClick={scroll.jumpToBottom}>
@@ -825,10 +831,17 @@ function ChatRow({ item, sessionId, server }: { item: ChatEntry;sessionId: strin
 }
 
 /** An error or a session status change. It is centred, because it comes from neither you nor the agent. */
-function ChatStatus({ text, level = 'info', testid, itemKey }: { text: string; level?: NoticeLevel; testid?: string | undefined; itemKey?: string }) {
+function ChatStatus({ text, level = 'info', testid, itemKey, waitingOn }: { text: string; level?: NoticeLevel; testid?: string | undefined; itemKey?: string; waitingOn?: 'ci' | 'background' }) {
   return (
     <div class={`row chat-status${level === 'error' ? ' error-text' : ''}`} data-key={itemKey} data-testid={testid}>
       {level === 'error' && <Icon name="error" size={16} label="Error" />}
+      {waitingOn && (
+        <span class={`waiting-dots tone-${waitingOn}`} data-testid="waiting-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
       <span>{linked(text)}</span>
     </div>
   );

@@ -268,7 +268,9 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
 - **Thinking:** a row in the activity bubble labelled "Thinking", in italics, that opens to the text.
 - **Errors and status changes** (failed turns, "Stopped", "Now using…", other notices, fork notes,
   "Waiting for you."): centred label text in `onSurfaceVariant`, up to 560 wide, with no bubble.
-  Errors are in `error` with an error icon before the text.
+  Errors are in `error` with an error icon before the text. The CI and background work notes have
+  three 5 dots before the text, in the status tone's `accent`, that rise and brighten in turn every
+  1.4 seconds. They stay still when reduced motion is enabled.
 
 ### Approval and question card
 
