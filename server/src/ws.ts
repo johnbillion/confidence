@@ -41,8 +41,7 @@ export class Hub {
 
   constructor(app: App) {
     this.app = app;
-    // Room for a message with 10 MB of attachments, which base64 makes about 13.4 MB. OkHttp on
-    // Android closes the socket for any message over 16 MiB, so the cap can't go much higher.
+    // Room for a message with 10 MB of attachments, which base64 makes about 13.4 MB.
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
     this.http = createServer((req, res) => void this.request(req, res));
     this.http.on('upgrade', (req, socket, head) => void this.upgrade(req, socket, head));
