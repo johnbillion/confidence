@@ -278,8 +278,14 @@ brand roles remain fixed when Android supplies dynamic base colours. Entries use
 shape, surfaceContainerHigh and onSurfaceVariant text. Tapping or keyboard activation opens
 every window with reset times, including model windows; hovering shows the same tooltip.
 At 90% the entry uses the waiting container tone, and at 100% errorContainer and
-onErrorContainer, preserving brand arcs. Agents without usage have no entry. With none and no
-update, the bar is gone.
+onErrorContainer, preserving brand arcs. Agents without usage have no entry.
+
+After the agents, a "Temp" entry shows the server's temporary folder with one ring labelled
+"Quota" when the user's disk quota is the limit, or "Disk" when free space on the volume is.
+Like agent usage it counts down: the arc and figure show the percentage free. It uses primary
+for the arc, has no pace tick, and takes the same 90% and 100% tones from the space used.
+Opening it shows "/tmp: 0.4 GB free of 6.0 GB" and which limit applies. With no agent usage, no update and no storage read
+yet, the bar is gone.
 
 When the server has found a newer agent version, a full-width row per agent sits above the
 usage entries, with the same shape, colours and type size: "Codex 0.180.0 is available" in

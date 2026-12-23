@@ -1141,6 +1141,32 @@ await run('home shows each agent’s usage left and its pace, with reset times, 
   assert.equal(codex.querySelector('.usage-window')!.getAttribute('aria-label'), 'Week: 5% left, over pace');
 });
 
+await run('home shows space free in the server’s temporary folder, and reads it again when a turn ends', async (t) => {
+  await home(t);
+  await eventually(() => byTestId('storage-entry'));
+  t.server.tempUsed = 4.5 * 1024 ** 3;
+  await startSession('use some space');
+  await said('use some space');
+  back();
+  const entry = await eventually(() => {
+    const e = byTestId('storage-entry');
+    assert.equal(e.querySelector('summary')!.textContent, 'Temp25%Quota');
+    return e;
+  });
+  assert.equal(entry.querySelector('.usage-window')!.getAttribute('aria-label'), 'Quota: 25% free');
+  assert.equal(entry.querySelector('.usage-pace'), null);
+  const lines = [...entry.querySelectorAll('li')].map((l) => l.textContent);
+  assert.deepEqual(lines, ['/tmp: 1.5 GB free of 6.0 GB', 'Limited by your disk quota']);
+  assert.ok(entry.classList.contains('usage-ok'));
+
+  t.server.tempUsed = 6 * 1024 ** 3;
+  await startSession('fill the disk');
+  await said('fill the disk');
+  back();
+  await eventually(() => assert.equal(byTestId('storage-entry').querySelector('summary')!.textContent, 'Temp0%Quota'));
+  assert.ok(byTestId('storage-entry').classList.contains('usage-full'));
+});
+
 await run('an agent update shows above the usage, installs on request, and says why it failed', async (t) => {
   await home(t);
   await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));

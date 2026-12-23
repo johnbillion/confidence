@@ -71,6 +71,21 @@ export type AgentUsage = {
   readAt: number;
 };
 
+/** `quota` when the server user's disk quota is reached before the volume is full, else `volume`. */
+export type StorageLimit = "quota" | "volume";
+
+/** Space used in a folder on the server, against whichever limit is reached first. */
+export type StorageSpace = {
+  path: string;
+  /** With a quota, what the server's user has stored on the volume. Otherwise what everyone has. */
+  usedBytes: number;
+  /** The most that `usedBytes` can reach. */
+  totalBytes: number;
+  limit: StorageLimit;
+  /** When the server read it, in milliseconds since the epoch. */
+  readAt: number;
+};
+
 /** The turn failed because the agent's account ran out of usage. */
 export type UsageLimitHit = {
   /** The window that ran out. Absent when the agent didn't say. */
@@ -643,6 +658,12 @@ export type ServerInfoOutput = {
   home: string;
 };
 
+export type ServerStorageInput = Record<string, never>;
+
+export type ServerStorageOutput = {
+  temp: StorageSpace;
+};
+
 export type ServerPairInput = {
   /** The server's https address. Default is the address `tailscale serve` publishes for this server. */
   url?: string;
@@ -1103,6 +1124,7 @@ export type AgentPolicy = "allow" | "ask" | "deny";
 
 export interface OperationMap {
   "server.info": { input: ServerInfoInput; output: ServerInfoOutput };
+  "server.storage": { input: ServerStorageInput; output: ServerStorageOutput };
   "server.pair": { input: ServerPairInput; output: ServerPairOutput };
   "agents.list": { input: AgentsListInput; output: AgentsListOutput };
   "agents.update": { input: AgentsUpdateInput; output: AgentsUpdateOutput };
@@ -1168,6 +1190,7 @@ export interface OperationSpec {
 
 export const operations: Record<OperationName, OperationSpec> = {
   "server.info": {"name":"server.info","kind":"read","agent":"allow","setting":false,"description":"Server name, version and the signed-in Tailscale user.","inputType":"ServerInfoInput","outputType":"ServerInfoOutput"},
+  "server.storage": {"name":"server.storage","kind":"read","agent":"allow","setting":false,"description":"Space used in the server's temporary folder, where agents keep command output. A full temporary folder makes every agent command fail.","inputType":"ServerStorageInput","outputType":"ServerStorageOutput"},
   "server.pair": {"name":"server.pair","kind":"read","agent":"allow","setting":false,"description":"The link a phone opens or scans to pair with this server, and its QR code. The link is not secret; Tailscale still checks every connection.","inputType":"ServerPairInput","outputType":"ServerPairOutput"},
   "agents.list": {"name":"agents.list","kind":"read","agent":"allow","setting":false,"description":"Agents this server can run, with their models and effort levels.","inputType":"AgentsListInput","outputType":"AgentsListOutput"},
   "agents.update": {"name":"agents.update","kind":"change","agent":"ask","setting":false,"description":"Install the newer version of an agent with the agent's own updater (`claude update`, `codex update`). Returns at once; the update runs on the server and clients get a `changed` message for `agents` when it ends. Running sessions keep their version until their agent restarts.","inputType":"AgentsUpdateInput","outputType":"AgentsUpdateOutput"},
@@ -1409,6 +1432,47 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "windows",
+      "readAt"
+    ]
+  },
+  "StorageLimit": {
+    "type": "string",
+    "description": "`quota` when the server user's disk quota is reached before the volume is full, else `volume`.",
+    "enum": [
+      "quota",
+      "volume"
+    ]
+  },
+  "StorageSpace": {
+    "type": "object",
+    "description": "Space used in a folder on the server, against whichever limit is reached first.",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "usedBytes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "With a quota, what the server's user has stored on the volume. Otherwise what everyone has."
+      },
+      "totalBytes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "The most that `usedBytes` can reach."
+      },
+      "limit": {
+        "$ref": "#/$defs/StorageLimit"
+      },
+      "readAt": {
+        "type": "integer",
+        "description": "When the server read it, in milliseconds since the epoch."
+      }
+    },
+    "required": [
+      "path",
+      "usedBytes",
+      "totalBytes",
+      "limit",
       "readAt"
     ]
   },
@@ -3249,6 +3313,21 @@ export const schemaTypes: Record<string, unknown> = {
       "version",
       "user",
       "home"
+    ]
+  },
+  "ServerStorageInput": {
+    "type": "object",
+    "properties": {}
+  },
+  "ServerStorageOutput": {
+    "type": "object",
+    "properties": {
+      "temp": {
+        "$ref": "#/$defs/StorageSpace"
+      }
+    },
+    "required": [
+      "temp"
     ]
   },
   "ServerPairInput": {
