@@ -87,6 +87,7 @@ await run('pairing the same server again updates it instead of adding it twice',
   await eventually(() => assert.equal(paired(t).length, 2));
 
   // The server moved to port 443.
+  await eventually(() => byTestId('add-server'));
   fireEvent.click(byTestId('add-server'));
   await eventually(() => byTestId('link-input'));
   type('link-input', LINK.replace('%3A7443', ''));
@@ -95,7 +96,31 @@ await run('pairing the same server again updates it instead of adding it twice',
   assert.equal(paired(t).length, 2);
 });
 
-let qrCode: string | null = 'https://example.com/not-a-pairing-code';
+await run(
+  "a pasted web app address pairs with the server's own id and name",
+  async (t) => {
+    await eventually(() => byTestId('link-input'));
+    type('link-input', 'https://Ralph.tail1234.ts.net:7443/session/fake/s-1');
+    fireEvent.click(byTestId('pair'));
+    await eventually(() => byTestId('new-session'));
+    assert.deepEqual(paired(t), [['fake', 'https://ralph.tail1234.ts.net:7443']]);
+  },
+  { selfUrl: null },
+);
+
+await run(
+  "a web app address that can't be reached says so",
+  async (t) => {
+    await eventually(() => byTestId('link-input'));
+    type('link-input', 'https://ralph.tail1234.ts.net:7443/');
+    fireEvent.click(byTestId('pair'));
+    await eventually(() => screen.getByText(/Couldn't connect to https:\/\/ralph\.tail1234\.ts\.net:7443/));
+    assert.deepEqual(paired(t), []);
+  },
+  { selfUrl: null, server: unreachable() },
+);
+
+let qrCode: string | null = 'mailto:someone@example.com';
 await run(
   'a QR code image pairs when it holds a pairing link',
   async (t) => {

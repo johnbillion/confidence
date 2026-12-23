@@ -1,6 +1,6 @@
 import { createContext } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
-import { parseSessionLink } from '../../core/links.ts';
+import { parseSessionLink, webAppUrl } from '../../core/links.ts';
 import { Dialog, IconButton, Menu, TopBar } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { tailscaleDeviceName, usePlatform } from './platform.ts';
@@ -247,7 +247,10 @@ export function AddServerScreen() {
       <TopBar title="Add a server" back />
       <main class="content form">
         <h2>Pair with a server</h2>
-        <p>On the server, run confidence pair. It shows a QR code and a link. Tailscale must be on, on {tailscaleDeviceName(platform.kind)} and on the server.</p>
+        <p>
+          On the server, run confidence pair. It shows a QR code and a link. You can also paste the server's web app address. Tailscale must be on, on{' '}
+          {tailscaleDeviceName(platform.kind)} and on the server.
+        </p>
         <PairForm done />
       </main>
     </div>
@@ -263,18 +266,20 @@ function PairForm({ done = false }: { done?: boolean }) {
   const platform = usePlatform();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [typingAddress, setTypingAddress] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const tryLink = (value: string | null): boolean => {
+  const tryLink = async (value: string | null): Promise<boolean> => {
     // A session link pasted here opens the session instead.
     const session = parseSessionLink(value);
     if (session && done) {
       nav.replace({ name: 'session', serverKey: session.serverId, sessionId: session.sessionId });
       return true;
     }
-    const r = hub.pairText(value ?? '');
+    setConnecting(true);
+    const r = await hub.pairText(value ?? '').finally(() => setConnecting(false));
     if (!r.ok) {
       setError(r.reason);
       return false;
@@ -296,7 +301,7 @@ function PairForm({ done = false }: { done?: boolean }) {
       // Treated as no code found.
     }
     if (found === null) setError('No QR code found in that image.');
-    else if (!tryLink(found)) setError("That QR code isn't a Confidence pairing code.");
+    else if (!(await tryLink(found)) && !webAppUrl(found)) setError("That QR code isn't a Confidence pairing code.");
   };
 
   return (
@@ -314,15 +319,15 @@ function PairForm({ done = false }: { done?: boolean }) {
         class="form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (text.trim()) tryLink(text.trim());
+          if (text.trim() && !connecting) void tryLink(text.trim());
         }}
       >
         <label class="field">
-          <span>Pairing link</span>
+          <span>Pairing link or web app address</span>
           <input
             class="text-field"
             data-testid="link-input"
-            placeholder="confidence://pair?…"
+            placeholder="confidence://pair?… or https://…"
             value={text}
             onInput={(e) => {
               setText(e.currentTarget.value);
@@ -331,8 +336,8 @@ function PairForm({ done = false }: { done?: boolean }) {
           />
         </label>
         <div class="button-row">
-          <button type="submit" class="filled-button" data-testid="pair" disabled={!text.trim()}>
-            Pair
+          <button type="submit" class="filled-button" data-testid="pair" disabled={!text.trim() || connecting}>
+            {connecting ? 'Connecting…' : 'Pair'}
           </button>
           {platform.kind === 'android' && (
             <button type="button" class="outlined-button" data-testid="scan" onClick={() => setScanning(true)}>
@@ -356,7 +361,9 @@ function PairForm({ done = false }: { done?: boolean }) {
           onDismiss={() => setScanning(false)}
           onFound={(found) => {
             setScanning(false);
-            if (!tryLink(found)) setError("That QR code isn't a Confidence pairing code.");
+            void tryLink(found).then((ok) => {
+              if (!ok && !webAppUrl(found)) setError("That QR code isn't a Confidence pairing code.");
+            });
           }}
         />
       )}

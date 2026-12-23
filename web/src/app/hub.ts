@@ -1,6 +1,6 @@
 // Owns one sync engine per server and publishes an immutable AppState for the screens.
 // A port of the Android `Hub`.
-import { parsePairingLink, serverUrl, socketUrl, type PairingLink } from '../core/links.ts';
+import { parsePairingLink, serverUrl, socketUrl, webAppUrl, type PairingLink } from '../core/links.ts';
 import { Network, type Cancellable, type Clock, type NetworkState, type Transport } from '../core/platform.ts';
 import type {
   AgentConfig,
@@ -298,17 +298,37 @@ export class Hub {
     this.selfRetry = null;
     this.selfAttempt = true;
     this.pairingSelf = { error: this.pairingSelf?.error ?? null };
-    const transport = this.o.transport({ key: 'self', url, name: '', position: 0 });
+    this.welcomeFrom(
+      url,
+      (link) => {
+        this.selfAttempt = false;
+        this.pairingSelf = null;
+        this.pair(link);
+      },
+      (reason) => {
+        this.selfAttempt = false;
+        this.pairingSelf = { error: reason };
+        this.schedulePublish();
+        if (this.o.network.current().hasNetwork) this.selfRetry = this.o.clock.schedule(5_000, () => this.pairWithSelf());
+      },
+    );
+    this.schedulePublish();
+  }
+
+  /**
+   * Connects to a server's HTTPS address once, to learn its id and name from its welcome. With
+   * `timeoutMs`, gives up when the server hasn't answered by then.
+   */
+  private welcomeFrom(url: string, onWelcome: (link: PairingLink) => void, onFail: (reason: string) => void, timeoutMs?: number) {
     let done = false;
-    const fail = (reason: string) => {
-      if (done) return;
+    let timeout: Cancellable | null = null;
+    const finish = () => {
+      if (done) return false;
       done = true;
-      this.selfAttempt = false;
-      this.pairingSelf = { error: reason };
-      this.schedulePublish();
-      if (this.o.network.current().hasNetwork) this.selfRetry = this.o.clock.schedule(5_000, () => this.pairWithSelf());
+      timeout?.cancel();
+      return true;
     };
-    const socket = transport.connect(socketUrl(url, this.o.client), {
+    const socket = this.o.transport({ key: 'probe', url, name: '', position: 0 }).connect(socketUrl(url, this.o.client), {
       onOpen: (s) => s.send(JSON.stringify({ type: 'hello', protocol: 1 } satisfies ClientMessage)),
       onMessage: (s, text) => {
         let m: ServerMessage;
@@ -317,60 +337,48 @@ export class Hub {
         } catch {
           return;
         }
-        if (m.type !== 'welcome' || done) return;
-        done = true;
-        this.selfAttempt = false;
+        if (m.type !== 'welcome' || !finish()) return;
         s.close();
-        this.pairingSelf = null;
-        this.pair({ url, name: m.serverName, serverId: m.serverId });
+        onWelcome({ url, name: m.serverName, serverId: m.serverId });
       },
-      onClosed: (_s, reason) => fail(reason ?? "Can't reach the server"),
+      onClosed: (_s, reason) => {
+        if (finish()) onFail(reason ?? "Can't reach the server");
+      },
     });
-    void socket;
-    this.schedulePublish();
+    if (timeoutMs !== undefined && !done) {
+      timeout = this.o.clock.schedule(timeoutMs, () => {
+        if (!finish()) return;
+        socket.close();
+        onFail("The server didn't answer");
+      });
+    }
+  }
+
+  /** Connects to a server's HTTPS address and pairs with what answers there. */
+  private pairWithUrl(url: string): Promise<{ ok: true; name: string } | { ok: false; reason: string }> {
+    return new Promise((resolve) => {
+      this.welcomeFrom(
+        url,
+        (link) => {
+          this.pair(link);
+          resolve({ ok: true, name: link.name });
+        },
+        (reason) => resolve({ ok: false, reason: `Couldn't connect to ${url}: ${reason}` }),
+        15_000,
+      );
+    });
   }
 
   /**
    * The hidden fallback for when there's no link or QR code: connects to a typed address and pairs
    * with what answers there. Resolves the reason it failed, or null once paired.
    */
-  pairWithAddress(address: string): Promise<string | null> {
+  async pairWithAddress(address: string): Promise<string | null> {
     const trimmed = address.trim();
     const url = serverUrl(/^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-    if (!url) return Promise.resolve('Enter the server’s https address, for example https://box.tail1234.ts.net.');
-    return new Promise((resolve) => {
-      let done = false;
-      let timeout: Cancellable | null = null;
-      const finish = (error: string | null) => {
-        if (done) return;
-        done = true;
-        timeout?.cancel();
-        resolve(error);
-      };
-      const transport = this.o.transport({ key: 'address', url, name: '', position: 0 });
-      const socket = transport.connect(socketUrl(url, this.o.client), {
-        onOpen: (s) => s.send(JSON.stringify({ type: 'hello', protocol: 1 } satisfies ClientMessage)),
-        onMessage: (s, text) => {
-          let m: ServerMessage;
-          try {
-            m = JSON.parse(text) as ServerMessage;
-          } catch {
-            return;
-          }
-          if (m.type !== 'welcome' || done) return;
-          s.close();
-          this.pair({ url, name: m.serverName, serverId: m.serverId });
-          finish(null);
-        },
-        onClosed: (_s, reason) => finish(`Couldn't connect: ${reason ?? "can't reach the server"}`),
-      });
-      if (!done) {
-        timeout = this.o.clock.schedule(15_000, () => {
-          socket.close();
-          finish("Couldn't connect: the server didn't answer.");
-        });
-      }
-    });
+    if (!url) return 'Enter the server’s https address, for example https://box.tail1234.ts.net.';
+    const r = await this.pairWithUrl(url);
+    return r.ok ? null : r.reason;
   }
 
   private addEngine(row: ServerRow) {
@@ -604,8 +612,13 @@ export class Hub {
     this.publishNow();
   }
 
-  /** Pairs from link text. Returns the reason when it isn't a pairing link. */
-  pairText(text: string): { ok: true; name: string } | { ok: false; reason: string } {
+  /**
+   * Pairs from a pairing link or a web app URL. A URL has no server id, so the server is asked for
+   * it first. Returns the reason when it can't pair.
+   */
+  async pairText(text: string): Promise<{ ok: true; name: string } | { ok: false; reason: string }> {
+    const url = webAppUrl(text);
+    if (url) return this.pairWithUrl(url);
     const r = parsePairingLink(text);
     if (!r.ok) return r;
     this.pair(r.link);

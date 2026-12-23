@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../src/core/fake-clock.ts';
 import { FakeServer } from '../src/core/fake-server.ts';
-import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, type PairingLink } from '../src/core/links.ts';
+import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, webAppUrl, type PairingLink } from '../src/core/links.ts';
 import { modelGroups } from '../src/core/model-groups.ts';
 import { Network } from '../src/core/platform.ts';
 import { PROTOCOL_VERSION, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
@@ -179,6 +179,14 @@ const bad = (s: string | null) => {
   assert.ok(!r.ok, `expected bad: ${s}`);
   return r.reason;
 };
+
+test('web app URL: keeps the origin of an https address', () => {
+  assert.equal(webAppUrl('https://ralph.taile91b83.ts.net:7443/'), 'https://ralph.taile91b83.ts.net:7443');
+  assert.equal(webAppUrl('  https://Box.t.ts.net:443/session/srv-1/s-1?x=1#y \n'), 'https://box.t.ts.net');
+  for (const s of [null, '', 'box.t.ts.net', 'http://box.t.ts.net', 'https://user@box.t.ts.net', 'https://', 'confidence://pair?url=x&id=s', 'not a url']) {
+    assert.equal(webAppUrl(s), null, `expected null: ${s}`);
+  }
+});
 
 test('pairing link: parses a link from the server', () => {
   assert.deepEqual(ok('confidence://pair?v=1&url=https%3A%2F%2Fralph.taile91b83.ts.net%3A7443&name=ralph&id=srv-abc'), {

@@ -87,8 +87,9 @@ adb install -r tauri/gen/android/app/build/outputs/apk/universal/debug/app-unive
 ```
 
 On first start, scan the QR code from `confidence pair`, pick a screenshot of it, or paste the
-link. You can add more servers later in Settings, and Settings → Pair another device shows a
-server's link and QR code for your next device.
+link. You can also paste the server's web app address, for example
+`https://box.tail1234.ts.net:7443/`. You can add more servers later in Settings, and Settings →
+Pair another device shows a server's link and QR code for your next device.
 
 The app works offline. What you do is sent to the server once it can be reached, while the app is
 running: if Android has closed it, anything waiting is sent the next time you open it.
@@ -151,8 +152,8 @@ port if it isn't 443), in a browser on a device in your tailnet. It works in the
 Firefox and Safari.
 
 The web app connects to the server it came from on its own, with no pairing step. To add another
-server, go to Settings, then Add another server, and paste the link from `confidence pair` or pick
-or paste an image of its QR code.
+server, go to Settings, then Add another server, and paste the link from `confidence pair` or the
+server's web app address, or pick or paste an image of its QR code.
 
 It has the same features as the Android app and keeps working offline while the tab is open.
 Notifications show only while a tab is open: allow them in Settings when the browser asks.
