@@ -220,6 +220,13 @@ title, joined with " · ".
   (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
   word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
   Tool output uses a native disclosure; its summary toggles it with a tap, Enter or Space.
+- **Images and videos:** files sent with a message, images in tool results (under the tool's chip)
+  and Markdown images or links to an image or video file on the server show inline, up to 300
+  wide and 320 tall, `small` shape with a 1 `outlineVariant` border on `surfaceContainerHigh`.
+  An image opens full screen on a tap, on a 90% black backdrop with a round close button at the
+  top end; Escape or another tap closes it. A video plays in place with the browser's controls.
+  Until a file has loaded, and when it can't be shown, a sent file shows its file chip and a
+  Markdown link its text. Other files keep the chip.
 - **File changes:** a `medium` card with "Changed n files" and one monospace line per file.
 - **Plan:** a `large` card with "Plan" and "done of total", a progress bar, then the entries. The
   entry in progress is SemiBold and finished entries are dimmed.

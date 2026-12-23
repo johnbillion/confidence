@@ -37,6 +37,7 @@ test('IndexedDB survives a page restart and restores offline data, updates and d
       p.put('prefs', 'discard', 'gone');
       p.delete('prefs', 'discard');
       p.put('files', 'attachment', new Uint8Array([0, 128, 255]));
+      p.put('media', 'box\u0000session\u0000a:img', { mimeType: 'image/png', bytes: new Uint8Array([1, 2, 3]) });
       cache.putProjects('box', [{ id: 'project', name: 'Project' }]);
       cache.putSessions('box', [{ id: 'session', title: 'Before' }]);
       cache.putSession('box', { id: 'session', title: 'After' });
@@ -48,6 +49,22 @@ test('IndexedDB survives a page restart and restores offline data, updates and d
       // A subsequent read transaction waits for all prior writes to commit.
       await p.load();
     });
+    // A database from before the media store, at version 1, keeps its data and gains the store.
+    const upgraded = await page.evaluate(async () => {
+      await new Promise((resolve, reject) => {
+        const req = indexedDB.open('upgrade-test', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('prefs').put('kept', 'draft');
+        req.onsuccess = () => { req.result.close(); resolve(); };
+        req.onerror = () => reject(req.error);
+      });
+      const { IndexedDbPersistence } = await import('/js/web/src/app/persist.js');
+      const p = new IndexedDbPersistence('upgrade-test');
+      const snapshot = await p.load();
+      p.put('media', 'k', { mimeType: 'video/mp4', bytes: new Uint8Array([9]) });
+      const media = await p.get('media', 'k');
+      return { prefs: snapshot.prefs, media: [...media.bytes] };
+    });
+    assert.deepEqual(upgraded, { prefs: [['draft', 'kept']], media: [9] });
     await page.close();
     page = await context.newPage();
     await page.goto(url);
@@ -60,8 +77,19 @@ test('IndexedDB survives a page restart and restores offline data, updates and d
       const snapshot = await p.load();
       const cache = new PersistentCache(p, snapshot);
       const outbox = new PersistentOutbox(p, snapshot.outbox);
-      return { snapshot: { ...snapshot, files: snapshot.files.map(([k, v]) => [k, [...v]]) }, title: cache.sessions('box')[0].title, cursor: cache.cursor('box', 'session'), queued: outbox.all('box') };
+      const media = await p.get('media', 'box\u0000session\u0000a:img');
+      return {
+        snapshot: { ...snapshot, files: snapshot.files.map(([k, v]) => [k, [...v]]) },
+        title: cache.sessions('box')[0].title,
+        cursor: cache.cursor('box', 'session'),
+        queued: outbox.all('box'),
+        media: { mimeType: media.mimeType, bytes: [...media.bytes] },
+        missingMedia: await p.get('media', 'nothing'),
+      };
     });
+    assert.deepEqual(restored.media, { mimeType: 'image/png', bytes: [1, 2, 3] });
+    assert.equal(restored.missingMedia, undefined);
+    assert.equal('media' in restored.snapshot, false, 'media is read when shown, not at start');
     assert.equal(restored.title, 'After');
     assert.equal(restored.cursor, 7);
     assert.deepEqual(restored.snapshot.prefs, [['draft', 'unsent text']]);

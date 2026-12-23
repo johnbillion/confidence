@@ -27,12 +27,26 @@ export interface Snapshot {
 /** Where the stores write. IndexedDB in the browser, memory in tests. */
 export interface Persistence {
   load(): Promise<Snapshot>;
-  put(store: StoreName, key: string, value: unknown): void;
-  delete(store: StoreName, key: string): void;
+  put(store: StoreName | LazyStoreName, key: string, value: unknown): void;
+  delete(store: StoreName | LazyStoreName, key: string): void;
+  /** Reads one entry of a store that `load` leaves out. */
+  get(store: LazyStoreName, key: string): Promise<unknown>;
 }
 
 export type StoreName = 'servers' | 'prefs' | 'outbox' | 'projects' | 'sessions' | 'events' | 'files';
 const STORES: StoreName[] = ['servers', 'prefs', 'outbox', 'projects', 'sessions', 'events', 'files'];
+
+/**
+ * Stores read one entry at a time instead of at start, for data too large to hold in memory.
+ * `media`: images and videos shown in chats, as `MediaEntry`.
+ */
+export type LazyStoreName = 'media';
+const LAZY_STORES: LazyStoreName[] = ['media'];
+
+export interface MediaEntry {
+  mimeType: string;
+  bytes: Uint8Array;
+}
 
 const sep = '\u0000';
 export const eventsKey = (serverKey: string, sessionId: string) => `${serverKey}${sep}${sessionId}`;
@@ -55,16 +69,20 @@ function snapshotFrom(read: (store: StoreName) => [string, unknown][]): Snapshot
 }
 
 export class MemoryPersistence implements Persistence {
-  readonly data = new Map<StoreName, Map<string, unknown>>(STORES.map((s) => [s, new Map()]));
+  readonly data = new Map<StoreName | LazyStoreName, Map<string, unknown>>([...STORES, ...LAZY_STORES].map((s) => [s, new Map()]));
 
   async load(): Promise<Snapshot> {
     return snapshotFrom((s) => [...this.data.get(s)!.entries()].map(([k, v]) => [k, structuredClone(v)]));
   }
-  put(store: StoreName, key: string, value: unknown) {
+  put(store: StoreName | LazyStoreName, key: string, value: unknown) {
     this.data.get(store)!.set(key, structuredClone(value));
   }
-  delete(store: StoreName, key: string) {
+  delete(store: StoreName | LazyStoreName, key: string) {
     this.data.get(store)!.delete(key);
+  }
+  async get(store: LazyStoreName, key: string): Promise<unknown> {
+    const v = this.data.get(store)!.get(key);
+    return v === undefined ? undefined : structuredClone(v);
   }
 }
 
@@ -78,9 +96,10 @@ export class IndexedDbPersistence implements Persistence {
 
   async load(): Promise<Snapshot> {
     this.db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(this.name, 1);
+      // Version 2 added the lazy stores.
+      const req = indexedDB.open(this.name, 2);
       req.onupgradeneeded = () => {
-        for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s);
+        for (const s of [...STORES, ...LAZY_STORES]) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s);
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -101,11 +120,20 @@ export class IndexedDbPersistence implements Persistence {
 
   // Each write is its own transaction; IndexedDB runs overlapping read-write transactions in the
   // order they were made, so writes land in order.
-  put(store: StoreName, key: string, value: unknown) {
+  put(store: StoreName | LazyStoreName, key: string, value: unknown) {
     this.db?.transaction(store, 'readwrite').objectStore(store).put(value, key);
   }
-  delete(store: StoreName, key: string) {
+  delete(store: StoreName | LazyStoreName, key: string) {
     this.db?.transaction(store, 'readwrite').objectStore(store).delete(key);
+  }
+  get(store: LazyStoreName, key: string): Promise<unknown> {
+    const db = this.db;
+    if (!db) return Promise.resolve(undefined);
+    return new Promise((resolve, reject) => {
+      const req = db.transaction(store, 'readonly').objectStore(store).get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
   }
 }
 

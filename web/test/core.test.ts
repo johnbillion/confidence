@@ -116,7 +116,7 @@ test('attachments: a file queued offline is read and sent when the server is rea
   // The outbox keeps only the reference, never the bytes.
   assert.ok(!('data' in (outbox.get(id)!.input.attachments as object[])[0]!));
   const [item] = buildSessionView([], outbox.all('s'), 's-1').items;
-  assert.deepEqual(item?.kind === 'user' && item.attachments, [{ name: 'f-1.txt', mimeType: 'text/plain' }]);
+  assert.deepEqual(item?.kind === 'user' && item.attachments, [{ id: 'f-1', name: 'f-1.txt', mimeType: 'text/plain' }]);
 
   e.onNetworkChanged(Network.online);
   clock.runDue();
@@ -146,7 +146,7 @@ test("attachments: sent files show on the message from the server's event", () =
   clock.runDue();
   const users = buildSessionView(e.cache.events('s', 's-3'), outbox.all('s'), 's-3').items.filter((i) => i.kind === 'user');
   assert.equal(users.length, 1);
-  assert.deepEqual(users[0]!.kind === 'user' && users[0]!.attachments, [{ name: 'f-3.txt', mimeType: 'text/plain', size: 42 }]);
+  assert.deepEqual(users[0]!.kind === 'user' && users[0]!.attachments, [{ id: 'f-3', name: 'f-3.txt', mimeType: 'text/plain', size: 42 }]);
 });
 
 test("new session: the agent's first reply shows on the screen that was open before the session existed", () => {

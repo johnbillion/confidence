@@ -2528,6 +2528,57 @@
         ]
       }
     },
+    "sessions.file": {
+      "kind": "read",
+      "agent": "deny",
+      "description": "Get an image or video file on the server that this session's events mention by path, such as one an agent's message links to, base64 encoded, so a client can show it inline. Only PNG, JPEG, GIF, WebP, SVG, MP4, WebM and MOV files up to 10 MB. Fails with not_found when the session's events don't mention the path, the file is gone, or it is not one of those types.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "An absolute path on the server."
+          }
+        },
+        "required": [
+          "sessionId",
+          "path"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "description": "Size in bytes."
+          },
+          "data": {
+            "type": "string",
+            "description": "The file's bytes",
+            "base64 encoded.": null
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "mimeType",
+          "size",
+          "data"
+        ]
+      }
+    },
     "sessions.create": {
       "kind": "create",
       "removedBy": "sessions.delete",

@@ -3,6 +3,7 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { copyText, Dialog } from './common.tsx';
+import { LocalMedia, localMediaPath } from './media.tsx';
 
 function CodeBlock({ text }: { text: string }) {
   const [result, setResult] = useState('');
@@ -115,7 +116,8 @@ function inline(text: string, inLink = false): ComponentChildren[] {
       if (link) {
         flush();
         const href = safeHref(link.url);
-        out.push(href ? <A href={href}>{link.label || href}</A> : link.label);
+        const local = href ? null : localMediaPath(link.url);
+        out.push(href ? <A href={href}>{link.label || href}</A> : local ? <LocalMedia path={local} label={link.label} /> : link.label);
         i = link.end;
         continue;
       }
@@ -125,7 +127,8 @@ function inline(text: string, inLink = false): ComponentChildren[] {
       if (link) {
         flush();
         const href = safeHref(link.url);
-        out.push(href ? <A href={href}>{inline(link.label, true)}</A> : inline(link.label));
+        const local = href ? null : localMediaPath(link.url);
+        out.push(href ? <A href={href}>{inline(link.label, true)}</A> : local ? <LocalMedia path={local} label={inline(link.label)} /> : inline(link.label));
         i = link.end;
         continue;
       }

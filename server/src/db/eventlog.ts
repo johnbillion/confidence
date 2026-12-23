@@ -172,6 +172,13 @@ export class EventLog {
     });
   }
 
+  /** True when one of the session's events contains the text, as it is written in their JSON. */
+  sessionMentions(sessionId: string, text: string): boolean {
+    this.sync(sessionId);
+    const inJson = JSON.stringify(text).slice(1, -1);
+    return !!this.db.prepare('SELECT 1 FROM events WHERE session_id = ? AND instr(body, ?) > 0 LIMIT 1').get(sessionId, inJson);
+  }
+
   /** True when any stored event's body contains the text. Scans the whole log. */
   mentions(text: string): boolean {
     this.flushWrites();
