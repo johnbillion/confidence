@@ -143,6 +143,18 @@
       "createdAt": 1766188800000,
       "lastActivityAt": 1766188900000,
       "lastSequence": 12
+    },
+    {
+      "id": "s-5",
+      "title": "Resize uploaded photos",
+      "status": "waiting",
+      "config": {"agent": "claude"},
+      "createdAt": 1766188800000,
+      "lastActivityAt": 1766188900000,
+      "lastPrompt": "Resize photos when they're uploaded",
+      "activity": "Waiting for your answer",
+      "question": "How wide should the largest size be?",
+      "lastSequence": 9
     }
   ],
   "SessionView": ["active", "all", "trash"],

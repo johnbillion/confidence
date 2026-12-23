@@ -88,6 +88,7 @@ export class Runtime {
   private readonly deps: RuntimeDeps;
   private readonly clock: Clock;
   private readonly runs = new Map<string, Run>();
+  private readonly askedAt = new Map<string, { sequence: number; question: string | undefined }>();
 
   constructor(deps: RuntimeDeps) {
     this.deps = deps;
@@ -158,6 +159,24 @@ export class Runtime {
     const recent = this.deps.events.read(sessionId, Math.max(0, this.deps.events.currentSequence(sessionId) - 500));
     const reply = lastReply(recent);
     return reply ? endingQuestion(reply) : undefined;
+  }
+
+  /**
+   * The question a `waiting` session waits on, asked with the question tool or in plain text.
+   * Undefined when the latest request is something else, such as permission to run a command.
+   */
+  pendingQuestion(sessionId: string): string | undefined {
+    if (this.deps.store.getSession(sessionId)?.status !== 'waiting') return undefined;
+    const latest = [...(this.runs.get(sessionId)?.approvals.values() ?? [])].at(-1);
+    if (latest) return latest.request.kind === 'question' ? approvalText(latest.request) : undefined;
+    // Every list refresh asks for this, so the events are only read again when there are new ones.
+    const sequence = this.deps.events.currentSequence(sessionId);
+    let asked = this.askedAt.get(sessionId);
+    if (asked?.sequence !== sequence) {
+      asked = { sequence, question: this.questionAsked(sessionId) };
+      this.askedAt.set(sessionId, asked);
+    }
+    return asked.question;
   }
 
   /** A session left waiting on a plain-text question stays waiting across a restart. */
@@ -282,6 +301,7 @@ export class Runtime {
     run.approvals.delete(requestId);
     this.emit(sessionId, { type: 'approvalResolved', requestId, optionId, ...(answers ? { answers } : {}), by: 'user' });
     if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.restingStatus(sessionId, run));
+    else this.deps.sessionChanged(sessionId);
     pending.resolve({ optionId, ...(answers ? { answers } : {}) });
     return true;
   }

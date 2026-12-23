@@ -229,7 +229,8 @@ export class App {
   sessionView(s: SessionRecord): Session {
     this.events.sync(s.id);
     const waitingFor = this.runtime.waitingFor(s.id);
-    const session: Session = { ...publicSession(s), ...(waitingFor ? { waitingFor } : {}) };
+    const question = this.runtime.pendingQuestion(s.id);
+    const session: Session = { ...publicSession(s), ...(waitingFor ? { waitingFor } : {}), ...(question ? { question } : {}) };
     return { ...session, ...this.store.sessionPreview(session), lastSequence: this.events.currentSequence(s.id) };
   }
 

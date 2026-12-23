@@ -225,6 +225,8 @@ export type Session = {
   lastPrompt?: string;
   /** Short current activity summary; never raw tool output or reasoning. */
   activity?: string;
+  /** The question a `waiting` session waits on, shortened. Absent when it waits for something else, such as permission to run a command. */
+  question?: string;
   /** What a session in `background` waits for, in words that follow "Waiting for", such as "tests and 2 subagents". Absent when the agent didn't say. */
   waitingFor?: string;
   /** Pinned sessions stay above unpinned sessions in lists. */
@@ -1915,6 +1917,10 @@ export const schemaTypes: Record<string, unknown> = {
       "activity": {
         "type": "string",
         "description": "Short current activity summary; never raw tool output or reasoning."
+      },
+      "question": {
+        "type": "string",
+        "description": "The question a `waiting` session waits on, shortened. Absent when it waits for something else, such as permission to run a command."
       },
       "waitingFor": {
         "type": "string",

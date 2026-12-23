@@ -166,9 +166,11 @@ A full-width card, `large` shape, filled with the tone's `container`:
                    Short activity summary
 ```
 
-- The prompt and activity lines are always there, so the height never changes as the agent works.
-  Each is cut with an ellipsis and shows its full text on hover. Tool output, diffs and reasoning
-  are left out.
+- The prompt and activity lines always take up two lines, so the height never changes as the agent
+  works. Each is cut with an ellipsis and shows its full text on hover. Tool output, diffs and
+  reasoning are left out.
+- A session waiting on a question shows the question in place of those two lines. It wraps onto the
+  second line and is then cut with an ellipsis. A request for permission keeps the two lines.
 - A pinned session has a small pin before its title.
 - An unread session (a turn ended since it was last opened) has an 8 `primary` dot before the title,
   which is extra bold (800). Screen readers hear "Unread". Settled and scheduled sessions never show
