@@ -226,7 +226,7 @@ export class WorkflowWatches {
       // send() writes the message before awaiting the agent. This marker prevents duplicate
       // notifications if the server restarts between sending and recording delivery.
       if (!this.app.events.read(entry.sessionId, 0).some(e => e.body.type === 'userMessage' && e.body.messageId === messageId)) {
-        await this.app.runtime.send(entry.sessionId, text, messageId, [], true);
+        await this.app.runtime.send(entry.sessionId, text, messageId, [], true, 'workflowWatch');
       }
       this.app.events.flushWrites();
       this.save({ ...entry, notify: false });

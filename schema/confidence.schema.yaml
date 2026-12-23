@@ -589,7 +589,17 @@ $defs:
       attachments:
         type: array
         items: {$ref: '#/$defs/Attachment'}
+      source:
+        $ref: '#/$defs/UserMessageSource'
     required: [type, messageId, text]
+
+  UserMessageSource:
+    type: string
+    description: >-
+      Set on a userMessage that Confidence wrote to the agent, not the user: `workflowWatch` is a
+      finished workflow watch's result. Clients leave these out of the chat and the session
+      preview. Absent for the user's own messages.
+    enum: [workflowWatch]
 
   TextDeltaEvent:
     type: object

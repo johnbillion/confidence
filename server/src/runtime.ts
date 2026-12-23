@@ -1,6 +1,6 @@
 // Runs agents for sessions: turns, steering and queueing, stop and force stop, approvals,
 // config changes, agent switches by replay, settling and forking.
-import type { AgentConfig, Attachment, EventBody, Session, StoredEvent, TurnOutcome, UsageLimitHit } from './generated/protocol.ts';
+import type { AgentConfig, Attachment, EventBody, Session, StoredEvent, TurnOutcome, UsageLimitHit, UserMessageSource } from './generated/protocol.ts';
 import { promptWithAttachments } from './attachments.ts';
 import type { EventLog } from './db/eventlog.ts';
 import type { SessionRecord, Store } from './db/store.ts';
@@ -287,14 +287,23 @@ export class Runtime {
   /**
    * Sends a message: starts a turn, steers the running one, or queues it. `queue` skips steering.
    * The event keeps the user's text; the agent also gets the paths of any attached files.
+   * `source` marks a message Confidence wrote, which clients don't show as the user's.
    */
-  async send(sessionId: string, text: string, messageId: string, attachments: Attachment[] = [], queue = false): Promise<'started' | 'steered' | 'queued'> {
+  async send(
+    sessionId: string,
+    text: string,
+    messageId: string,
+    attachments: Attachment[] = [],
+    queue = false,
+    source?: UserMessageSource,
+  ): Promise<'started' | 'steered' | 'queued'> {
     const session = this.session(sessionId);
     if (session.trashedAt) throw new OpError('invalid_input', 'This session is in the trash. Restore it first.');
     const run = this.run(sessionId);
     const files = attachments.length ? { attachments } : {};
     const prompt = promptWithAttachments(text, attachments);
     const queued: QueuedMessage = { text: prompt, messageId, ...files };
+    const event = { ...files, ...(source ? { source } : {}) };
     if (run.settleAfterTurn) {
       run.settleAfterTurn = false;
       this.emit(sessionId, { type: 'reopened' });
@@ -302,7 +311,7 @@ export class Runtime {
     }
     if (run.turnActive) {
       if (!queue && run.adapter?.canSteer && !session.nextConfig) {
-        this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered', ...files });
+        this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered', ...event });
         try {
           await run.adapter.steer(prompt, messageId, attachments.length ? attachments : undefined);
           return 'steered';
@@ -312,11 +321,11 @@ export class Runtime {
           return 'queued';
         }
       }
-      this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'queued', ...files });
+      this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'queued', ...event });
       run.queue.push(queued);
       return 'queued';
     }
-    this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'started', ...files });
+    this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'started', ...event });
     run.turnActive = true; // claimed now; the turn starts below
     run.chain = run.chain.then(() => this.startTurn(sessionId, run, queued)).catch(() => {});
     await run.chain;
@@ -326,6 +335,8 @@ export class Runtime {
   private async startTurn(sessionId: string, run: Run, { text, messageId, attachments }: QueuedMessage): Promise<void> {
     let session = this.session(sessionId);
     if (session.status === 'settled') this.emit(sessionId, { type: 'notice', level: 'info', text: 'Session reopened' });
+    // Set before the agent starts, which can take seconds, so the session doesn't look finished meanwhile.
+    this.setStatus(sessionId, 'running');
     try {
       session = await this.applyNextConfig(session, run);
       if (!run.adapter) {
@@ -351,7 +362,6 @@ export class Runtime {
       }
       run.turnId = newId('turn-');
       this.emit(sessionId, { type: 'turnStarted', turnId: run.turnId });
-      this.setStatus(sessionId, 'running');
       await run.adapter!.startTurn(prompt, messageId, attachments?.length ? attachments : undefined);
     } catch (e) {
       const message = (e as Error).message;

@@ -453,3 +453,5 @@ At rest, any pending workflow watch keeps the session in CI; finishing or cancel
 one restores other native background work or idle. Pending watches restore CI after a restart
 even when no agent process survived. A completed watch can start its follow-up turn from CI;
 it waits for native background tasks rather than treating its own CI badge as a blocker.
+The result Confidence sends the agent to start that turn isn't shown in the chat or the session
+preview, since the user didn't write it. Only the agent's reply appears.

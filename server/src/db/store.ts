@@ -180,11 +180,11 @@ export class Store {
   }
 
   sessionPreview(s: Session): { lastPrompt?: string; activity: string } {
-    const prompt = this.db.prepare("SELECT substr(json_extract(body, '$.text'), 1, 200) AS text FROM events WHERE session_id = ? AND json_extract(body, '$.type') = 'userMessage' ORDER BY sequence DESC LIMIT 1").get(s.id) as { text?: string } | undefined;
+    const prompt = this.db.prepare("SELECT substr(json_extract(body, '$.text'), 1, 200) AS text FROM events WHERE session_id = ? AND json_extract(body, '$.type') = 'userMessage' AND json_extract(body, '$.source') IS NULL ORDER BY sequence DESC LIMIT 1").get(s.id) as { text?: string } | undefined;
     const compact = (text: string, max = 100) => text.replace(/\s+/g, ' ').trim().slice(0, max);
     let activity = ({ idle: 'Finished', waiting: 'Waiting for your answer', background: 'Waiting on background work', ci: 'Waiting for CI checks', settled: 'Settled', error: 'Turn failed', scheduled: 'Scheduled to start', running: 'Working…' })[s.status];
     if (s.status === 'running') {
-      const row = this.db.prepare("SELECT json_extract(body, '$.type') AS type, json_extract(body, '$.name') AS name, substr(json_extract(body, '$.title'), 1, 100) AS title, substr(json_extract(body, '$.text'), 1, 100) AS text FROM events WHERE session_id = ? AND json_extract(body, '$.type') IN ('toolCall', 'toolResult', 'message', 'turnStarted') ORDER BY sequence DESC LIMIT 1").get(s.id) as { type: string; name?: string; title?: string; text?: string } | undefined;
+      const row = this.db.prepare("SELECT json_extract(body, '$.type') AS type, json_extract(body, '$.name') AS name, substr(json_extract(body, '$.title'), 1, 100) AS title, substr(json_extract(body, '$.text'), 1, 100) AS text FROM events WHERE session_id = ? AND json_extract(body, '$.type') IN ('toolCall', 'toolResult', 'message', 'turnStarted', 'turnEnded') ORDER BY sequence DESC LIMIT 1").get(s.id) as { type: string; name?: string; title?: string; text?: string } | undefined;
       if (row?.type === 'toolCall') {
         const name = row.name ?? '';
         activity = /read|glob|grep/i.test(name) ? 'Reading files' : /edit|write|patch/i.test(name) ? 'Editing files' : /search/i.test(name) ? 'Searching the web' : /bash|shell|exec/i.test(name) ? /test|pytest|vitest/i.test(row.title ?? '') ? 'Running tests' : 'Running a command' : `Using ${name.replace(/^mcp__/, '').replaceAll('__', ': ').replaceAll('_', ' ')}`;
