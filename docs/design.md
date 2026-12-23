@@ -289,3 +289,5 @@ Connection and version banners run full width under the top bar, as today:
   for switches and inputs.
 
 The reference mockups are in `docs/mockups/modern-design.html`, option A.
+
+Each fenced code block has a keyboard-accessible Copy button above its contents. It copies the code without fences or the language label and announces success or failure.
