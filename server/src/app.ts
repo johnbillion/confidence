@@ -226,7 +226,7 @@ export class App {
     return c;
   }
 
-  /** Codex and ACP agents never ask before running a tool, so their sessions do not get the settings tools. */
+  /** Codex and ACP sessions do not get the settings tools. */
   settingsToolsAllowed(s: SessionRecord): boolean {
     return s.config.agent !== 'codex' && !s.config.agent.startsWith('acp:');
   }
