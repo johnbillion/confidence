@@ -66,8 +66,17 @@ export function MediaPreview({ source, name, mimeType, fallback }: { source: Med
   );
 }
 
-/** The image full screen, in a native modal dialog: Escape, the close button or a tap anywhere closes it. */
+/** The image full screen. It fills the viewer, so a tap anywhere closes it. */
 function MediaViewer({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
+  return (
+    <Viewer label={name} testid="media-viewer" onClose={onClose}>
+      <img src={url} alt={name} onClick={onClose} />
+    </Viewer>
+  );
+}
+
+/** Content full screen on a dark backdrop, in a native modal dialog: Escape, the close button or a tap outside the content closes it. */
+export function Viewer({ label, testid, onClose, children }: { label: string; testid: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -77,19 +86,19 @@ function MediaViewer({ url, name, onClose }: { url: string; name: string; onClos
   return (
     <dialog
       class="media-viewer"
-      data-testid="media-viewer"
+      data-testid={testid}
       ref={ref}
-      aria-label={name}
+      aria-label={label}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
-      onClick={onClose}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <img src={url} alt={name} />
       <button type="button" class="icon-button media-viewer-close" aria-label="Close" onClick={onClose}>
         <Icon name="close" size={24} />
       </button>
+      {children}
     </dialog>
   );
 }

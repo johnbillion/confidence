@@ -2,8 +2,8 @@
 // tables and rules. It builds Preact elements, never HTML strings, so message text can't inject markup.
 import type { ComponentChildren, JSX } from 'preact';
 import { useState } from 'preact/hooks';
-import { copyText, Dialog } from './common.tsx';
-import { LocalMedia, localMediaPath } from './media.tsx';
+import { copyText } from './common.tsx';
+import { LocalMedia, localMediaPath, Viewer } from './media.tsx';
 
 function CodeBlock({ text }: { text: string }) {
   const [result, setResult] = useState('');
@@ -70,10 +70,9 @@ function MarkdownTable({ header, rows }: { header: string[]; rows: string[][] })
   return <div class="md-table-block">
     <button type="button" class="text-button" aria-label="Maximise table" onClick={() => setExpanded(true)}>Maximise table</button>
     <div class="md-table">{table}</div>
-    {expanded && <Dialog title="Table" testid="expanded-table" onDismiss={() => setExpanded(false)}
-      actions={<button type="button" class="text-button" onClick={() => setExpanded(false)}>Close</button>}>
+    {expanded && <Viewer label="Table" testid="expanded-table" onClose={() => setExpanded(false)}>
       <div class="md-table md-table-expanded">{table}</div>
-    </Dialog>}
+    </Viewer>}
   </div>;
 }
 

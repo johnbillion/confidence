@@ -387,7 +387,7 @@ The reference mockups are in `docs/mockups/modern-design.html`, option A.
 
 Each fenced code block has a keyboard-accessible Copy button above its contents. It copies the code without fences or the language label and announces success or failure.
 
-Markdown tables have a Maximise table button. It opens the table in a full-window modal with horizontal and vertical scrolling, a Close button, and Escape and backdrop dismissal.
+Markdown tables have a Maximise table button. It opens the table in the same viewer as a full-screen image: a 90% black backdrop with a round close button at the top end. The table sits below the button in a centred `surfaceContainerLowest` panel with a 1 `outlineVariant` border, 12 radius and 12 padding, at least 12 from the window's edges. The panel is as big as the table needs and scrolls both ways when the table doesn't fit. Escape or a tap on the backdrop closes it; a tap on the table doesn't.
 
 Unsent session rows show Draft in place of a date and offer Discard with confirmation in their menu. Existing sessions with unsent text or attachments show Draft beside their date, preserving the session’s status tag.
 
