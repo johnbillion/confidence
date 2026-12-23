@@ -1,0 +1,196 @@
+name: Release
+
+# Builds the server, the Android app and the macOS app for a tag and attaches them to a draft
+# release. Releases are immutable once published, so every asset goes on while it is a draft.
+on:
+  push:
+    tags:
+      - '**'
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version from the tag
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - name: Read the version
+        id: version
+        run: |
+          version="${TAG#v}"
+          if [[ ! "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::The tag $TAG isn't a version like v1.2.3 or v1.2.3-beta.1"
+            exit 1
+          fi
+          # Android and macOS need a whole number that goes up with each release.
+          code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ github.ref_name }}
+
+  server:
+    name: Server (${{ matrix.arch }})
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read # Needed to clone the repo.
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          # node-pty and the Claude agent SDK's bundled binary are built for one platform. The
+          # names match `uname -m`, so the README's download command can use it.
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Build the web app
+        run: npm run build
+      - name: Package the server
+        run: .github/scripts/package-server.sh "confidence-server-linux-$ARCH.tar.gz"
+        env:
+          ARCH: ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: server-${{ matrix.arch }}
+          path: confidence-server-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android app
+    needs: version
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read # Needed to clone the repo.
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v4.0.4
+      # No cache, so a release never uses one written by another run.
+      - uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          cache-disabled: true
+      - name: Build the signed APK
+        run: |
+          base64 --decode <<< "$KEYSTORE_BASE64" > "$CONFIDENCE_KEYSTORE"
+          ./gradlew :app:assembleRelease -Pconfidence.versionName="$VERSION" -Pconfidence.versionCode="$CODE"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/confidence-android.apk"
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          CODE: ${{ needs.version.outputs.code }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CONFIDENCE_KEYSTORE: ${{ runner.temp }}/release.jks
+          CONFIDENCE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CONFIDENCE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CONFIDENCE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: android
+          path: ${{ runner.temp }}/confidence-android.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS app
+    needs: version
+    runs-on: macos-26
+    environment: release
+    permissions:
+      contents: read # Needed to clone the repo.
+    timeout-minutes: 45
+    env:
+      KEYCHAIN: ${{ runner.temp }}/release.keychain-db
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up a keychain with the signing certificate and notary credentials
+        run: |
+          keychain_password=$(uuidgen)
+          security create-keychain -p "$keychain_password" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$keychain_password" "$KEYCHAIN"
+          base64 --decode <<< "$CERTIFICATE_BASE64" > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          xcrun notarytool store-credentials confidence-notary --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --keychain "$KEYCHAIN"
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+      - name: Build, sign and notarize the app
+        run: |
+          macos/scripts/release.sh
+          mv macos/build/release/Confidence.zip "$RUNNER_TEMP/confidence-macos.zip"
+        env:
+          CONFIDENCE_VERSION: ${{ needs.version.outputs.version }}
+          CONFIDENCE_BUILD: ${{ needs.version.outputs.code }}
+          CONFIDENCE_NOTARY_KEYCHAIN: ${{ runner.temp }}/release.keychain-db
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: macos
+          path: ${{ runner.temp }}/confidence-macos.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Draft release
+    needs: [version, server, android, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # Needed to create the release and upload its assets.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create the draft release with the assets
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # A re-run replaces the assets on the draft. A published release can't be changed.
+            gh release upload "$TAG" assets/* --clobber
+          else
+            prerelease=()
+            [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$TAG" assets/* --draft --verify-tag --generate-notes --title "$TAG" "${prerelease[@]}"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
