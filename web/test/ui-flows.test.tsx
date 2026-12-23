@@ -1275,6 +1275,11 @@ await run('background work has a distinct row shape, explicit label and explanat
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
 });
 
+await run('session rows show bounded prompt and activity previews',async(t)=>{
+ await home(t);t.server.sessions.set('preview',{id:'preview',title:'API work',status:'running',config:{agent:'fake'},createdAt:1,lastActivityAt:1,lastSequence:0,lastPrompt:'Build a health endpoint',activity:'Running tests'});t.server.announceChanged('sessions');
+ const preview=await eventually(()=>byTestId('session-preview'));assert.ok(preview.textContent?.includes('Build a health endpoint'));assert.ok(preview.textContent?.includes('Running tests'));assert.equal(preview.children.length,2);
+});
+
 await run('search cards show query, mode, safe linked titles and Markdown summary outside the summary',async(t)=>{
  await startSession('search docs');await said('search docs');const id=[...t.server.sessions.keys()][0]!;
  t.server.emit(id,{type:'toolCall',itemId:'search',name:'WebSearch',title:'Preact hooks',searchMode:'Only preactjs.com'});

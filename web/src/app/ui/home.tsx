@@ -421,6 +421,10 @@ export function SessionRow({
             {showProject && <ProjectIcon project={p} size={14} fallback={false} />}
             {showProject ? `${p?.name ?? 'No project'} · ${rowTime}` : rowTime}
           </small>
+          <span class="session-preview" data-testid="session-preview">
+            <span class="ellipsis" title={s.lastPrompt ?? unsent?.text ?? ''}>{s.lastPrompt ? `You: ${s.lastPrompt}` : unsent ? 'Unsent draft' : 'No prompt yet'}</span>
+            <span class="ellipsis muted" title={s.activity ?? sessionStatusPhrase(s, draft)}>{s.activity ?? sessionStatusPhrase(s, draft)}</span>
+          </span>
         </span>
         {/* Unsettled is the common case and the green check already says it, so its tag is for screen readers only. */}
         <span class={!draft && !unsent && s.status === 'idle' ? 'sr-only' : 'status-tag'}>{sessionStatusLabel(s, draft, !!unsent)}</span>

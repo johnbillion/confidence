@@ -189,6 +189,10 @@ export type Session = {
   lastActivityAt: number;
   /** Latest user interaction, excluding agent activity and automatic scheduled runs. */
   lastInteractedAt?: number;
+  /** Compact latest user prompt for session list previews. */
+  lastPrompt?: string;
+  /** Short current activity summary; never raw tool output or reasoning. */
+  activity?: string;
   /** Pinned sessions stay above unpinned sessions in lists. */
   pinned?: boolean;
   lastSequence: number;
@@ -1714,6 +1718,14 @@ export const schemaTypes: Record<string, unknown> = {
       "lastInteractedAt": {
         "type": "integer",
         "description": "Latest user interaction, excluding agent activity and automatic scheduled runs."
+      },
+      "lastPrompt": {
+        "type": "string",
+        "description": "Compact latest user prompt for session list previews."
+      },
+      "activity": {
+        "type": "string",
+        "description": "Short current activity summary; never raw tool output or reasoning."
       },
       "pinned": {
         "type": "boolean",
