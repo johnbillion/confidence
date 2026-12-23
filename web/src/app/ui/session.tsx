@@ -792,7 +792,7 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
           <details class={`tool${item.isError ? ' tool-error' : ''}`} data-testid="tool">
             <summary class="tool-head">
               {/* A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes. */}
-              <span class="tool-state">{!item.done ? <span class="spinner" /> : item.isError ? <Icon name="error" size={16} /> : <span class="tool-dot" />}</span>
+              <span class="tool-state">{!item.done ? (item.name === 'WebSearch' || item.name === 'webSearch' ? <Icon name="search" size={16} class="search-waiting" /> : <span class="spinner" />) : item.isError ? <Icon name="error" size={16} /> : <span class="tool-dot" />}</span>
               <span class="ellipsis">
                 <ToolName name={item.name} title={item.title} />
               </span>

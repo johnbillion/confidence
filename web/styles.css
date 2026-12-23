@@ -1295,6 +1295,15 @@ button.filter-chip:hover {
   vertical-align: -2px;
 }
 
+.search-waiting {
+  animation: search-pan 1.6s ease-in-out infinite;
+}
+
+@keyframes search-pan {
+  0%, 100% { transform: translateX(-2px); }
+  50% { transform: translateX(2px); }
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -1303,7 +1312,8 @@ button.filter-chip:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .shake,
-  .spinner {
+  .spinner,
+  .search-waiting {
     animation-duration: 0s;
   }
   .swipe,
