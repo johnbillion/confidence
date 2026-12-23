@@ -2110,6 +2110,20 @@ button.media-thumb img {
   max-height: 320px;
 }
 
+/* Wraps rather than using fixed columns, because the images have different shapes. */
+.media-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 6px;
+}
+
+.media-grid > :is(.media-thumb, .media-video) {
+  margin-top: 0;
+}
+
 .media-inline {
   display: inline-block;
   max-width: 100%;

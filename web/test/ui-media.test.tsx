@@ -79,6 +79,17 @@ await run('images from tool results show under the tool', async (t) => {
   assert.ok(img.closest('.row')?.querySelector('[data-testid="tool"]'), 'in the tool row');
 });
 
+await run('images from successive tool calls share one grid', async (t) => {
+  const sessionId = await openSession(t);
+  for (const id of ['one', 'two']) {
+    t.server.attachmentData.set(id, { name: `${id}.png`, mimeType: 'image/png', data: PNG });
+    t.server.emit(sessionId, { type: 'toolCall', itemId: id, name: 'Read', title: `/${id}.png` });
+    t.server.emit(sessionId, { type: 'toolResult', itemId: id, images: [{ id, name: `${id}.png`, mimeType: 'image/png', size: 8, path: `/a/${id}.png` }] });
+  }
+  await eventually(() => assert.equal(allTestIds('media-image').length, 2));
+  assert.equal(byTestId('media-grid').querySelectorAll('[data-testid="media-image"]').length, 2);
+});
+
 await run("Markdown images and links to the server's files show inline, other paths stay text", async (t) => {
   const sessionId = await openSession(t);
   t.server.fileData.set('/home/me/app/home.png', { mimeType: 'image/png', data: PNG });

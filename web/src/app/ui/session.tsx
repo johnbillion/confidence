@@ -875,9 +875,13 @@ function Activity({ group }: { group: ActivityGroup }) {
           ))}
         </div>
       </details>
-      {group.media.map((f) => (
-        <MediaPreview key={f.id} source={{ attachmentId: f.id!, mimeType: f.mimeType }} name={f.name} mimeType={f.mimeType} fallback={null} />
-      ))}
+      {group.media.length > 0 && (
+        <div class="media-grid" data-testid="media-grid">
+          {group.media.map((f) => (
+            <MediaPreview key={f.id} source={{ attachmentId: f.id!, mimeType: f.mimeType }} name={f.name} mimeType={f.mimeType} fallback={null} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

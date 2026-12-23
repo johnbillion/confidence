@@ -259,7 +259,8 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
   An image opens full screen on a tap, on a 90% black backdrop with a round close button at the
   top end; Escape or another tap closes it. A video plays in place with the browser's controls.
   Until a file has loaded, and when it can't be shown, a sent file shows its file chip and a
-  Markdown link its text. Other files keep the chip.
+  Markdown link its text. Other files keep the chip. All the tool result images of one activity
+  bubble sit side by side, 8 apart, and wrap into as many rows as the chat's width needs.
 - **File changes:** a row in the activity bubble, "Changed n files", that opens to one monospace
   line per file.
 - **Plan:** in the activity bubble, "Plan" and "done of total", a progress bar, then the entries.
