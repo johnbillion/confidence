@@ -61,6 +61,8 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
+          # No cache, so a release never uses one written by another run.
+          package-manager-cache: false
       - run: npm ci
       - name: Build the web app
         run: npm run build
@@ -127,8 +129,6 @@ jobs:
     permissions:
       contents: read # Needed to clone the repo.
     timeout-minutes: 45
-    env:
-      KEYCHAIN: ${{ runner.temp }}/release.keychain-db
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -147,6 +147,7 @@ jobs:
           xcrun notarytool store-credentials confidence-notary --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
             --password "$APPLE_APP_PASSWORD" --keychain "$KEYCHAIN"
         env:
+          KEYCHAIN: ${{ runner.temp }}/release.keychain-db
           CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
