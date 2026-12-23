@@ -444,7 +444,10 @@ await run("settling a working session from a row's menu asks first", async (t) =
 
   // Right-clicking the row opens the same menu.
   fireEvent.contextMenu(byTestId('session-row'));
-  fireEvent.click(await eventually(() => within(byTestId('context-menu')).getByTestId('row-settle')));
+  const menu = await eventually(() => within(byTestId('context-menu')));
+  assert.deepEqual(menu.getAllByRole('menuitem').filter((i) => !i.querySelector('svg')).map((i) => i.textContent), []);
+  assert.ok(menu.getByTestId('row-delete').classList.contains('danger'));
+  fireEvent.click(menu.getByTestId('row-settle'));
   await eventually(() => byTestId('settle-confirm-yes'));
   fireEvent.click(byTestId('settle-confirm-yes'));
   await eventually(() => assert.equal([...t.server.sessions.values()][0]!.status, 'settled'));
