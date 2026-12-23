@@ -53,9 +53,9 @@ function fakeUsage(now: number): AgentUsage {
   return {
     readAt: now,
     windows: [
-      { period: 'periodic', percent: 42, resetsAt: now + 2 * hour },
-      { period: 'weekly', percent: 18, resetsAt: now + 80 * hour },
-      { period: 'weekly', percent: 91, resetsAt: now + 80 * hour, label: 'Large', models: ['fake-large', 'fake-large-2-0'] },
+      { period: 'periodic', percent: 42, resetsAt: now + 2 * hour, durationMs: 5 * hour },
+      { period: 'weekly', percent: 18, resetsAt: now + 80 * hour, durationMs: 168 * hour },
+      { period: 'weekly', percent: 91, resetsAt: now + 80 * hour, durationMs: 168 * hour, label: 'Large', models: ['fake-large', 'fake-large-2-0'] },
     ],
   };
 }

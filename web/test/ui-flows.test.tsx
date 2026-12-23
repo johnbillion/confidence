@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { Network } from '../src/core/platform.ts';
 import { operations, PROTOCOL_VERSION, type OperationName, type ScheduleInput } from '../src/core/protocol.ts';
 import { sessionLinkText } from '../src/core/links.ts';
+import { screenPath } from '../src/app/ui/context.ts';
+import { openLink } from '../src/app/native.ts';
 import { browserRouter } from '../src/app/ui/app.tsx';
 import { absent, allTestIds, byTestId, eventually, gone, run, settle, type, type Launched } from './ui.tsx';
 
@@ -84,6 +86,26 @@ await run('an unsent new session is kept as a draft', async (t) => {
   back();
   await eventually(() => screen.getByText(/Unsettled/));
   absent(screen.queryByText(/Draft/), 'Draft');
+  assert.equal(t.server.sessions.size, 1);
+});
+
+await run('shared text opens an unsent draft and can be edited before starting', async (t) => {
+  await home(t);
+  const text = 'Read https://example.com/?a=1&b=2\nThen explain + # details';
+  openLink(`confidence://new?text=${encodeURIComponent(text)}`, {
+    pair: () => {}, openSession: () => {},
+    newSession: (initialText) => t.router.open(screenPath({ name: 'newSession', draftId: 'share-draft', initialText })),
+  });
+  await eventually(() => assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, text));
+  assert.equal(t.server.sessions.size, 0);
+  await eventually(() => assert.equal(t.hub.state.servers[0]?.sessionDrafts.get('share-draft')?.text, text));
+  back();
+  await eventually(() => screen.getByText(/Read https:/));
+  fireEvent.click(screen.getByText(/Read https:/));
+  await eventually(() => assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, text));
+  type('message-input', 'Edited shared text');
+  fireEvent.click(byTestId('send'));
+  await said('Edited shared text');
   assert.equal(t.server.sessions.size, 1);
 });
 
@@ -1080,9 +1102,9 @@ await run('models select their agent, show named defaults and account usage once
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
   fireEvent.click(byTestId('agent-menu'));
   const headings = [...document.querySelectorAll('.menu-subheader')].map((el) => el.textContent);
-  assert.deepEqual(headings, ['Claude · 42% session · 18% week', 'Codex · 5% week']);
+  assert.deepEqual(headings, ['Claude · 58% session left · 82% week left', 'Codex · 95% week left']);
   assert.ok(screen.getByRole('menuitem', { name: /Default \(Sonnet 5.6\)/ }));
-  assert.ok(screen.getByRole('menuitem', { name: /Opus 5.6.*Security.*23% week/ }));
+  assert.ok(screen.getByRole('menuitem', { name: /Opus 5.6.*Security.*77% week left/ }));
   assert.ok(!screen.queryByRole('menuitem', { name: 'Claude' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'GPT-5' }));
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Codex · GPT-5/));
@@ -1091,27 +1113,59 @@ await run('models select their agent, show named defaults and account usage once
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
 });
 
-await run('home shows each agent’s usage, with reset times, and reads it again when a turn ends', async (t) => {
+await run('home shows each agent’s usage left and its pace, with reset times, and reads it again when a turn ends', async (t) => {
   await home(t);
   await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));
   const entries = () => allTestIds('usage-entry').map((e) => e.querySelector('summary')!.textContent);
-  assert.deepEqual(entries(), ['Claude42%Session18%Week', 'Codex5%Week']);
+  assert.deepEqual(entries(), ['Claude58%Session82%Week', 'Codex95%Week']);
   const claude = allTestIds('usage-entry')[0]!;
   assert.ok(claude.classList.contains('usage-brand-claude'));
-  assert.equal(claude.querySelector('.usage-progress')!.getAttribute('stroke-dasharray'), '42 100');
-  assert.equal(claude.querySelector('.usage-window')!.getAttribute('aria-label'), 'Session: 42% used');
+  assert.equal(claude.querySelector('.usage-progress')!.getAttribute('stroke-dasharray'), '58 100');
+  // 3 of the session's 5 hours are gone, so 42% used is under pace.
+  assert.equal(claude.querySelector('.usage-window')!.getAttribute('aria-label'), 'Session: 58% left, under pace');
+  assert.equal(claude.querySelectorAll('.usage-pace').length, 2);
   assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-brand-codex'));
   const lines = [...claude.querySelectorAll('li')].map((l) => l.textContent ?? '');
   assert.equal(lines.length, 3);
-  assert.match(lines[0]!, /^Session: 42%, resets /);
-  assert.match(lines[2]!, /^Opus week: 23%$/);
+  assert.match(lines[0]!, /^Session: 58% left, under pace, resets /);
+  // No reset time or length, so no pace.
+  assert.match(lines[2]!, /^Opus week: 77% left$/);
 
   t.server.codexWeek = 95;
   await startSession('use some more');
   await said('use some more');
   back();
-  await eventually(() => assert.equal(entries()[1], 'Codex95%Week'));
-  assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-near'));
+  await eventually(() => assert.equal(entries()[1], 'Codex5%Week'));
+  const codex = allTestIds('usage-entry')[1]!;
+  assert.ok(codex.classList.contains('usage-near'));
+  assert.equal(codex.querySelector('.usage-window')!.getAttribute('aria-label'), 'Week: 5% left, over pace');
+});
+
+await run('an agent update shows above the usage, installs on request, and says why it failed', async (t) => {
+  await home(t);
+  await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));
+  gone('agent-update');
+  t.server.codexUpdate = { installed: '0.178.0', latest: '0.180.0', state: 'available' };
+  t.server.announceChanged('agents');
+  await eventually(() => assert.match(byTestId('agent-update').textContent ?? '', /Codex 0\.180\.0 is available.*Installed: 0\.178\.0/));
+  assert.equal(byTestId('usage-bar').firstElementChild!.getAttribute('data-testid'), 'agent-update');
+
+  fireEvent.click(byTestId('agent-update-button'));
+  await eventually(() => assert.match(byTestId('agent-update').textContent ?? '', /Updating Codex to 0\.180\.0…/));
+  gone('agent-update-button');
+  await eventually(() => assert.equal(t.server.codexUpdate?.state, 'updating'));
+
+  t.server.finishCodexUpdate('codex update failed: permission denied');
+  await eventually(() => assert.match(byTestId('agent-update').textContent ?? '', /Codex 0\.180\.0 didn’t install.*permission denied/));
+  assert.ok(byTestId('agent-update').classList.contains('agent-update-failed'));
+  assert.equal(byTestId('agent-update-button').textContent, 'Try again');
+
+  fireEvent.click(byTestId('agent-update-button'));
+  await eventually(() => assert.match(byTestId('agent-update').textContent ?? '', /Updating Codex/));
+  await eventually(() => assert.equal(t.server.codexUpdate?.state, 'updating'));
+  t.server.finishCodexUpdate();
+  await eventually(() => gone('agent-update'));
+  assert.equal(allTestIds('usage-entry').length, 2);
 });
 
 await run('a turn that hits a usage limit offers to resume when usage resets', async (t) => {

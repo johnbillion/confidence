@@ -1,6 +1,7 @@
 import {
   operations,
   PROTOCOL_VERSION,
+  type AgentUpdate,
   type AgentConfig,
   type AgentConfigPatch,
   type AttachmentInput,
@@ -90,6 +91,8 @@ export class FakeServer implements Transport {
   private respondFlag = true;
   /** The fake Codex account's weekly usage, which tests change to see the clients refresh it. */
   codexWeek = 5;
+  /** A newer Codex the hourly check found. Tests end its update with `finishCodexUpdate`. */
+  codexUpdate: AgentUpdate | undefined;
   readonly clock: Clock;
   private readonly latencyMs: number;
 
@@ -115,6 +118,13 @@ export class FakeServer implements Transport {
   /** Existing connections stop answering anything (a half-open socket after sleep); new ones work. */
   silenceExisting() {
     for (const c of this.connections) c.silent = true;
+  }
+
+  /** The Codex update ends: installed, or failed with this error. */
+  finishCodexUpdate(error?: string) {
+    if (!this.codexUpdate) return;
+    this.codexUpdate = error ? { ...this.codexUpdate, state: 'failed', error } : undefined;
+    this.announceChanged('agents');
   }
 
   /** Tells every connection a topic changed, as the real server does after a change the result doesn't carry. */
@@ -662,8 +672,8 @@ export class FakeServer implements Transport {
               { id: 'claude', name: 'Claude', available: true, defaultModel: 'sonnet', usage: {
                   readAt: this.clock.now(),
                   windows: [
-                    { period: 'periodic', percent: 42, resetsAt: this.clock.now() + FAKE_RESET_MS },
-                    { period: 'weekly', percent: 18, resetsAt: this.clock.now() + 80 * 3_600_000 },
+                    { period: 'periodic', percent: 42, resetsAt: this.clock.now() + FAKE_RESET_MS, durationMs: 5 * 3_600_000 },
+                    { period: 'weekly', percent: 18, resetsAt: this.clock.now() + 80 * 3_600_000, durationMs: 168 * 3_600_000 },
                     { period: 'weekly', percent: 23, label: 'Opus', models: ['opus', 'opus-5-5'] },
                   ],
                 }, models: [
@@ -673,12 +683,22 @@ export class FakeServer implements Transport {
                   { id: 'sonnet', name: 'Sonnet 5.6', tier: 'balanced' },
                   { id: 'haiku', name: 'Haiku 5.5', tier: 'fast' },
                 ], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
-              { id: 'codex', name: 'Codex', available: true, defaultModel: 'gpt-5', usage: { readAt: this.clock.now(), windows: [{ period: 'weekly', percent: this.codexWeek, resetsAt: this.clock.now() + 80 * 3_600_000 }] },
-                models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true },
+              { id: 'codex', name: 'Codex', available: true, defaultModel: 'gpt-5', usage: { readAt: this.clock.now(), windows: [{ period: 'weekly', percent: this.codexWeek, resetsAt: this.clock.now() + 80 * 3_600_000, durationMs: 168 * 3_600_000 }] },
+                models: [{ id: 'gpt-5', name: 'GPT-5' }], efforts: ['low', 'medium', 'high'], canSteer: true, canFork: true,
+                ...(this.codexUpdate ? { update: { ...this.codexUpdate } } : {}) },
             ],
           },
           null,
         ];
+      case 'agents.update': {
+        if (i.agent !== 'codex') throw new OpFail('invalid_input', `${String(i.agent)} can't be updated from Confidence`);
+        if (this.codexUpdate && this.codexUpdate.state !== 'updating') {
+          const { error: _error, ...rest } = this.codexUpdate;
+          this.codexUpdate = { ...rest, state: 'updating' };
+          this.announceChanged('agents');
+        }
+        return [this.codexUpdate ? { update: { ...this.codexUpdate } } : {}, null];
+      }
       case 'settings.list':
         return [
           {

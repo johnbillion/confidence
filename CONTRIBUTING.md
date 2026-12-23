@@ -101,7 +101,8 @@ CONFIDENCE_TEST_MODE=1 CONFIDENCE_DATA_DIR=/tmp/confidence-dev node server/bin/c
 The fake agent streams back what you send. A prompt that starts with `script:` followed by a JSON
 list of steps controls exactly what it does, for example
 `script:[{"text":"Hello","chunks":3},{"approval":"rm -rf build"},{"hang":true}]`. Steps are listed
-in `server/src/agents/fake.ts`.
+in `server/src/agents/fake.ts`. The fake agent also always has an update to 1.1.0, which takes 3
+seconds to install, to try the Update button with.
 
 ### Server details
 
@@ -140,6 +141,8 @@ in `server/src/agents/fake.ts`.
   directly with no Claude process.
 - `test/codex.test.ts`: the Codex adapter's thread titles, with a fake app-server.
 - `test/model-tiers.test.ts`: the tier each Claude and Codex model is listed under.
+- `test/agent-updates.test.ts`: reading and comparing agent versions, the hourly update check, and
+  running an update (one at a time, failures and retries), with fake updaters and a stand-in CLI.
 - `test/project-icon.test.ts`: finding a project's icon in its folder.
 - `test/schedule.test.ts`: next-run times for repeats (daylight saving changes, short months,
   chosen weekdays, missed runs), and the scheduler with a fake clock: a scheduled start, a new
@@ -310,10 +313,24 @@ rather than over SSH).
 
 ## Screenshots in pull requests
 
-Every pull request that changes how something looks gets screenshots of each changed screen in its
-description, not in a comment. Show the new state, and the old one next to it when the change is
-subtle. Every client runs the same web app, so one set of screenshots from the web app is enough,
-plus the Tauri app on Android or the Mac when the change is in something only it shows.
+This is required, not optional. Every pull request that changes how something looks gets
+screenshots of each changed screen in its description, not in a comment. Sessions keep leaving
+them out, so treat this as a step of opening the pull request, not something to do if there is
+time. A pull request with a visual change and no screenshots isn't finished, so don't report it as
+ready until they're in.
+
+A visual change is any change to what a screen, a notification, a menu, a shortcut, an icon or a
+piece of text in the UI looks like or says, however small, including small changes to CSS or
+wording. Native-only UI counts too: Android notifications and launcher shortcuts, and the Mac's
+Dock menu and menu bar.
+
+Show the new state, and the old one next to it when the change is subtle. Every client runs the
+same web app, so one set of screenshots from the web app is enough, plus the Tauri app on Android
+or the Mac when the change is in something only it shows.
+
+If you can't take them (no emulator, no disk space, a step fails), don't open the pull request
+without saying so. Put a "Screenshots" heading in the description that says which screens changed
+and why there are no screenshots yet, and tell the user in your reply. Add them as soon as you can.
 
 ### Web
 
