@@ -2119,3 +2119,5 @@ button.filter-chip:hover {
 .dialog:has(.md-table-expanded) .dialog-content { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
 .dialog:has(.md-table-expanded) .dialog-body { flex: 1; min-height: 0; overflow: auto; }
 .md-table-expanded { height: 100%; }
+.md-table-expanded table { width: max-content; min-width: 100%; }
+.md-table-expanded th, .md-table-expanded td { white-space: nowrap; }
