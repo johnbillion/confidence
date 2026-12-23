@@ -148,8 +148,8 @@ a message, Shift-Return adds a line, and right-clicking a session or project sho
 ## Use the web app
 
 Open the server's `tailscale serve` address, for example `https://box.tail1234.ts.net/` (add the
-port if it isn't 443), in a browser on a device in your tailnet. It works in the latest Chrome,
-Firefox and Safari.
+port if it isn't 443), in a browser on a device in your tailnet. It supports the latest stable Chrome,
+Edge, Firefox and Safari. Keep your browser updated; older releases are not supported.
 
 The web app connects to the server it came from on its own, with no pairing step. To add another
 server, go to Settings, then Add another server, and paste the link from `confidence pair` or the

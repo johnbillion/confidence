@@ -695,7 +695,7 @@ Every client runs the web app. This section covers what differs in a browser and
 | Terminal | Same as Android: plain text with escape codes stripped, fixed 80×40, a one-line command box with Ctrl-C, Tab and ↑ buttons. |
 | Chat scrolling | Same as Android. |
 | Attachments | Same limits as Android (10 files, 10 MB): file picker, paste, and drag and drop. |
-| Native elements | Native HTML elements where one exists, rather than a `div` with ARIA roles: `<dialog>` with `showModal()` for every dialog, `<progress>` for progress bars. Menus stay a `div` for now: the popover API would need CSS anchor positioning to sit beside the button, and happy-dom, which runs the screen tests, has no popover support. Tabs have no native element. |
+| Native elements | Native HTML elements where one exists, rather than a `div` with ARIA roles: `<dialog>` with `showModal()` for every dialog, `<progress>` for progress bars. Menus use native popovers and CSS anchor positioning; happy-dom screen tests use a test-only API shim, with browser behavior covered in Chromium. Tabs have no native element. |
 | Tests | Node's test runner. The sync core plays every file in `scenarios/`; the screens are tested with happy-dom and `@testing-library/preact`, in `ui-flows.test.tsx`, `ui-pairing.test.tsx` and `ui-native.test.tsx`. All of it runs in CI. |
 
 **Status**
@@ -731,7 +731,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] UI tests with happy-dom for the main flows and pairing, as the Android app's `FlowsTest` and `PairingTest` had (chat scrolling needs real layout, so it is checked by hand)
 1. [x] README and CONTRIBUTING: use, build and test the web app
 1. [x] Native HTML elements where one exists: every dialog is a `<dialog>` opened with `showModal()`, and the plan card's progress bar is a `<progress>`
-1. Tracked in [Use native popovers for menus when supported by screen tests](https://github.com/johnbillion/confidence/issues/105).
+1. [x] Menus use native popovers and CSS anchor positioning directly; production has no legacy fallback. Real-browser tests cover top-layer behavior and dismissal. See [#105](https://github.com/johnbillion/confidence/issues/105).
 1. Tracked in [Verify the web app in Chrome, Firefox and Safari over Tailscale Serve](https://github.com/johnbillion/confidence/issues/106).
 
 ## Tauri apps
@@ -787,6 +787,12 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. Tracked in [Replace the README approval screenshot with a question](https://github.com/johnbillion/confidence/issues/114).
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
 1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
+
+## Browser support
+
+Target the latest stable Chrome, Edge, Firefox and Safari and current WebViews on the supported
+app platforms. Required platform features have no legacy rendering fallback; see the
+[browser support policy](../CONTRIBUTING.md#browser-support) for feature selection and testing.
 
 ## Native web controls
 

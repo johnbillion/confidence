@@ -16,3 +16,38 @@ for (const key of Object.getOwnPropertyNames(window)) {
   if (d) Object.defineProperty(g, key, { ...d, configurable: true });
 }
 g.window = window;
+
+// happy-dom has no popover implementation. This shim models state and dismissal only;
+// browser tests cover the native top layer, anchor positioning and event behavior.
+const popovers = new Set<HTMLElement>();
+const pendingToggles = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+function togglePopover(el: HTMLElement, open: boolean) {
+  if (popovers.has(el) === open) return;
+  if (open) popovers.add(el);
+  else popovers.delete(el);
+  clearTimeout(pendingToggles.get(el));
+  pendingToggles.set(el, setTimeout(() => {
+    const event = new window.Event('toggle');
+    Object.defineProperty(event, 'newState', { value: open ? 'open' : 'closed' });
+    el.dispatchEvent(event as unknown as Event);
+  }, 0));
+}
+Object.assign(window.HTMLElement.prototype, {
+  showPopover(this: HTMLElement) {
+    for (const el of popovers) togglePopover(el, false);
+    togglePopover(this, true);
+  },
+  hidePopover(this: HTMLElement) {
+    togglePopover(this, false);
+  },
+});
+window.document.addEventListener('pointerdown', (event) => {
+  for (const el of popovers) {
+    if (!el.contains(event.target as unknown as Node)) togglePopover(el, false);
+  }
+});
+window.document.addEventListener('keydown', (event) => {
+  if ((event as unknown as KeyboardEvent).key === 'Escape') {
+    for (const el of popovers) togglePopover(el, false);
+  }
+});

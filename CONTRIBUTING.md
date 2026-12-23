@@ -13,6 +13,30 @@ feature is built and tested once, in `web/`. There is no parity between platform
 CI runs the server tests, the web app's build and tests (shared scenarios and screens), and builds
 the Tauri app for Android and the Mac.
 
+## Browser support
+
+Support the latest stable Chrome, Edge, Firefox and Safari, including their Android and iOS
+versions where available. Older releases, ESR releases and embedded browsers outside the
+supported app platforms are not compatibility targets. The Tauri apps target the latest
+supported macOS and Android releases described in [the plan](docs/plan.md); keep the OS and
+Android System WebView current.
+
+Prefer native web platform controls and CSS. Features marked [Baseline Newly available or
+Widely available](https://web.dev/baseline/) may be required directly after checking support in
+the target browsers and app WebViews. Baseline does not replace checking the app's embedded
+engines or testing behavior. Features with limited availability need an explicit support
+decision before becoming required.
+
+Do not add user-agent sniffing, runtime feature probes, polyfills or legacy rendering paths for
+required platform features. Optional capabilities such as camera access, notifications and
+native-shell integrations may still be detected and handle unavailable or denied access.
+
+Test platform behavior in a real browser. When happy-dom lacks a required API, add a small
+test-only shim for screen tests and cover the actual behavior in browser tests; do not change
+production behavior to accommodate the test DOM. CI runs Chromium browser tests. Changes to
+required platform features also need checks in current Firefox and Safari/WebKit and the
+supported app WebViews; record any checks that could not be run.
+
 ## Repository layout
 
 - `server/`: Node and TypeScript server, CLI and MCP server.
