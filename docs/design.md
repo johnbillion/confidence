@@ -283,7 +283,26 @@ Connection and version banners run full width under the top bar, as today:
   least 900 wide has a sidebar (`surfaceContainerLow`, 320 to 400 wide) beside the open screen:
   Active and Settled as a segmented control, the smaller session
   cards without the status tag, and projects as rows. The New session button sits in the sidebar
-  header. Use native HTML elements where one exists, styled with these tokens, rather than a
+  header, beside the view switch.
+- **Views in a wide window:** a segmented switch of three icon buttons (List, Project columns,
+  Status board; `outlineVariant` border, the selected one in `secondaryContainer`) picks the
+  layout, kept per device. List is the sidebar layout above. The other two replace the sidebar
+  with a top bar (title, view switch, New session, Trash, Settings) over the whole window:
+  - **Project columns:** one column (`surfaceContainerLow`, `large` shape, at least 320 wide) for
+    each project with active sessions, side by side and scrolling sideways. The header has the
+    project badge, the name, a count of sessions that need you (waiting tone) and running
+    (running tone), New session in the project, and Fold. The column lists its sessions as the
+    smaller cards, and opening one shows the whole session in place of its card (`surface`, 20
+    radius, 1 `outlineVariant` border), taking the column's spare height. The other cards keep
+    their size. A folded column is a 56-wide rail with the badge, each session's status shape at
+    30, and the name running up the rail.
+  - **Status board:** four lanes, the same as columns: Needs you (waiting and error), Running
+    (running and background), Done, not settled, and Not started (scheduled, drafts and not
+    sent). Each lane head has a dot in its tone and a count. Cards are the smaller cards with the
+    project.
+  - Other screens (and every session, on the board) open in a pane on the right, up to 680 wide,
+    with a Close button.
+- Use native HTML elements where one exists, styled with these tokens, rather than a
   `div` with ARIA roles: `<dialog>` opened with `showModal()` for dialogs (focus, Escape and
   inert background come from the browser), `<progress>` for progress bars, and form controls
   for switches and inputs.

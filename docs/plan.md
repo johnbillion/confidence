@@ -724,6 +724,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] UI tests with happy-dom for the main flows and pairing, as the Android app's `FlowsTest` and `PairingTest` had (chat scrolling needs real layout, so it is checked by hand)
 1. [x] README and CONTRIBUTING: use, build and test the web app
 1. [x] Native HTML elements where one exists: every dialog is a `<dialog>` opened with `showModal()`, and the plan card's progress bar is a `<progress>`
+1. [x] Wide window views, switched from the sidebar or the top bar and kept per device: List (the sidebar), Project columns (a column per project with active sessions, each opening a session in place, folding to a rail), and Status board (lanes for Needs you, Running, Done not settled and Not started, with the open screen in a pane). Narrow windows always use the list
 1. Tracked in [Use native popovers for menus when supported by screen tests](https://github.com/johnbillion/confidence/issues/105).
 1. Tracked in [Verify the web app in Chrome, Firefox and Safari over Tailscale Serve](https://github.com/johnbillion/confidence/issues/106).
 

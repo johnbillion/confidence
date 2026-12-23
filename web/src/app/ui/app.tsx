@@ -24,6 +24,8 @@ import { NewProjectScreen, ProjectScreen, TrashScreen } from './projects.tsx';
 import { NewSessionScreen, SessionScreen } from './session.tsx';
 import { SettingsScreen, UndoHistoryScreen } from './settings.tsx';
 import { TerminalScreen } from './terminal.tsx';
+import { desktopView } from './view-switch.tsx';
+import { WideView } from './views.tsx';
 
 /**
  * Where the app keeps its address. The browser one uses the history and the URL's path; tests use
@@ -219,6 +221,7 @@ function Shell({ router }: { router: Router }) {
 
   const server = currentServer(state);
   const bannerDue = useConnectionBannerDue(server);
+  const view = desktopView(state.prefs);
   if (!state.loaded) return null;
   if (state.servers.length === 0) {
     return (
@@ -233,7 +236,9 @@ function Shell({ router }: { router: Router }) {
     <NavContext.Provider value={nav}>
       <LayoutContext.Provider value={{ wide, depth: stack.length, top }}>
         <BannerDueContext.Provider value={bannerDue}>
-          {wide ? (
+          {wide && view !== 'list' ? (
+            <WideView view={view} top={top} renderScreen={(s) => <ScreenView screen={s} key={screenPath(s)} />} />
+          ) : wide ? (
             <div class="split">
               <aside class="sidebar" data-testid="sidebar">
                 <SidebarContext.Provider value={true}>
