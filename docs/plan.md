@@ -64,7 +64,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 | Agent connections | Claude Agent SDK and `codex app-server` directly; ACP for other agents. |
 | Servers | Built for several servers throughout. With one server (the default) the UI never mentions servers; they appear once a second one is added in client settings. |
 | Hover and focus | In every client, everything clickable has a visible hover state (where the platform has a pointer) and everything focusable has a visible focus state, including custom controls, rows, cards that open, and text fields styled without a border. Anything clickable can also be reached and used from the keyboard. |
-| Visual design | One visual language for every client, in [design.md](design.md): Material 3 Expressive, with session cards tinted by status, a status shape per status, project tiles, tool calls as chips and a pill-shaped message box. It is option A of the mockups in `docs/mockups/modern-design.html`. Android takes its base colours from dynamic colour; macOS and web use the fixed palette in the spec. Status colours, shapes, type and spacing are the same everywhere. |
+| Visual design | One visual language for every client, in [design.md](design.md): Material 3 Expressive, with session cards tinted by status, a status shape per status, project tiles, tool calls as chips and a pill-shaped message box. It is option A of the mockups in `docs/mockups/modern-design.html`. Every client uses the fixed palette in the spec; Android doesn't take colours from the wallpaper. Status colours, shapes, type and spacing are the same everywhere. |
 
 **Status**
 
@@ -775,7 +775,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] Android: Tailscale down is told apart from no network and server down (no VPN, or the server's name doesn't resolve), with an Open Tailscale button that opens the app, or its store page (in the Play Store, else the browser)
 1. [x] Mac: Tailscale down is told apart from no network and server down (no tailnet address on any interface, or the server's name doesn't resolve), with an Open Tailscale button that opens the app, or its download page
 1. [x] Android: launcher shortcuts (New session, then the sessions waiting for you and working)
-1. [x] Android: base colours from the wallpaper (dynamic colour)
+1. [x] Android: base colours from the wallpaper (dynamic colour). Removed: the Android app uses the same fixed purple palette as the web and Mac, so it looks the same everywhere
 1. [x] Android: the splash screen stays up until local data has loaded; content sits clear of the system bars and the keyboard
 1. [x] Pairing and connection text names the device ("on this phone", "on this Mac") instead of always "this computer"
 1. [x] A debug build on the emulator can take the VPN as on (`adb shell setprop debug.confidence.vpn 1`), so it connects to a test server; CONTRIBUTING covers building and running the Tauri app
@@ -824,7 +824,7 @@ app platforms. Required platform features have no legacy rendering fallback; see
 ## Native web controls
 
 1. [x] Settings enums use native selects; scheduled-session dependencies use native radio inputs.
-1. [x] The base palette uses CSS `light-dark()` pairs with `color-scheme: light dark`, preserving system theme selection and Android dynamic-color overrides.
+1. [x] The base palette uses CSS `light-dark()` pairs with `color-scheme: light dark`, preserving system theme selection.
 1. [x] The session screen's More menu has an icon on each item, and Delete is red.
 
 ## Open questions

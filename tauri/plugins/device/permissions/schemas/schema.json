@@ -295,18 +295,6 @@
       "type": "string",
       "oneOf": [
         {
-          "description": "Enables the colors command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-colors",
-          "markdownDescription": "Enables the colors command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the colors command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-colors",
-          "markdownDescription": "Denies the colors command without any pre-configured scope."
-        },
-        {
           "description": "Enables the context_menu command without any pre-configured scope.",
           "type": "string",
           "const": "allow-context-menu",
@@ -511,10 +499,10 @@
           "markdownDescription": "Denies the token command without any pre-configured scope."
         },
         {
-          "description": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-open-url`\n- `allow-shortcuts`\n- `allow-servers`\n- `allow-colors`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`\n- `allow-context-menu`",
+          "description": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-open-url`\n- `allow-shortcuts`\n- `allow-servers`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`\n- `allow-context-menu`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-open-url`\n- `allow-shortcuts`\n- `allow-servers`\n- `allow-colors`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`\n- `allow-context-menu`"
+          "markdownDescription": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-open-url`\n- `allow-shortcuts`\n- `allow-servers`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`\n- `allow-context-menu`"
         }
       ]
     }

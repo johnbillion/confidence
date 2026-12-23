@@ -141,12 +141,6 @@ export class NativeApp {
     if (this.kind === 'android') void this.call('ready').catch(() => {});
   }
 
-  /** The wallpaper's Material colours on Android, as CSS custom properties for light and dark. */
-  async colors(): Promise<{ light: Record<string, string>; dark: Record<string, string> } | null> {
-    if (this.kind !== 'android') return null;
-    return this.call<{ light: Record<string, string>; dark: Record<string, string> }>('colors').catch(() => null);
-  }
-
   /** Asks for permission to notify when it hasn't been asked. Returns whether it is granted. */
   async requestNotifications(): Promise<boolean> {
     const r = await this.call<{ granted: boolean }>('request_notifications').catch(() => null);
@@ -198,16 +192,4 @@ export function nativeApp(): NativeApp | null {
   const kind = nativeKind();
   const t = tauri();
   return kind && t ? new NativeApp(kind, t) : null;
-}
-
-/** Applies the wallpaper's colours (Android's dynamic colour) over the fixed palette. */
-export function applyColors(colors: { light: Record<string, string>; dark: Record<string, string> }, doc: Document) {
-  const block = (vars: Record<string, string>) =>
-    Object.entries(vars)
-      .filter(([k, v]) => /^--[a-z-]+$/.test(k) && /^#[0-9a-fA-F]{6}$/.test(v))
-      .map(([k, v]) => `${k}: ${v};`)
-      .join(' ');
-  const style = doc.createElement('style');
-  style.textContent = `:root { ${block(colors.light)} } @media (prefers-color-scheme: dark) { :root { ${block(colors.dark)} } }`;
-  doc.head.append(style);
 }

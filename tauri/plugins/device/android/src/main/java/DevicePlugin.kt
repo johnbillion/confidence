@@ -233,36 +233,4 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
         ServerUrls.save(context, (0 until list.length()).associate { i -> list.getJSONObject(i).let { it.getString("id") to it.getString("url") } })
         invoke.resolve()
     }
-
-    /** The wallpaper-based Material colour roles the web app uses as CSS custom properties. */
-    @Command
-    fun colors(invoke: Invoke) {
-        val r = context.resources
-        fun scheme(dark: Boolean): JSObject {
-            val out = JSObject()
-            for ((name, light, night) in COLOR_ROLES) {
-                out.put(name, String.format("#%06X", 0xFFFFFF and r.getColor(if (dark) night else light, null)))
-            }
-            return out
-        }
-        invoke.resolve(JSObject().put("light", scheme(false)).put("dark", scheme(true)))
-    }
-
-    private companion object {
-        val COLOR_ROLES = listOf(
-            Triple("--primary", android.R.color.system_primary_light, android.R.color.system_primary_dark),
-            Triple("--on-primary", android.R.color.system_on_primary_light, android.R.color.system_on_primary_dark),
-            Triple("--primary-container", android.R.color.system_primary_container_light, android.R.color.system_primary_container_dark),
-            Triple("--on-primary-container", android.R.color.system_on_primary_container_light, android.R.color.system_on_primary_container_dark),
-            Triple("--secondary-container", android.R.color.system_secondary_container_light, android.R.color.system_secondary_container_dark),
-            Triple("--on-secondary-container", android.R.color.system_on_secondary_container_light, android.R.color.system_on_secondary_container_dark),
-            Triple("--surface", android.R.color.system_surface_light, android.R.color.system_surface_dark),
-            Triple("--on-surface", android.R.color.system_on_surface_light, android.R.color.system_on_surface_dark),
-            Triple("--on-surface-variant", android.R.color.system_on_surface_variant_light, android.R.color.system_on_surface_variant_dark),
-            Triple("--surface-container-lowest", android.R.color.system_surface_container_lowest_light, android.R.color.system_surface_container_lowest_dark),
-            Triple("--surface-container-low", android.R.color.system_surface_container_low_light, android.R.color.system_surface_container_low_dark),
-            Triple("--surface-container-high", android.R.color.system_surface_container_high_light, android.R.color.system_surface_container_high_dark),
-            Triple("--outline-variant", android.R.color.system_outline_variant_light, android.R.color.system_outline_variant_dark),
-        )
-    }
 }
