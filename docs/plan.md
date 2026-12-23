@@ -734,14 +734,15 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] Web app: one native bridge (`web/src/app/native.ts`) for the Android and Mac apps, used only inside Tauri. The hub takes the native parts as options (device state, push token, name resolution, the session on screen, shortcuts, device settings to apply), and the screens read a `Platform` context, so the browser and the tests leave them out. `ui-native.test.tsx` covers them with a fake platform
 1. [x] Android: Firebase token registered with each server on connect and when Firebase changes it; a push shows a notification per session that opens it, unless that session is on screen. Tapping one opens its session even after Android killed the process (the activity takes the link as its intent, so the deep-link plugin reads it when it loads)
 1. [x] Android: device settings report the notification permission, the Sessions channel's importance and battery optimisation, with Open Android settings; the app asks for the notification permission
-1. [ ] Android and Mac: Tailscale down is told apart from no network and server down (no VPN or tunnel, or the server's name doesn't resolve), with an Open Tailscale button
+1. [x] Android: Tailscale down is told apart from no network and server down (no VPN, or the server's name doesn't resolve), with an Open Tailscale button that opens the app, or its store page (in the Play Store, else the browser)
+1. [ ] Mac: Tailscale down is told apart from no network and server down (no tunnel, or the server's name doesn't resolve), with an Open Tailscale button
 1. [x] Android: launcher shortcuts (New session, then the sessions waiting for you and working)
 1. [x] Android: base colours from the wallpaper (dynamic colour)
 1. [x] Android: the splash screen stays up until local data has loaded; content sits clear of the system bars and the keyboard
 1. [x] Pairing and connection text names the device ("on this phone", "on this Mac") instead of always "this computer"
 1. [x] A debug build on the emulator can take the VPN as on (`adb shell setprop debug.confidence.vpn 1`), so it connects to a test server; CONTRIBUTING covers building and running the Tauri app
-1. [ ] Pairing in the Tauri apps: an opened `confidence://pair` link asks "Pair with <name>?" first; on Android, scan the QR code with the camera (asked only on Scan) and pick a QR image from photos; typing an address is a hidden fallback in a menu
-1. [ ] Android: attachments from the file picker and by pasting. Inserting an image from the keyboard is dropped if the WebView can't take it (owner's decision)
+1. [x] Pairing in the Tauri apps: an opened `confidence://pair` link asks "Pair with <name>?" first; on Android, scan the QR code with the camera (asked only on Scan) and pick a QR image from photos; typing an address is a hidden fallback in a menu. Checked on the emulator: the link, the camera preview and a picked QR image; the camera decodes frames with the same code as a picked image
+1. [x] Android: attachments from the file picker and by pasting. Inserting an image from the keyboard is dropped (owner's decision): the WebView's text box doesn't take images from the keyboard, so Gboard greys out its GIF and sticker buttons
 1. [ ] Mac: closing the window keeps the app running in the Dock, so the outbox flushes and notifications show; clicking the Dock icon opens it again
 1. [ ] Mac: notifications through `UNUserNotificationCenter`; clicking one opens its session; the alert style is reported as `notifications.alertStyle`
 1. [ ] Mac: launch at login (`SMAppService`) applied from the wanted value and reported back

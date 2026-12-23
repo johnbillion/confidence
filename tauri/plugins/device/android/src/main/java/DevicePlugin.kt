@@ -184,8 +184,9 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun openTailscale(invoke: Invoke) {
         val launch = context.packageManager.getLaunchIntentForPackage(TAILSCALE_PACKAGE)
-            ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$TAILSCALE_PACKAGE"))
-        runCatching { activity.startActivity(launch) }
+        val store = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$TAILSCALE_PACKAGE"))
+        val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$TAILSCALE_PACKAGE"))
+        listOfNotNull(launch, store, web).firstOrNull { runCatching { activity.startActivity(it) }.isSuccess }
         invoke.resolve()
     }
 
