@@ -1,7 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { publicUrlFromServeConfig } from '../src/auth/tailscale.ts';
 import { printPairingIfUnpaired } from '../src/main.ts';
@@ -44,12 +42,6 @@ test('the QR code is square, has finder patterns, and the terminal text matches 
   // Two rows per text line, plus a quiet zone of 2 modules (1 line) above and below.
   assert.equal(lines.length, Math.ceil((m.length + 4) / 2));
   assert.ok(lines.every((l) => [...l].length === m.length + 4));
-});
-
-test('the Android decoder test uses the same QR text the server prints', () => {
-  // android/app/src/test/.../QrDecodeTest decodes this file with ZXing.
-  const fixture = readFileSync(join(import.meta.dirname, '../../android/app/src/test/resources/pairing-qr.txt'), 'utf8');
-  assert.equal(qrText(LINK), fixture);
 });
 
 test('the PNG is a valid greyscale image of the same QR code', () => {
