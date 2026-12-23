@@ -175,7 +175,7 @@ export class App {
     }
     // Sessions whose agent did not keep running are idle now.
     for (const s of this.store.listSessions({ view: 'active' })) {
-      if (!this.runtime.hasAgent(s.id) && (s.status === 'running' || s.status === 'waiting' || s.status === 'background')) this.runtime.recover(s.id);
+      if (!this.runtime.hasAgent(s.id) && (s.status === 'running' || s.status === 'waiting' || (s.status === 'background' || s.status === 'ci'))) this.runtime.recover(s.id);
     }
     this.purgeTrash();
     this.purgeTimer = setInterval(() => this.purgeTrash(), 60 * 60 * 1000);

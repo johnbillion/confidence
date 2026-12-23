@@ -64,7 +64,7 @@
     {"name": "confidence", "path": "/home/me/code/confidence", "isDir": true, "isGitRepo": true},
     {"name": "notes.txt", "path": "/home/me/notes.txt", "isDir": false}
   ],
-  "SessionStatus": ["idle", "running", "waiting", "background", "settled", "error", "scheduled"],
+  "SessionStatus": ["idle", "running", "waiting", "background", "ci", "settled", "error", "scheduled"],
   "RecurrenceUnit": ["minute", "hour", "day", "week", "month"],
   "Recurrence": [
     {"every": 1, "unit": "day", "timeZone": "Europe/London"},

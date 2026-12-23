@@ -266,7 +266,7 @@ export function ConfirmationDialog({ server }: { server: ServerState | undefined
 
 /** Why settling a session would cut its agent off, or null when the agent isn't mid-turn. */
 export function settleWarning(status: SessionStatus): string | null {
-  if (status === 'running' || status === 'background') return 'The agent is still working. Settling the session stops it.';
+  if (status === 'running' || status === 'background' || status === 'ci') return 'The agent is still working. Settling the session stops it.';
   if (status === 'waiting') return 'The agent is waiting for your answer. Settling the session stops it.';
   return null;
 }
