@@ -156,7 +156,7 @@ $defs:
 
   SessionStatus:
     type: string
-    description: "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`."
+    description: "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled."
     enum: [idle, running, waiting, background, settled, error, scheduled]
 
   RecurrenceUnit:
@@ -192,6 +192,9 @@ $defs:
       runAt:
         type: integer
         description: When to send the prompt, in milliseconds since the epoch. Absent or in the past means now.
+      afterSettled:
+        type: string
+        description: Send the prompt when this session is settled, instead of at a time. It must be another session in the same project, not in the trash. Once only, so not with `runAt` or `recurrence`. A session that is already settled sends it now.
       recurrence:
         $ref: '#/$defs/Recurrence'
         description: Absent for a single run.
@@ -201,11 +204,14 @@ $defs:
 
   Schedule:
     type: object
-    description: A prompt that waits to be sent at `runAt`. A server that was off when a run was due runs it once when it starts and skips any other runs it missed.
+    description: A prompt that waits to be sent at `runAt`, or when the session in `afterSettled` is settled. A server that was off when a run was due runs it once when it starts and skips any other runs it missed.
     properties:
       runAt:
         type: integer
-        description: The next run.
+        description: The next run. With `afterSettled`, when the schedule was set.
+      afterSettled:
+        type: string
+        description: The id of the session whose settling sends the prompt. Settling it with `sessions.settle` sends it; reopening that session afterwards doesn't take it back. Moving that session to the trash or deleting it for good leaves this schedule waiting, and a session restored from the trash is waited for again.
       prompt:
         type: string
       attachments:
@@ -1220,7 +1226,7 @@ x-operations:
     kind: create
     removedBy: sessions.delete
     agent: allow
-    description: Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.
+    description: Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt`, or until the `afterSettled` session is settled (the session is `scheduled` until then), and may repeat.
     input:
       type: object
       properties:

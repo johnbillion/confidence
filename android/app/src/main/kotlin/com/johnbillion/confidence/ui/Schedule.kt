@@ -8,8 +8,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import com.johnbillion.confidence.protocol.Session
+import com.johnbillion.confidence.protocol.SessionStatus
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
@@ -55,6 +68,7 @@ import kotlinx.serialization.Serializable
 /**
  * A schedule being picked. [unit] is null for a single run. Weekdays use the server's numbering, 0 for Sunday.
  * [startNow] makes a repeat start when it is saved instead of at [runAt]. A single run always uses [runAt].
+ * [afterSettled] waits for that session to be settled instead of a time, once only.
  */
 @Serializable
 data class ScheduleChoice(
@@ -65,6 +79,7 @@ data class ScheduleChoice(
     val repeat: ScheduleRepeat = ScheduleRepeat.NewSession,
     val timeZone: String = ZoneId.systemDefault().id,
     val startNow: Boolean = false,
+    val afterSettled: String? = null,
 ) {
     fun recurrence(): Recurrence? = unit?.let { u ->
         Recurrence(every = every.toLong(), unit = u, weekdays = weekdays.takeIf { u == RecurrenceUnit.Week && it.isNotEmpty() }?.sorted()?.map { it.toLong() }, timeZone = timeZone)
@@ -73,18 +88,27 @@ data class ScheduleChoice(
     val startsNow get() = unit != null && startNow
 
     // The server starts a schedule with no run time now.
-    fun toInput() = ScheduleInput(runAt = runAt.takeUnless { startsNow }, recurrence = recurrence(), repeat = repeat)
+    fun toInput() =
+        if (afterSettled != null) ScheduleInput(afterSettled = afterSettled, repeat = repeat)
+        else ScheduleInput(runAt = runAt.takeUnless { startsNow }, recurrence = recurrence(), repeat = repeat)
 
-    /** "Every day from now", "Every day from tomorrow, 09:00", "Tomorrow, 09:00". */
-    fun describe(): String {
+    /**
+     * "Every day from now", "Every day from tomorrow, 09:00", "Tomorrow, 09:00". [targetTitle] is the
+     * title of the session an [afterSettled] choice waits for, null when it is gone.
+     */
+    fun describe(targetTitle: String? = null): String {
+        if (afterSettled != null) return if (targetTitle == null) "When a session is settled" else "When \"$targetTitle\" is settled"
         val r = recurrence() ?: return describeTime(runAt)
         val from = if (startsNow) "now" else describeTime(runAt).let { t -> if (t.startsWith("Today") || t.startsWith("Tomorrow")) t.replaceFirstChar { it.lowercase() } else t }
         return "${describeRecurrence(r)} from $from"
     }
 
-    /** For a restored draft: a single run whose time has passed is dropped, and a repeat whose start has passed starts now. */
+    /**
+     * For a restored draft: a single run whose time has passed is dropped, and a repeat whose start has
+     * passed starts now. Waiting for a session is kept here; New session drops it once that session can't be picked.
+     */
     fun restored(now: Long = System.currentTimeMillis()): ScheduleChoice? = when {
-        startsNow || runAt >= now -> this
+        afterSettled != null || startsNow || runAt >= now -> this
         unit == null -> null
         else -> copy(startNow = true)
     }
@@ -100,9 +124,26 @@ data class ScheduleChoice(
             weekdays = s.recurrence?.weekdays?.map { it.toInt() }?.toSet().orEmpty(),
             repeat = s.repeat,
             timeZone = s.recurrence?.timeZone ?: ZoneId.systemDefault().id,
+            afterSettled = s.afterSettled,
         )
     }
 }
+
+/**
+ * Sessions a schedule can wait for: active ones in the same project ([projectId] null for No
+ * project) that have started, other than those [except] matches.
+ */
+fun settleCandidates(sessions: List<Session>, projectId: String?, except: (String) -> Boolean): List<Session> =
+    sessions.filter { it.projectId == projectId && it.trashedAt == null && it.status != SessionStatus.Settled && it.status != SessionStatus.Scheduled && !except(it.id) }
+
+/** The title of the session a schedule waits for, or null when it is in the trash or deleted for good. */
+fun settleTargetTitle(sessions: List<Session>, id: String): String? = sessions.firstOrNull { it.id == id }?.takeIf { it.trashedAt == null }?.title
+
+const val GONE_TEXT = "The session this was waiting for is gone"
+
+/** "Starts when Fix the build is settled", or that the session it waited for is gone. */
+fun describeAfterSettled(targetTitle: String?, started: Boolean): String =
+    if (targetTitle == null) GONE_TEXT else "${if (started) "Sends" else "Starts"} when $targetTitle is settled"
 
 private fun unitName(unit: RecurrenceUnit, plural: Boolean) = when (unit) {
     RecurrenceUnit.Minute -> if (plural) "minutes" else "minute"
@@ -134,7 +175,8 @@ fun describeTime(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId 
     return "$day, ${t.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))}"
 }
 
-fun describeSchedule(s: Schedule, started: Boolean): String {
+fun describeSchedule(s: Schedule, started: Boolean, targetTitle: String? = null): String {
+    if (s.afterSettled != null) return describeAfterSettled(targetTitle, started)
     val r = s.recurrence ?: return "${if (started) "Sends" else "Starts"} ${describeTime(s.runAt).replaceFirstChar { it.lowercase() }}"
     val where = if (s.repeat == ScheduleRepeat.NewSession) "a new session each time" else "in this session"
     return "${describeRecurrence(r)}, $where. Next: ${describeTime(s.runAt)}"
@@ -143,25 +185,29 @@ fun describeSchedule(s: Schedule, started: Boolean): String {
 /**
  * Picks when to send and how to repeat. [allowNewSession] offers "a new session each time", which
  * only a session that has not started can do. With [prompt], the prompt can be changed too.
+ * [candidates] are the sessions it can wait for to be settled instead of a time.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScheduleDialog(
     initial: ScheduleChoice,
     allowNewSession: Boolean,
+    candidates: List<Session>,
     onDismiss: () -> Unit,
     prompt: String? = null,
     onSave: (ScheduleChoice, String?) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
     var choice by remember { mutableStateOf(if (allowNewSession) initial else initial.copy(repeat = ScheduleRepeat.SameSession)) }
+    var waits by remember { mutableStateOf(initial.afterSettled != null) }
     var everyText by remember { mutableStateOf(initial.every.toString()) }
     var promptText by remember { mutableStateOf(prompt) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     val at = Instant.ofEpochMilli(choice.runAt).atZone(zone)
     val every = everyText.toIntOrNull()
-    val valid = (choice.unit == null || (every != null && every in 1..1000)) && (promptText == null || promptText!!.isNotBlank())
+    val whenOk = if (waits) candidates.any { it.id == choice.afterSettled } else choice.unit == null || (every != null && every in 1..1000)
+    val valid = whenOk && (promptText == null || promptText!!.isNotBlank())
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -171,14 +217,42 @@ fun ScheduleDialog(
                 if (promptText != null) {
                     OutlinedTextField(promptText!!, { promptText = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth().testTag("schedule-prompt"))
                 }
-                Text(if (choice.unit == null) "When" else "Starts", style = MaterialTheme.typography.labelLarge)
-                if (choice.unit != null) {
+                Text("When", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!waits, { waits = false }, { Text("At a set time") }, Modifier.testTag("schedule-at-time"))
+                    FilterChip(waits, { waits = true }, { Text("When a session is settled") }, Modifier.testTag("schedule-after-settled"))
+                }
+                if (waits) {
+                    if (candidates.isEmpty()) {
+                        Text("No other active sessions in this project.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("schedule-no-sessions"))
+                    } else {
+                        Column(Modifier.selectableGroup()) {
+                            candidates.forEach { s ->
+                                val selected = choice.afterSettled == s.id
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .selectable(selected, role = Role.RadioButton) { choice = choice.copy(afterSettled = s.id) }
+                                        .padding(vertical = 4.dp)
+                                        .testTag("schedule-after-${s.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    RadioButton(selected, onClick = null)
+                                    Text(s.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                    Text("Starts once, when the session you pick is settled.", style = MaterialTheme.typography.bodySmall)
+                }
+                if (!waits && choice.unit != null) {
+                    Text("Starts", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(choice.startNow, { choice = choice.copy(startNow = true) }, { Text("Now") }, Modifier.testTag("start-now"))
                         FilterChip(!choice.startNow, { choice = choice.copy(startNow = false) }, { Text("At a time") }, Modifier.testTag("start-at"))
                     }
                 }
-                if (!choice.startsNow) {
+                if (!waits && !choice.startsNow) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { pickDate = true }, modifier = Modifier.testTag("schedule-date")) { Text(describeTime(choice.runAt).substringBefore(",")) }
                         OutlinedButton(onClick = { pickTime = true }, modifier = Modifier.testTag("schedule-time")) {
@@ -187,14 +261,16 @@ fun ScheduleDialog(
                     }
                     if (choice.runAt < System.currentTimeMillis()) Text("That time has passed, so it runs now.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                Text("Repeat", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(choice.unit == null, { choice = choice.copy(unit = null) }, { Text("Once") }, Modifier.testTag("repeat-once"))
-                    RecurrenceUnit.entries.forEach { u ->
-                        FilterChip(choice.unit == u, { choice = choice.copy(unit = u) }, { Text(unitName(u, true).replaceFirstChar { it.uppercase() }) }, Modifier.testTag("repeat-${u.wire}"))
+                if (!waits) {
+                    Text("Repeat", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(choice.unit == null, { choice = choice.copy(unit = null) }, { Text("Once") }, Modifier.testTag("repeat-once"))
+                        RecurrenceUnit.entries.forEach { u ->
+                            FilterChip(choice.unit == u, { choice = choice.copy(unit = u) }, { Text(unitName(u, true).replaceFirstChar { it.uppercase() }) }, Modifier.testTag("repeat-${u.wire}"))
+                        }
                     }
                 }
-                choice.unit?.let { u ->
+                choice.unit?.takeIf { !waits }?.let { u ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Every")
                         OutlinedTextField(
@@ -233,7 +309,15 @@ fun ScheduleDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(choice.copy(every = every ?: 1), promptText?.trim()); onDismiss() }, enabled = valid, modifier = Modifier.testTag("schedule-save")) { Text("Save") }
+            TextButton(
+                onClick = {
+                    val picked = if (waits) choice.copy(unit = null, startNow = false, every = 1) else choice.copy(afterSettled = null, every = every ?: 1)
+                    onSave(picked, promptText?.trim())
+                    onDismiss()
+                },
+                enabled = valid,
+                modifier = Modifier.testTag("schedule-save"),
+            ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -271,12 +355,25 @@ fun ScheduleDialog(
     }
 }
 
-/** What a session's schedule will send and when, with its actions. */
+/**
+ * What a session's schedule will send and when, with its actions. [targetTitle] is the title of the
+ * session an `afterSettled` schedule waits for (null when gone); tapping it calls [onOpenTarget].
+ */
 @Composable
-fun ScheduleCard(schedule: Schedule, started: Boolean, onEdit: () -> Unit, onStop: () -> Unit) {
+fun ScheduleCard(schedule: Schedule, started: Boolean, onEdit: () -> Unit, onStop: () -> Unit, targetTitle: String? = null, onOpenTarget: () -> Unit = {}) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("schedule-card")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(describeSchedule(schedule, started), style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("schedule-summary"))
+            if (schedule.afterSettled != null && targetTitle != null) {
+                val linkStyle = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
+                val summary = buildAnnotatedString {
+                    append("${if (started) "Sends" else "Starts"} when ")
+                    withLink(LinkAnnotation.Clickable("schedule-target", linkStyle) { onOpenTarget() }) { append(targetTitle) }
+                    append(" is settled")
+                }
+                Text(summary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("schedule-summary"))
+            } else {
+                Text(describeSchedule(schedule, started, targetTitle), style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("schedule-summary"))
+            }
             if (schedule.prompt.isNotBlank()) Text(schedule.prompt, maxLines = 4, style = MaterialTheme.typography.bodyMedium)
             schedule.attachments?.takeIf { it.isNotEmpty() }?.let { files ->
                 Text(files.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodySmall)

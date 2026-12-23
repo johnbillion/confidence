@@ -261,7 +261,32 @@ public final class FakeServer: Transport {
 
     /// An empty string in a patch clears the field; a missing one keeps it.
     private func toSchedule(_ i: ScheduleInput, _ prompt: String, _ rep: ScheduleRepeat) -> Schedule {
-        Schedule(runAt: i.runAt ?? clock.now(), prompt: prompt, recurrence: i.recurrence, repeat: i.repeat ?? rep)
+        Schedule(runAt: i.runAt ?? clock.now(), afterSettled: i.afterSettled, prompt: prompt, recurrence: i.recurrence, repeat: i.repeat ?? rep)
+    }
+
+    /// As on the server: another session in the same project, outside the trash, once only.
+    private func checkAfterSettled(_ i: ScheduleInput?, _ sessionId: String, _ projectId: String?) throws {
+        guard let id = i?.afterSettled else { return }
+        if i?.runAt != nil || i?.recurrence != nil {
+            throw OpFail(code: "invalid_input", message: "A schedule that waits for a session to be settled runs once")
+        }
+        guard id != sessionId, let target = sessions[id], target.projectId == projectId, target.trashedAt == nil else {
+            throw OpFail(code: "invalid_input", message: "Pick another session in the same project")
+        }
+    }
+
+    /// Sends a waiting schedule's prompt now, as the server does when the session it waits for is settled.
+    private func runWaiting(_ id: String) throws {
+        guard var s = sessions[id], let schedule = s.schedule, s.trashedAt == nil else { return }
+        s.schedule = nil
+        s.status = .running
+        sessions[id] = s
+        try turn(id, "\(id)-scheduled", schedule.prompt, .object([:]))
+    }
+
+    private func targetSettled(_ i: ScheduleInput?) -> Bool {
+        guard let id = i?.afterSettled, let target = sessions[id] else { return false }
+        return target.status == .settled && target.trashedAt == nil
     }
 
     private func mergeConfig(_ base: AgentConfig, _ patch: AgentConfigPatch) -> AgentConfig {
@@ -346,12 +371,17 @@ public final class FakeServer: Transport {
             let prompt = str("prompt") ?? ""
             let firstLine = prompt.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).first.map(String.init) ?? ""
             let scheduled = try i["schedule"].map { try decode(ScheduleInput.self, $0) }
+            try checkAfterSettled(scheduled, id, str("projectId"))
             sessions[id] = Session(
                 id: id, projectId: str("projectId"), title: String(firstLine.prefix(60)), status: scheduled != nil ? .scheduled : .running,
                 config: mergeConfig(AgentConfig(agent: "claude", permissions: .ask), patch), createdAt: now, lastActivityAt: now, lastSequence: 0,
                 schedule: scheduled.map { toSchedule($0, prompt, .newSession) }
             )
-            if scheduled == nil { try turn(id, str("messageId") ?? id, prompt, i) }
+            if scheduled == nil {
+                try turn(id, str("messageId") ?? id, prompt, i)
+            } else if targetSettled(scheduled) {
+                try runWaiting(id)
+            }
             return (sessionOut(try session(id)), nil)
         case "sessions.schedule":
             var s = try session(str("sessionId"))
@@ -362,14 +392,19 @@ public final class FakeServer: Transport {
             let prompt = str("prompt") ?? before?.prompt
             if input != nil && prompt == nil { throw OpFail(code: "invalid_input", message: "Type a message to schedule") }
             let rep: ScheduleRepeat = input?.repeat ?? before?.repeat ?? (pending ? .newSession : .sameSession)
+            try checkAfterSettled(input, s.id, s.projectId)
             s.schedule = input.map { toSchedule($0, prompt!, rep) }
             sessions[s.id] = s
+            if targetSettled(input) { try runWaiting(s.id) }
             var undoInput: [String: JSONValue] = ["sessionId": .string(s.id)]
             if let b = before {
-                undoInput["schedule"] = json(ScheduleInput(runAt: b.runAt, recurrence: b.recurrence, repeat: b.repeat))
+                let when = b.afterSettled != nil
+                    ? ScheduleInput(afterSettled: b.afterSettled, recurrence: b.recurrence, repeat: b.repeat)
+                    : ScheduleInput(runAt: b.runAt, recurrence: b.recurrence, repeat: b.repeat)
+                undoInput["schedule"] = json(when)
                 undoInput["prompt"] = .string(b.prompt)
             }
-            return (sessionOut(s), (.object(undoInput), "Changed the schedule of \(s.title)"))
+            return (sessionOut(try session(s.id)), (.object(undoInput), "Changed the schedule of \(s.title)"))
         case "sessions.send":
             let s = try session(str("sessionId"))
             try setStatus(s.id, .running)
@@ -396,6 +431,7 @@ public final class FakeServer: Transport {
             s.status = .settled
             sessions[s.id] = s
             emit(s.id, .settled(SettledEvent()))
+            for w in sessions.values where w.schedule?.afterSettled == s.id { try runWaiting(w.id) }
             return (sessionOut(try session(s.id)), (["sessionId": .string(s.id)], "Settled \(s.title)"))
         case "sessions.reopen":
             var s = try session(str("sessionId"))

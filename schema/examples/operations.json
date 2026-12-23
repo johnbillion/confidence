@@ -49,7 +49,8 @@
     {"sessionId": "s-9", "prompt": "Tidy my notes"},
     {"sessionId": "s-10", "projectId": "p-1", "prompt": "Fix the build", "messageId": "c-7", "config": {"agent": "codex", "effort": "high"}},
     {"sessionId": "s-11", "prompt": "", "attachments": [{"id": "f-2", "name": "notes.txt", "mimeType": "text/plain", "data": "aGVsbG8="}]},
-    {"sessionId": "s-12", "projectId": "p-1", "prompt": "Update the dependencies", "schedule": {"runAt": 1766214000000, "recurrence": {"every": 1, "unit": "week", "weekdays": [1, 4], "timeZone": "Europe/London"}, "repeat": "newSession"}}
+    {"sessionId": "s-12", "projectId": "p-1", "prompt": "Update the dependencies", "schedule": {"runAt": 1766214000000, "recurrence": {"every": 1, "unit": "week", "weekdays": [1, 4], "timeZone": "Europe/London"}, "repeat": "newSession"}},
+    {"sessionId": "s-13", "projectId": "p-1", "prompt": "Review the changes", "schedule": {"afterSettled": "s-10"}}
   ],
   "SessionsCreateOutput": [
     {"session": {"id": "s-9", "title": "Tidy my notes", "status": "running", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 1, "lastSequence": 2}},
@@ -74,6 +75,7 @@
   "SessionsScheduleInput": [
     {"sessionId": "s-1", "schedule": {"runAt": 1766214000000, "recurrence": {"every": 1, "unit": "day", "timeZone": "Europe/London"}, "repeat": "sameSession"}, "prompt": "Check the overnight build"},
     {"sessionId": "s-12", "schedule": {"runAt": 1766217600000}},
+    {"sessionId": "s-13", "schedule": {"afterSettled": "s-10"}},
     {"sessionId": "s-1"}
   ],
   "SessionsScheduleOutput": [{"session": {"id": "s-1", "title": "Hello", "status": "idle", "config": {"agent": "claude", "permissions": "ask"}, "createdAt": 1, "lastActivityAt": 2, "lastSequence": 3, "schedule": {"runAt": 1766214000000, "prompt": "Check the overnight build", "recurrence": {"every": 1, "unit": "day", "timeZone": "Europe/London"}, "repeat": "sameSession", "lastRunAt": 1766127600000}}}],

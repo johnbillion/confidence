@@ -82,16 +82,25 @@ struct ChatScreen: View {
             }
             Divider()
             if let schedule = session.schedule {
-                ScheduleCard(schedule: schedule, started: !pending) {
-                    scheduling = Scheduling(initial: ScheduleChoice(schedule), prompt: schedule.prompt, editing: true)
-                } onStop: {
-                    if pending {
-                        model.run(Operations.sessionsDelete, ["sessionId": .string(sessionId)], done: "Cancelled")
-                        model.route = nil
-                    } else {
-                        model.run(Operations.sessionsSchedule, ["sessionId": .string(sessionId)], done: "Schedule stopped")
+                ScheduleCard(
+                    schedule: schedule,
+                    started: !pending,
+                    target: schedule.afterSettled.map { SettleTarget(server.sessions, id: $0) } ?? .gone,
+                    onOpenTarget: {
+                        if let id = schedule.afterSettled { model.route = .session(id) }
+                    },
+                    onEdit: {
+                        scheduling = Scheduling(initial: ScheduleChoice(schedule), prompt: schedule.prompt, editing: true)
+                    },
+                    onStop: {
+                        if pending {
+                            model.run(Operations.sessionsDelete, ["sessionId": .string(sessionId)], done: "Cancelled")
+                            model.route = nil
+                        } else {
+                            model.run(Operations.sessionsSchedule, ["sessionId": .string(sessionId)], done: "Schedule stopped")
+                        }
                     }
-                }
+                )
             }
             // A session that hasn't started takes no messages; its schedule card says what it will send.
             if !pending {
@@ -101,7 +110,7 @@ struct ChatScreen: View {
             }
         }
         .sheet(item: $scheduling) { s in
-            ScheduleSheet(initial: s.initial, allowNewSession: pending, prompt: s.prompt) { c, prompt in
+            ScheduleSheet(initial: s.initial, allowNewSession: pending, candidates: candidates(for: session), prompt: s.prompt) { c, prompt in
                 var input: [String: JSONValue] = ["sessionId": .string(sessionId), "schedule": AppModel.json(c.input)]
                 if let prompt, !prompt.isEmpty { input["prompt"] = .string(prompt) }
                 model.run(Operations.sessionsSchedule, .object(input), done: s.editing ? "Schedule changed" : "Scheduled")
@@ -185,6 +194,12 @@ struct ChatScreen: View {
         if queue { input["queue"] = true }
         model.run(Operations.sessionsSend, .object(input))
         clearMessage()
+    }
+
+    private func candidates(for session: Session) -> [Session] {
+        settleCandidates(server.sessions, projectId: session.projectId) { id in
+            id == sessionId || server.draftIds.contains(id) || server.sessionDrafts[id] != nil
+        }
     }
 
     private func scheduleMessage() {

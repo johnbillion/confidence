@@ -221,7 +221,29 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
     private fun sessionOut(s: Session) = buildJsonObject { put("session", ProtocolJson.encodeToJsonElement(Session.serializer(), s)) }
     private fun obj(vararg pairs: Pair<String, String>) = buildJsonObject { pairs.forEach { (k, v) -> put(k, v) } }
     private fun toSchedule(i: ScheduleInput, prompt: String, repeat: ScheduleRepeat) =
-        Schedule(runAt = i.runAt ?: clock.now(), prompt = prompt, recurrence = i.recurrence, repeat = i.repeat ?: repeat)
+        Schedule(runAt = i.runAt ?: clock.now(), afterSettled = i.afterSettled, prompt = prompt, recurrence = i.recurrence, repeat = i.repeat ?: repeat)
+
+    /** As on the server: another session in the same project, outside the trash, once only. */
+    private fun checkAfterSettled(i: ScheduleInput?, sessionId: String, projectId: String?) {
+        val id = i?.afterSettled ?: return
+        val target = sessions[id]
+        if (i.runAt != null || i.recurrence != null) throw OpFail("invalid_input", "A schedule that waits for a session to be settled runs once")
+        if (id == sessionId || target == null || target.projectId != projectId || target.trashedAt != null) throw OpFail("invalid_input", "Pick another session in the same project")
+    }
+
+    /** Sends a waiting schedule's prompt now, as the server does when the session it waits for is settled. */
+    private fun runWaiting(id: String) {
+        val s = sessions[id] ?: return
+        val schedule = s.schedule ?: return
+        if (s.trashedAt != null) return
+        sessions[id] = s.copy(schedule = null, status = SessionStatus.Running)
+        turn(id, "$id-scheduled", schedule.prompt, JsonObject(emptyMap()))
+    }
+
+    private fun targetSettled(i: ScheduleInput?): Boolean {
+        val target = i?.afterSettled?.let { sessions[it] } ?: return false
+        return target.status == SessionStatus.Settled && target.trashedAt == null
+    }
 
     fun emit(sessionId: String, body: EventBody) {
         val list = events.getOrPut(sessionId) { mutableListOf() }
@@ -322,6 +344,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 val patch = i["config"]?.let { ProtocolJson.decodeFromJsonElement(AgentConfigPatch.serializer(), it) } ?: AgentConfigPatch()
                 val prompt = i.str("prompt")!!
                 val scheduled = i["schedule"]?.let { ProtocolJson.decodeFromJsonElement(ScheduleInput.serializer(), it) }
+                checkAfterSettled(scheduled, id, i.str("projectId"))
                 val s = Session(
                     id = id, projectId = i.str("projectId"), title = prompt.lineSequence().first().take(60),
                     status = if (scheduled != null) SessionStatus.Scheduled else SessionStatus.Running,
@@ -330,6 +353,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 )
                 sessions[id] = s
                 if (scheduled == null) turn(id, i.str("messageId") ?: id, prompt, i)
+                else if (targetSettled(scheduled)) runWaiting(id)
                 sessionOut(sessions[id]!!) to null
             }
             "sessions.schedule" -> {
@@ -341,11 +365,15 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 val prompt = i.str("prompt") ?: before?.prompt
                 if (input != null && prompt == null) throw OpFail("invalid_input", "Type a message to schedule")
                 val repeat = input?.repeat ?: before?.repeat ?: if (pending) ScheduleRepeat.NewSession else ScheduleRepeat.SameSession
+                checkAfterSettled(input, s.id, s.projectId)
                 sessions[s.id] = s.copy(schedule = input?.let { toSchedule(it, prompt!!, repeat) })
+                if (targetSettled(input)) runWaiting(s.id)
                 val undo = buildJsonObject {
                     put("sessionId", s.id)
                     if (before != null) {
-                        put("schedule", ProtocolJson.encodeToJsonElement(ScheduleInput.serializer(), ScheduleInput(before.runAt, before.recurrence, before.repeat)))
+                        val was = if (before.afterSettled != null) ScheduleInput(afterSettled = before.afterSettled, recurrence = before.recurrence, repeat = before.repeat)
+                        else ScheduleInput(runAt = before.runAt, recurrence = before.recurrence, repeat = before.repeat)
+                        put("schedule", ProtocolJson.encodeToJsonElement(ScheduleInput.serializer(), was))
                         put("prompt", before.prompt)
                     }
                 }
@@ -376,6 +404,7 @@ class FakeServer(private val clock: Clock, private val latencyMs: Long = 0) : Tr
                 if (s.status == SessionStatus.Settled) return sessionOut(s) to null
                 sessions[s.id] = s.copy(status = SessionStatus.Settled)
                 emit(s.id, SettledEvent())
+                sessions.values.filter { it.schedule?.afterSettled == s.id }.map { it.id }.forEach(::runWaiting)
                 sessionOut(sessions[s.id]!!) to (obj("sessionId" to s.id) to "Settled ${s.title}")
             }
             "sessions.reopen" -> {

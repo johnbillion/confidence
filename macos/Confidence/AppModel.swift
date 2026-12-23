@@ -417,7 +417,7 @@ final class AppModel {
             title: Self.sessionTitle(prompt, files: files),
             status: scheduled != nil ? .scheduled : .idle, config: AgentConfig(agent: "", permissions: .ask),
             createdAt: item.createdAt, lastActivityAt: item.createdAt, lastSequence: 0,
-            schedule: scheduled.map { Schedule(runAt: $0.runAt ?? item.createdAt, prompt: prompt, recurrence: $0.recurrence, repeat: $0.repeat ?? .newSession) }
+            schedule: scheduled.map { Schedule(runAt: $0.runAt ?? item.createdAt, afterSettled: $0.afterSettled, prompt: prompt, recurrence: $0.recurrence, repeat: $0.repeat ?? .newSession) }
         )
     }
 

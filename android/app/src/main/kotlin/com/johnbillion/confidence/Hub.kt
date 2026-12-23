@@ -322,7 +322,7 @@ class Hub(
             projectId = item.input.stringField("projectId"),
             title = sessionTitle(prompt, attachmentInputs(item.input).mapNotNull { it.stringField("name") }),
             status = if (scheduled != null) SessionStatus.Scheduled else SessionStatus.Idle,
-            schedule = scheduled?.let { Schedule(runAt = it.runAt ?: item.createdAt, prompt = prompt, recurrence = it.recurrence, repeat = it.repeat ?: ScheduleRepeat.NewSession) },
+            schedule = scheduled?.let { Schedule(runAt = it.runAt ?: item.createdAt, afterSettled = it.afterSettled, prompt = prompt, recurrence = it.recurrence, repeat = it.repeat ?: ScheduleRepeat.NewSession) },
             config = AgentConfig(agent = "", permissions = PermissionMode.Ask),
             createdAt = item.createdAt,
             lastActivityAt = item.createdAt,

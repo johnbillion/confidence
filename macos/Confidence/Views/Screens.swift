@@ -28,11 +28,11 @@ struct NewSessionScreen: View {
                 .fixedSize()
                 .hoverHighlight()
                 Button { scheduling = true } label: {
-                    Label(schedule?.describe() ?? "Start Now", systemImage: "clock")
+                    Label(pickedSchedule.map { pickerLabel($0) } ?? "Start Now", systemImage: "clock")
                 }
                 .hoverHighlight()
                 .accessibilityIdentifier("schedule-picker")
-                if schedule != nil {
+                if pickedSchedule != nil {
                     Button { schedule = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(QuietButtonStyle())
                         .help("Start now instead")
@@ -47,7 +47,7 @@ struct NewSessionScreen: View {
             Composer(text: $text, files: $files, schedule: { scheduling = true }) { _ in send() }
         }
         .sheet(isPresented: $scheduling) {
-            ScheduleSheet(initial: schedule ?? .defaultChoice(), allowNewSession: true) { c, _ in schedule = c }
+            ScheduleSheet(initial: pickedSchedule ?? .defaultChoice(), allowNewSession: true, candidates: candidates) { c, _ in schedule = c }
         }
         .navigationTitle("New Session")
         .toolbar {
@@ -67,7 +67,7 @@ struct NewSessionScreen: View {
         }
         .onAppear(perform: load)
         .onDisappear(perform: save)
-        .task(id: "\(text)/\(picked ?? "")/\(patch.hashValue)/\(files.map(\.id))/\(schedule.hashValue)") {
+        .task(id: "\(text)/\(picked ?? "")/\(patch.hashValue)/\(files.map(\.id))/\(pickedSchedule.hashValue)") {
             guard loaded else { return }
             try? await Task.sleep(for: .milliseconds(400))
             save()
@@ -93,7 +93,25 @@ struct NewSessionScreen: View {
 
     private func save() {
         guard loaded else { return }
-        model.saveSessionDraft(server.key, SessionDraft(id: sessionId, projectId: picked, text: text, config: patch, updatedAt: Int(Date().timeIntervalSince1970 * 1000), attachments: files, schedule: schedule))
+        model.saveSessionDraft(server.key, SessionDraft(id: sessionId, projectId: picked, text: text, config: patch, updatedAt: Int(Date().timeIntervalSince1970 * 1000), attachments: files, schedule: pickedSchedule))
+    }
+
+    /// Sessions in the picked project that a schedule can wait for.
+    private var candidates: [Session] {
+        let project = server.projects.first { $0.id == picked }
+        return settleCandidates(server.sessions, projectId: project?.kind == .project ? project?.id : nil) { id in
+            id == sessionId || server.draftIds.contains(id) || server.sessionDrafts[id] != nil
+        }
+    }
+
+    /// A session to wait for that can no longer be picked (another project, settled, trashed or deleted) drops back to starting now.
+    private var pickedSchedule: ScheduleChoice? {
+        guard let s = schedule, let id = s.afterSettled else { return schedule }
+        return candidates.contains { $0.id == id } ? s : nil
+    }
+
+    private func pickerLabel(_ c: ScheduleChoice) -> String {
+        c.describe(target: c.afterSettled.map { SettleTarget(server.sessions, id: $0) } ?? .gone)
     }
 
     private func send() {
@@ -105,7 +123,7 @@ struct NewSessionScreen: View {
         if let project, project.kind == .project { input["projectId"] = .string(project.id) }
         if case .object(let c) = AppModel.json(patch), !c.isEmpty { input["config"] = .object(c) }
         if !files.isEmpty { input["attachments"] = .array(files.map(\.input)) }
-        if let schedule { input["schedule"] = AppModel.json(schedule.input) }
+        if let pickedSchedule { input["schedule"] = AppModel.json(pickedSchedule.input) }
         model.run(Operations.sessionsCreate, .object(input))
         loaded = false
         text = ""

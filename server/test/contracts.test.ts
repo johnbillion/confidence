@@ -271,6 +271,25 @@ const contracts: Contracts = {
       },
     },
     { name: 'refuses a bad time zone', input: () => ({ sessionId: newId('s-'), prompt: 'x', schedule: { recurrence: { every: 1, unit: 'day', timeZone: 'Mars/Olympus' } } }), error: 'invalid_input' },
+    {
+      name: 'waits for another session to be settled',
+      input: async (c) => ({ sessionId: newId('s-'), prompt: 'Review', schedule: { afterSettled: await c.session() } }),
+      expect: (o) => {
+        assert.equal(o.session.status, 'scheduled');
+        assert.ok(o.session.schedule?.afterSettled);
+      },
+    },
+    {
+      name: 'refuses to wait for a session in another project',
+      input: async (c) => ({
+        sessionId: newId('s-'),
+        projectId: (await c.run('projects.add', { path: c.folder('proj-after-settled') })).project.id,
+        prompt: 'Review',
+        schedule: { afterSettled: await c.session() },
+      }),
+      error: 'invalid_input',
+    },
+    { name: 'refuses a time with a session to wait for', input: async (c) => ({ sessionId: newId('s-'), prompt: 'x', schedule: { afterSettled: await c.session(), runAt: c.server.app.clock.now() + 60_000 } }), error: 'invalid_input' },
   ],
   'sessions.send': [
     {
@@ -361,6 +380,16 @@ const contracts: Contracts = {
       error: 'invalid_input',
     },
     { name: 'needs a prompt for a new schedule', input: async (c) => ({ sessionId: await c.session(), schedule: { runAt: c.server.app.clock.now() + 60_000 } }), error: 'invalid_input' },
+    {
+      name: 'sends a message in this session when another one is settled',
+      input: async (c) => ({ sessionId: await c.session(), prompt: 'Carry on', schedule: { afterSettled: await c.session() } }),
+      expect: (o) => {
+        assert.equal(o.session.status, 'idle');
+        assert.ok(o.session.schedule?.afterSettled);
+      },
+    },
+    { name: "refuses to wait for the session's own settling", input: async (c) => { const sessionId = await c.session(); return { sessionId, prompt: 'x', schedule: { afterSettled: sessionId } }; }, error: 'invalid_input' },
+    { name: 'refuses a repeat that waits for a session', input: async (c) => ({ sessionId: await c.session(), prompt: 'x', schedule: { afterSettled: await c.session(), recurrence: { every: 1, unit: 'day', timeZone: 'UTC' } } }), error: 'invalid_input' },
   ],
   'sessions.settle': [
     { name: 'settles and keeps history', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => { assert.equal(o.session.status, 'settled'); assert.ok(o.session.lastSequence > 0); } },
