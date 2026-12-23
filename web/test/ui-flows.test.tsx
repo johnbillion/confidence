@@ -1052,3 +1052,34 @@ await run('no notification for the session on screen', async (t) => {
   await settle(200);
   assert.deepEqual(t.notifier.shown, []);
 });
+
+for (const wide of [false, true]) {
+  await run(`sending to a settled session selects Active (${wide ? 'wide' : 'narrow'})`, async (t) => {
+    const dom = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM;
+    if (wide) dom.setViewport({ width: 1280, height: 800 });
+    try {
+      await startSession('reopen from settled');
+      await said('reopen from settled');
+      const session = [...t.server.sessions.values()][0]!;
+      t.hub.perform('sessions.settle', { sessionId: session.id });
+      await eventually(() => assert.equal(t.hub.state.servers[0]!.sessions.find(s => s.id === session.id)?.status, 'settled'));
+      if (!wide) back();
+      fireEvent.click(await eventually(() => byTestId('open-settled')));
+      const row = await eventually(() => byTestId('session-row'));
+      fireEvent.click(row.querySelector('button')!);
+      await eventually(() => byTestId('message-input'));
+      type('message-input', 'one more thing');
+      fireEvent.click(byTestId('send'));
+      await said('one more thing');
+      if (wide) {
+        await eventually(() => assert.equal(byTestId('show-active').getAttribute('aria-selected'), 'true'));
+        await eventually(() => assert.ok(byTestId('session-row').textContent?.includes('reopen from settled')));
+      } else {
+        back();
+        await eventually(() => byTestId('new-session'));
+        assert.equal(t.router.current(), '/');
+        await eventually(() => assert.ok(byTestId('session-row').textContent?.includes('reopen from settled')));
+      }
+    } finally { if (wide) dom.setViewport({ width: 412, height: 860 }); }
+  });
+}
