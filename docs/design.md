@@ -262,7 +262,7 @@ Connection and version banners run full width under the top bar, as today:
 
 | Status | Short label (tags) | Phrase (session subtitle) |
 | --- | --- | --- |
-| Idle | Unsettled | Done, not settled |
+| Idle | Unsettled (screen readers only, no visible tag) | Done, not settled |
 | Running | Running | Running |
 | Waiting | Waiting | Waiting for you |
 | Background | Background | Waiting on background work |

@@ -547,7 +547,7 @@ await run('session lists show status, and hide the project inside a project', as
   screen.getByText(/No project · /);
   fireEvent.click(await noProjectRow());
   await eventually(() => byTestId('session-row'));
-  screen.getByText('Unsettled');
+  assert.equal(screen.getByText('Unsettled').className, 'sr-only');
   absent(screen.queryByText(/No project · /), 'project name');
 });
 
