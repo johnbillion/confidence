@@ -15,11 +15,40 @@ export function modelWindow(a: AgentInfo, modelId: string): AgentUsageWindow | u
 
 export const percent = (n: number) => `${Math.round(n)}%`;
 
-/** "42% session", "18% week": the account-wide figures, in that order, for those reported. */
+/** What is left of a window, 0 to 100. */
+export const left = (w: AgentUsageWindow) => Math.min(100, Math.max(0, 100 - w.percent));
+
+/** "58% session left", "82% week left": the account-wide figures, in that order, for those reported. */
 export function accountUsage(a: AgentInfo): string[] {
   const session = accountWindow(a, 'periodic');
   const week = accountWindow(a, 'weekly');
-  return [session ? `${percent(session.percent)} session` : '', week ? `${percent(week.percent)} week` : ''].filter(Boolean);
+  return [session ? `${percent(left(session))} session left` : '', week ? `${percent(left(week))} week left` : ''].filter(Boolean);
+}
+
+/** Usage this far from the time gone still counts as on pace. */
+export const PACE_SLACK = 5;
+
+export type PaceState = 'on' | 'under' | 'over';
+
+export interface Pace {
+  /** What would be left if usage kept step with the time gone, 0 to 100. */
+  expectedLeft: number;
+  state: PaceState;
+}
+
+/**
+ * Usage against the time gone in its window: half way through the week with 80% used is over
+ * pace. Unknown without both the window's length and its reset time.
+ */
+export function pace(w: AgentUsageWindow, now: number): Pace | undefined {
+  if (w.resetsAt === undefined || !w.durationMs) return undefined;
+  const gone = Math.min(100, Math.max(0, (1 - (w.resetsAt - now) / w.durationMs) * 100));
+  const ahead = w.percent - gone;
+  return { expectedLeft: 100 - gone, state: Math.abs(ahead) <= PACE_SLACK ? 'on' : ahead > 0 ? 'over' : 'under' };
+}
+
+export function paceName(state: PaceState): string {
+  return state === 'on' ? 'On pace' : state === 'over' ? 'Over pace' : 'Under pace';
 }
 
 export function usageLevel(windows: AgentUsageWindow[]): 'full' | 'near' | 'ok' {

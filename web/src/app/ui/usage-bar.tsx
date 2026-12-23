@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AgentInfo, AgentUsageWindow } from '../../core/protocol.ts';
-import { accountWindow, agentsWithUsage, percent, usageLevel, windowName } from '../../core/usage.ts';
+import { accountWindow, agentsWithUsage, left, pace, paceName, percent, usageLevel, windowName } from '../../core/usage.ts';
 import { cachedAgents, type ServerState } from '../hub.ts';
 import { useAppState, useHub } from './context.ts';
 import { describeTime } from './schedule.tsx';
@@ -8,36 +8,55 @@ import { describeTime } from './schedule.tsx';
 /** How often open clients read usage again. The server caches it for a minute, and reading it never starts a model turn. */
 export const USAGE_REFRESH_MS = 5 * 60 * 1000;
 
-/** The arc shows usage clockwise from twelve o'clock; text retains the reported value. */
-function UsageRing({ window: w }: { window: AgentUsageWindow }) {
-  const used = Math.min(100, Math.max(0, w.percent));
+/** A point on the ring, clockwise from twelve o'clock. */
+function onRing(fraction: number, r: number): [number, number] {
+  const a = fraction * 2 * Math.PI;
+  return [22 + r * Math.sin(a), 22 - r * Math.cos(a)];
+}
+
+/**
+ * The arc shows what is left clockwise from twelve o'clock, so it shrinks back towards twelve as
+ * the window is used. The tick marks what would be left if usage kept step with the time gone.
+ */
+function UsageRing({ window: w, now }: { window: AgentUsageWindow; now: number }) {
+  const p = pace(w, now);
+  const tick = p && [onRing(p.expectedLeft / 100, 16), onRing(p.expectedLeft / 100, 21.5)];
   return (
-    <span class="usage-window" aria-label={`${windowName(w)}: ${percent(w.percent)} used`}>
+    <span class="usage-window" aria-label={`${windowName(w)}: ${percent(left(w))} left${p ? `, ${paceName(p.state).toLowerCase()}` : ''}`}>
       <span class="usage-ring">
         <svg viewBox="0 0 44 44" aria-hidden="true">
           <circle class="usage-track" cx="22" cy="22" r="19" />
           <circle class="usage-progress" cx="22" cy="22" r="19" pathLength="100"
-            stroke-dasharray={`${used} 100`} transform="rotate(-90 22 22)" />
+            stroke-dasharray={`${left(w)} 100`} transform="rotate(-90 22 22)" />
+          {tick && <line class="usage-pace" x1={tick[0][0]} y1={tick[0][1]} x2={tick[1][0]} y2={tick[1][1]} />}
         </svg>
-        <span class="usage-percent">{percent(w.percent)}</span>
+        <span class="usage-percent">{percent(left(w))}</span>
       </span>
       <span class="usage-window-label">{windowName(w)}</span>
     </span>
   );
 }
 
+function windowLine(w: AgentUsageWindow, now: number): string {
+  const p = pace(w, now);
+  return [`${windowName(w)}: ${percent(left(w))} left`, p && paceName(p.state).toLowerCase(), w.resetsAt && `resets ${describeTime(w.resetsAt)}`]
+    .filter(Boolean)
+    .join(', ');
+}
+
 function UsageEntry({ agent }: { agent: AgentInfo }) {
+  const now = Date.now();
   const windows = agent.usage!.windows;
   const account = [accountWindow(agent, 'periodic'), accountWindow(agent, 'weekly')].filter((w): w is AgentUsageWindow => !!w);
   const shown = account.length ? account : [windows.reduce((a, b) => a.percent >= b.percent ? a : b)];
   const brand = agent.id === 'claude' || agent.id === 'codex' ? `usage-brand-${agent.id}` : '';
-  const lines = windows.map((w) => `${windowName(w)}: ${percent(w.percent)}${w.resetsAt ? `, resets ${describeTime(w.resetsAt)}` : ''}`);
+  const lines = windows.map((w) => windowLine(w, now));
   return (
     <details class={`usage-entry ${brand} usage-${usageLevel(windows)}`} data-testid="usage-entry">
       <summary title={lines.join('\n')}>
         <span class="usage-agent">{agent.name}</span>
         <span class="usage-windows">
-          {shown.map((w) => <UsageRing key={w.period} window={w} />)}
+          {shown.map((w) => <UsageRing key={w.period} window={w} now={now} />)}
         </span>
       </summary>
       <ul class="usage-detail">

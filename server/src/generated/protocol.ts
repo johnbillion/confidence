@@ -56,6 +56,8 @@ export type AgentUsageWindow = {
   percent: number;
   /** When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window. */
   resetsAt?: number;
+  /** How long the window lasts, such as five hours or a week. With `resetsAt`, clients show whether usage is ahead of or behind the time gone. Absent when unknown. */
+  durationMs?: number;
   /** Only for a window of its own for some models, such as `Opus`. */
   label?: string;
   /** Only for a window of its own for some models. The ids of the models it applies to. Absent for a window that covers the whole account. */
@@ -1367,6 +1369,11 @@ export const schemaTypes: Record<string, unknown> = {
       "resetsAt": {
         "type": "integer",
         "description": "When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window."
+      },
+      "durationMs": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "How long the window lasts, such as five hours or a week. With `resetsAt`, clients show whether usage is ahead of or behind the time gone. Absent when unknown."
       },
       "label": {
         "type": "string",
