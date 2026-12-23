@@ -750,6 +750,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] Wide window views, switched from the sidebar or the top bar and kept per device: List (the sidebar), Project columns (a column per project with active sessions, each opening a session in place, folding to a rail), and Status board (lanes for Needs you, Running, Done not settled and Not started, with the open screen in a pane). Narrow windows always use the list
 1. [x] The view switch sits at the start of the sidebar header and the top bar, so it stays in the same place when the view changes
 1. [x] Menus use native popovers and CSS anchor positioning directly; production has no legacy fallback. Real-browser tests cover top-layer behavior and dismissal. See [#105](https://github.com/johnbillion/confidence/issues/105).
+1. [x] Scheduled sessions that haven't started leave the Active list and the project columns view. A "Scheduled · n" chip (a segment in the sidebar) shows them while there are any, next to start first. The status board keeps them in Not started. The scheduled tone is a muted teal in place of the bright cyan
 1. Tracked in [Verify the web app in Chrome, Firefox and Safari over Tailscale Serve](https://github.com/johnbillion/confidence/issues/106).
 
 ## Tauri apps

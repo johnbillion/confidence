@@ -14,9 +14,16 @@ import { ViewSwitch } from './view-switch.tsx';
 /** Stable ordering: agent output never moves a session above the user's last interaction. */
 export const interactionOrder = (a: Session, b: Session) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
 
-/** Sessions that need attention, ordered by user interaction. Snoozed ones are left out until they wake. */
+/** Sessions that need attention, ordered by user interaction. Snoozed ones are left out until they wake, scheduled ones until they start. */
 export const activeSessions = (server: ServerState) =>
-  server.sessions.filter((s) => s.trashedAt === undefined && s.status !== 'settled' && s.snoozedUntil === undefined).sort(interactionOrder);
+  server.sessions.filter((s) => s.trashedAt === undefined && s.status !== 'settled' && s.status !== 'scheduled' && s.snoozedUntil === undefined).sort(interactionOrder);
+
+// With `afterSettled`, `runAt` is when the schedule was set, so it goes last.
+const nextRun = (s: Session) => (s.schedule?.afterSettled !== undefined ? Infinity : (s.schedule?.runAt ?? Infinity));
+
+/** Sessions that haven't started yet, the next to start first. */
+export const scheduledSessions = (server: ServerState) =>
+  server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'scheduled' && s.snoozedUntil === undefined).sort((a, b) => nextRun(a) - nextRun(b) || interactionOrder(a, b));
 
 /** Snoozed sessions, the next to wake first. */
 export const snoozedSessions = (server: ServerState) =>
@@ -159,12 +166,13 @@ export function Sidebar() {
   const active = activeSessions(server).filter(matches);
   const settled = settledSessions(server).filter(matches);
   const snoozed = snoozedSessions(server).filter(matches);
+  const scheduled = scheduledSessions(server).filter(matches);
   const pref = state.prefs.get('sessionList');
-  // The Snoozed tab is there only while something is snoozed.
-  const list = pref === 'settled' ? 'settled' : pref === 'snoozed' && snoozed.length > 0 ? 'snoozed' : 'active';
+  // The Scheduled and Snoozed tabs are there only while something is in them.
+  const list = pref === 'settled' ? 'settled' : pref === 'snoozed' && snoozed.length > 0 ? 'snoozed' : pref === 'scheduled' && scheduled.length > 0 ? 'scheduled' : 'active';
   const showSettled = list === 'settled';
-  const setList = (l: 'active' | 'settled' | 'snoozed') => hub.setPref('sessionList', l);
-  const shown = list === 'settled' ? settled : list === 'snoozed' ? snoozed : active;
+  const setList = (l: 'active' | 'settled' | 'snoozed' | 'scheduled') => hub.setPref('sessionList', l);
+  const shown = list === 'settled' ? settled : list === 'snoozed' ? snoozed : list === 'scheduled' ? scheduled : active;
   const top = layout.top;
   const empty = showSettled ? 'No settled sessions.' : 'Nothing running or waiting.';
   return (
@@ -204,6 +212,11 @@ export function Sidebar() {
           <button type="button" role="tab" aria-selected={list === 'active'} class={list === 'active' ? 'selected' : ''} data-testid="show-active" onClick={() => setList('active')}>
             Active · {active.length}
           </button>
+          {scheduled.length > 0 && (
+            <button type="button" role="tab" aria-selected={list === 'scheduled'} class={list === 'scheduled' ? 'selected' : ''} data-testid="open-scheduled" onClick={() => setList('scheduled')}>
+              Scheduled · {scheduled.length}
+            </button>
+          )}
           {snoozed.length > 0 && (
             <button type="button" role="tab" aria-selected={list === 'snoozed'} class={list === 'snoozed' ? 'selected' : ''} data-testid="open-snoozed" onClick={() => setList('snoozed')}>
               Snoozed · {snoozed.length}
@@ -264,6 +277,7 @@ export function HomeScreen() {
   if (!server) return null;
   const active = activeSessions(server);
   const snoozed = snoozedSessions(server).length;
+  const scheduled = scheduledSessions(server).length;
   const projects = sortedProjects(server);
   return (
     <div class="screen">
@@ -276,6 +290,11 @@ export function HomeScreen() {
         <FailedActions server={server} />
         <div class="filter-chips">
           <span class="filter-chip selected">Active · {active.length}</span>
+          {scheduled > 0 && (
+            <button type="button" class="filter-chip" data-testid="open-scheduled" onClick={() => nav.go({ name: 'scheduled' })}>
+              Scheduled · {scheduled}
+            </button>
+          )}
           {snoozed > 0 && (
             <button type="button" class="filter-chip" data-testid="open-snoozed" onClick={() => nav.go({ name: 'snoozed' })}>
               Snoozed · {snoozed}
@@ -355,6 +374,28 @@ export function SnoozedScreen() {
         {snoozed.length === 0 && <p class="empty-card">No snoozed sessions.</p>}
         <div class="list cards">
           {snoozed.map((s) => (
+            <SwipeableSessionRow key={s.id} s={s} server={server} />
+          ))}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+/** Sessions that haven't started yet, the next to start first. */
+export function ScheduledScreen() {
+  const state = useAppState();
+  const server = currentServer(state);
+  if (!server) return null;
+  const scheduled = scheduledSessions(server);
+  return (
+    <div class="screen">
+      <TopBar title="Scheduled" back />
+      <ConnectionBanner server={server} />
+      <main class="content">
+        {scheduled.length === 0 && <p class="empty-card">No scheduled sessions.</p>}
+        <div class="list cards">
+          {scheduled.map((s) => (
             <SwipeableSessionRow key={s.id} s={s} server={server} />
           ))}
         </div>
