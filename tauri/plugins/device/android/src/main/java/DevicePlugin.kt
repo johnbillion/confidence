@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -105,7 +106,18 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
         val caps = networks.values
         JSObject()
             .put("hasNetwork", caps.any { !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) })
-            .put("hasVpn", caps.any { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) })
+            .put("hasVpn", caps.any { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) } || emulatorVpn())
+    }
+
+    /**
+     * An emulator reaches the tailnet through the host's Tailscale, with no VPN of its own. In a
+     * debug build, `adb shell setprop debug.confidence.vpn 1` makes the app treat it as on.
+     */
+    private fun emulatorVpn(): Boolean {
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
+        return runCatching {
+            Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.confidence.vpn") == "1"
+        }.getOrDefault(false)
     }
 
     @Command

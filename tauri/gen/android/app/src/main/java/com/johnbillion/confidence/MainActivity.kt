@@ -1,5 +1,6 @@
 package com.johnbillion.confidence
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -34,5 +35,13 @@ class MainActivity : TauriActivity() {
         return true
       }
     })
+  }
+
+  // After the process dies, a link (from a notification, say) recreates this activity with the task's
+  // old intent and brings the link here, often before the deep-link plugin has loaded to hear it. Taking
+  // it as the activity's intent means the plugin reads it when it loads.
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
   }
 }

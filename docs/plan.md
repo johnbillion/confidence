@@ -732,12 +732,14 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] Spike: Firebase push in a Tauri Android build. A Kotlin plugin got a Firebase installation ID, a push from the server's `FcmSender` reached the app with its process dead and showed a notification, and its `confidence://session` link opened the session in the web app. Checked on a phone
 1. [x] The Tauri app moves from `desktop/src-tauri` to `tauri/`, with the id `com.johnbillion.confidence`, and builds for Android from `tauri/gen/android` (checked in), with minSdk and targetSdk 37
 1. [x] Web app: one native bridge (`web/src/app/native.ts`) for the Android and Mac apps, used only inside Tauri. The hub takes the native parts as options (device state, push token, name resolution, the session on screen, shortcuts, device settings to apply), and the screens read a `Platform` context, so the browser and the tests leave them out. `ui-native.test.tsx` covers them with a fake platform
-1. [ ] Android: Firebase token registered with each server on connect and when Firebase changes it; a push shows a notification per session that opens it, unless that session is on screen
-1. [ ] Android: device settings report the notification permission, the Sessions channel's importance and battery optimisation, with Open Android settings; the app asks for the notification permission
+1. [x] Android: Firebase token registered with each server on connect and when Firebase changes it; a push shows a notification per session that opens it, unless that session is on screen. Tapping one opens its session even after Android killed the process (the activity takes the link as its intent, so the deep-link plugin reads it when it loads)
+1. [x] Android: device settings report the notification permission, the Sessions channel's importance and battery optimisation, with Open Android settings; the app asks for the notification permission
 1. [ ] Android and Mac: Tailscale down is told apart from no network and server down (no VPN or tunnel, or the server's name doesn't resolve), with an Open Tailscale button
-1. [ ] Android: launcher shortcuts (New session, then the sessions waiting for you and working)
-1. [ ] Android: base colours from the wallpaper (dynamic colour)
-1. [ ] Android: the splash screen stays up until local data has loaded; content sits clear of the system bars and the keyboard
+1. [x] Android: launcher shortcuts (New session, then the sessions waiting for you and working)
+1. [x] Android: base colours from the wallpaper (dynamic colour)
+1. [x] Android: the splash screen stays up until local data has loaded; content sits clear of the system bars and the keyboard
+1. [x] Pairing and connection text names the device ("on this phone", "on this Mac") instead of always "this computer"
+1. [x] A debug build on the emulator can take the VPN as on (`adb shell setprop debug.confidence.vpn 1`), so it connects to a test server; CONTRIBUTING covers building and running the Tauri app
 1. [ ] Pairing in the Tauri apps: an opened `confidence://pair` link asks "Pair with <name>?" first; on Android, scan the QR code with the camera (asked only on Scan) and pick a QR image from photos; typing an address is a hidden fallback in a menu
 1. [ ] Android: attachments from the file picker and by pasting. Inserting an image from the keyboard is dropped if the WebView can't take it (owner's decision)
 1. [ ] Mac: closing the window keeps the app running in the Dock, so the outbox flushes and notifications show; clicking the Dock icon opens it again
