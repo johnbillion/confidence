@@ -1,6 +1,7 @@
 // The real app (hub, sync engine, screens) in happy-dom, wired to the fake server and a fake network.
 import './dom.ts';
-import { cleanup, render, screen, waitFor } from '@testing-library/preact/pure';
+import { test } from 'node:test';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact/pure';
 import { FakeServer } from '../src/core/fake-server.ts';
 import { Network, realClock, type NetworkState } from '../src/core/platform.ts';
 import { Hub, type HubOptions, type NetworkSource, type Notifier } from '../src/app/hub.ts';
@@ -146,6 +147,23 @@ export function absent(el: Element | null, what: string) {
 }
 
 export const gone = (testId: string) => absent(queryTestId(testId), testId);
+
+export const type = (testId: string, text: string) => fireEvent.input(byTestId(testId), { target: { value: text } });
+
+export const paired = (t: Launched) => t.hub.state.servers.map((s) => [s.key, s.url]);
+
+/** A test with a freshly launched app. ONLY=<part of a name> runs just the matching ones. */
+export async function run(name: string, body: (t: Launched) => Promise<void>, options: LaunchOptions = {}) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  await test(name, async () => {
+    const t = await launch(options);
+    try {
+      await body(t);
+    } finally {
+      t.close();
+    }
+  });
+}
 
 /** Waits for the condition, then a little longer for effects to settle. */
 export const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms));

@@ -1,17 +1,13 @@
 // The web app inside the Tauri shell, as the Android or Mac app: pairing from links, the address
 // fallback, device settings, Tailscale, push registration, shortcuts and the session on screen.
 import { fireEvent, screen } from './ui.tsx';
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Network } from '../src/core/platform.ts';
 import type { ShortcutItem } from '../src/core/shortcuts.ts';
 import type { Platform } from '../src/app/ui/platform.ts';
-import { absent, byTestId, eventually, gone, launch, queryTestId, type Launched, type LaunchOptions } from './ui.tsx';
+import { absent, byTestId, eventually, gone, paired, queryTestId, run as runApp, type, type Launched, type LaunchOptions } from './ui.tsx';
 
 const LINK = 'confidence://pair?v=1&url=https%3A%2F%2Fralph.tail1234.ts.net%3A7443&name=ralph&id=srv-test';
-
-const paired = (t: Launched) => t.hub.state.servers.map((s) => [s.key, s.url]);
-const type = (testId: string, text: string) => fireEvent.input(byTestId(testId), { target: { value: text } });
 
 class FakePlatform implements Platform {
   kind: Platform['kind'];
@@ -49,16 +45,8 @@ class FakePlatform implements Platform {
 }
 
 async function run(name: string, body: (t: Launched, platform: FakePlatform) => Promise<void>, options: LaunchOptions = {}, kind: Platform['kind'] = 'android') {
-  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
-  await test(name, async () => {
-    const platform = new FakePlatform(kind);
-    const t = await launch({ platform, ...options });
-    try {
-      await body(t, platform);
-    } finally {
-      t.close();
-    }
-  });
+  const platform = new FakePlatform(kind);
+  await runApp(name, (t) => body(t, platform), { platform, ...options });
 }
 
 async function pairWithLink(t: Launched) {
