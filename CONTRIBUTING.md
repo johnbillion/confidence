@@ -1,7 +1,8 @@
 # Contributing
 
-[docs/plan.md](docs/plan.md) is the plan and its status. Every change updates it in the same
-commit: tick what is built, add new items, and note decisions next to the area they belong to.
+[GitHub issues](https://github.com/johnbillion/confidence/issues) track unfinished and new work.
+[docs/plan.md](docs/plan.md) records scope, decisions and completed work, with links to migrated
+issues. Update it in the same commit when scope or decisions change.
 
 [docs/design.md](docs/design.md) is the visual design spec for the app. UI changes follow it, and
 a change to a colour, shape or component updates it in the same change.

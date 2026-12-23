@@ -1,10 +1,11 @@
 # Confidence plan
 
-The plan and its status in one place. Each area ends with its status: `[x]` is built and tested,
-`[ ]` is open. The status covers the Linux server, the web app and the Tauri apps. Items about the
-removed Kotlin and Swift apps are kept as a record. Every change updates this file in the same
-commit. Status items are ordered lists, so each one can be referred to by its section
-and number.
+This file records the scope, decisions and completed work for the Linux server, web app and
+Tauri apps. Unfinished work is tracked in [GitHub issues](https://github.com/johnbillion/confidence/issues);
+the original status entries link to their issues. `[x]` means built and tested. Items about the
+removed Kotlin and Swift apps are kept as a record. Update this file when scope or decisions
+change; track new work and completion in GitHub issues. Status items remain ordered lists so
+existing section and item references stay valid.
 
 ## Scope
 
@@ -36,7 +37,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 1. [x] Tests: Android unit tests for link parsing and bad links, and ZXing decoding of the exact QR text the server prints (a server test keeps that fixture in sync)
 1. [x] Tests: Compose `PairingTest` with a fake scanner (first run, scan, paste, deep link confirm, re-pair, cancel)
 1. [x] Every client can show a paired server's pairing link and QR code from its settings (from `server.pair`), with Copy link and, where the platform allows, Share and Save image, so the next device can pair from it
-1. [ ] Every client can disconnect from (unpair) a server in settings, even when it's the only one, which takes the app back to the first-run pairing screen. The web app can't remove the server it's served from, since that one comes from its own URL (open question: hide the action for it, or allow hiding it until re-added)
+1. Tracked in [Allow unpairing servers from client settings](https://github.com/johnbillion/confidence/issues/77).
 1. [x] Every client's pairing link input also takes the server's web app URL (for example `https://box.tail1234.ts.net:7443/`). The app connects to it and takes the server's id and name from its welcome, so pairing again by link or URL updates the same server
 
 **Status: Android 17**
@@ -151,7 +152,7 @@ The client tells these apart and shows each plainly:
 1. [x] App: settings and the server's agent list are cached on the device, so settings show and a session's agent options can be changed while offline
 1. [x] WorkManager job with a network constraint flushes the outbox in the background. Kotlin app only: the Tauri app sends the outbox only while its process runs (see Tauri apps)
 1. [x] Android: `SyncEngine.onForeground` skips the ping and second socket while one from an earlier foreground is still running, so a quick background and foreground doesn't open a third socket and lose track of the second (fixed on the web in #40)
-1. [ ] Close the WebSocket shortly after the app goes to the background, and rely on FCM pushes to wake it. Now the socket stays open, with the app's ping every 20 s and the server's every 15 s keeping the radio awake. Real FCM push is now built
+1. Tracked in [Android: close background WebSockets and resume connections on foreground](https://github.com/johnbillion/confidence/issues/78).
 
 ## Undo and confirmation
 
@@ -307,7 +308,7 @@ Every server and client feature, settings included, is an operation in one regis
 1. [x] Codex and ACP sessions do not get the settings tools, since they never ask before running a tool
 1. [x] Agents can never change guard rails
 1. [x] Audit log of agent-run operations
-1. [ ] Give agents the ability to settle their own session (`sessions.settle` is `agent: deny` today)
+1. Tracked in [Allow agents to settle their own sessions](https://github.com/johnbillion/confidence/issues/79).
 
 ## Settings
 
@@ -391,7 +392,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] App: the Unsettled status icon is a green check
 1. [x] App: the Waiting status icon shakes every few seconds
 1. [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
-1. [ ] App: make it more visually obvious when a session is waiting on a background process, in the session lists and in the session itself, with the look added to `docs/design.md`
+1. Tracked in [Make sessions waiting on background work more visually distinct](https://github.com/johnbillion/confidence/issues/80).
 1. [x] CONTRIBUTING: stop the emulator after the UI tests, since one left running holds up a server restart
 1. [x] Stop a turn; force stop if the agent does not confirm within about 2 s
 1. [x] Approvals and questions answered from the client (server side)
@@ -447,10 +448,10 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
 1. [x] App: a session's menu has New session, which opens the start screen with that session's project preselected
 1. [x] Deep links to sessions: a `confidence://session?server=<server id>&id=<session id>` link opens a session in the app. `sessions.get` returns the link, so agents can hand it out, and a session's menu has Copy link. A link for a server the phone isn't paired with says so; with only one server paired, any link opens on it, since a server added by address may have a different key
-1. [ ] Unsettled sessions show whether they are read or unread: a session whose latest turn ended since it was last opened is unread, and its row looks different from one already read. Opening the session marks it read
-1. [ ] Mark an unsettled session as unread from its menu
-1. [ ] Snooze an unsettled session until a chosen date and time: it leaves the Active list and comes back as unread at that time
-1. [ ] Session lists are ordered by when the user last interacted with each session (started it, sent a message, answered an approval or question), newest first, instead of by its latest activity, so sessions don't reorder while agents work
+1. Tracked in [Add unread state, mark unread, and snoozing for unsettled sessions](https://github.com/johnbillion/confidence/issues/81).
+1. Tracked in [Add unread state, mark unread, and snoozing for unsettled sessions](https://github.com/johnbillion/confidence/issues/81).
+1. Tracked in [Add unread state, mark unread, and snoozing for unsettled sessions](https://github.com/johnbillion/confidence/issues/81).
+1. Tracked in [Order sessions by the user’s latest interaction](https://github.com/johnbillion/confidence/issues/82).
 
 **Fork a session**
 
@@ -504,22 +505,22 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 1. [x] Chat scrolling: a jump to bottom button shows while the chat is scrolled up from the bottom
 1. [x] Chat scrolling: while a turn runs, the chat always follows the bottom, and only scrolling up pauses it. When the turn ends (finished or waiting for the user) on an agent message taller than the screen, the chat scrolls back once to the message's top. Replaces the stop at the top of the latest agent message
 1. [x] Chat text can be selected, and messages have a copy button (your messages and the agent's; the copy is the message's raw text, Markdown included)
-1. [ ] Each code block in a message has its own copy button that copies the block's contents without the fences or language tag
+1. Tracked in [Add a copy button to each Markdown code block](https://github.com/johnbillion/confidence/issues/83).
 1. [x] Question cards show the question text once, not as both the title and the prompt
 1. [x] Answered question cards show the chosen answers, not "Send"
 1. [x] Several questions in one request show one at a time as a carousel (swipe, tabs named by each question's `header`, Back and Next; picking a single choice moves on), instead of stacked
 1. [x] Questions that take more than one choice (`multiSelect`, from Claude's AskUserQuestion). The answer is the picked choices joined with ", ", the format Claude expects. Codex has no multi-choice questions; its `header` is passed through
 1. [x] A question's Send button stays off until every question in the request has an answer, on Android, web and macOS, and the server refuses Send with a missing or blank answer. Skip still works without one. Before this, Send with nothing picked told the agent the user didn't answer
 1. [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
-1. [ ] Group runs of tool call and file change cards between agent messages into one collapsed card with a summary (for example "Read 4 files, edited 3 files"; repeated calls on the same file counted once), tap to open the full list. A running call shows in the summary line, and errors and approvals stay visible outside the group. Replaces a long stack of near-identical cards like read, update, read, update on the same file
-1. [ ] The chat gives priority to what the user needs to read or act on: the agent's text messages, its questions and permission requests stand out, and everything else (tool calls, tool searches, file edits and diffs, reasoning, plans) is played down, for example smaller, lower contrast and more compact, so the conversation reads at a glance, with the look added to `docs/design.md`. Goes with grouping tool call cards above
+1. Tracked in [Prioritise conversation text and group tool activity in chat](https://github.com/johnbillion/confidence/issues/84).
+1. Tracked in [Prioritise conversation text and group tool activity in chat](https://github.com/johnbillion/confidence/issues/84).
 1. [x] MCP tool calls show a readable name instead of the raw tool name: `mcp__confidence_session__wait_for_tasks` shows as "**confidence** session: wait for tasks" (the server's first word in bold, then the rest with underscores as spaces), on Android, web and macOS. Codex MCP calls are named `mcp__<server>__<tool>` like Claude's, a Claude MCP call takes no title from its input, and the approval for one says "Use github: create issue?"
 1. [x] Server op to fetch an attachment's bytes by session and attachment id (read only), so clients can show files they did not send themselves. Built: `sessions.attachment` (`sessionId`, `attachmentId`) returns the name, MIME type, size and base64 data, like `projects.icon`. The id is looked up in the session's own user messages and its schedule, so a fork can read files its parent's events point at, and the saved path must resolve (symlinks followed) to a file inside the attachments folder. One file is at most 10 MB, the upload limit, so its base64 fits the 16 MiB WebSocket limit. Agents can't run it (`agent: deny`); they read the path they were given
-1. [ ] Image and video attachments on user messages show inline as a preview (tap for full screen, videos play in place), in place of the file chip; other files keep the chip. The sending device uses its local copy, other devices fetch and cache the file
-1. [ ] Image attachments go to the agent as images, not only as a path in the text. Claude: `image` content blocks next to the text in the SDK user message. Codex: `localImage` input items with the saved path in `turn/start`. ACP: `image` content blocks in `session/prompt` when the agent's `promptCapabilities.image` is true, otherwise the path note as now. Other files keep the path note on every agent. Videos stay as a path, since none of the three takes video
-1. [ ] Other attachment types go to the agent in its own content types where it has one. Claude: PDFs and plain text files as `document` blocks. Codex: audio as `localAudio` items, any other file as a `mention` item with its path. ACP: audio as `audio` blocks when `promptCapabilities.audio` is true, other files as embedded `resource` blocks when `promptCapabilities.embeddedContext` is true, otherwise as `resource_link` blocks, which every ACP agent accepts. A file type with no match keeps the path note
-1. [ ] Images the agent sees or makes are kept in the events instead of dropped: image blocks in Claude tool results (now only text is kept), Codex `imageView` and `imageGeneration` items, and ACP image content in tool calls
-1. [ ] Images and videos in agent entries show inline too: image content in tool results, and Markdown images or links that point to a file the server can read
+1. Tracked in [Preview user and agent image and video attachments inline](https://github.com/johnbillion/confidence/issues/85).
+1. Tracked in [Send attachments using each agent’s native content types](https://github.com/johnbillion/confidence/issues/86).
+1. Tracked in [Send attachments using each agent’s native content types](https://github.com/johnbillion/confidence/issues/86).
+1. Tracked in [Preserve agent image content in stored events](https://github.com/johnbillion/confidence/issues/87).
+1. Tracked in [Preview user and agent image and video attachments inline](https://github.com/johnbillion/confidence/issues/85).
 
 **Notifications**
 
@@ -540,8 +541,8 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 1. [x] A question asked in plain text puts the session in `waiting`, as the agent's question tool does, until you reply. Not when a queued message is about to answer it. The session stays waiting across a server restart, whether or not its agent survives, and a delayed question notice is dropped once the session no longer waits
 1. [x] A question's notification shows the question, not "Claude has a question": an approval with questions uses the first question's text, with "(and N more)" when there are several. Notification text is cut at 300 characters (a notification shows a few lines, and an FCM message holds 4 KB), and Android shows it in full when expanded
 1. [x] `confidence push-key <file>` on the server: checks the file is a service account key (and says so when it's the app's `google-services.json`), installs it readable only by you, and sends a test notification to every registered device through the new `push.test` operation (agents can't run it). Settings entries have an optional `note`; `push.enabled` says which Firebase project push goes through, or how to set it up, and every client shows it under the setting
-1. [ ] Android: clear a session's notification when the session is opened in the app
-1. [ ] Android: a question notification has one-click answer buttons, one per choice, that answer from the notification centre without opening the app. Android shows at most three actions and cuts off long labels, so fall back to a plain notification that opens the question when there are more than three choices, a choice is too long, the question takes more than one choice, or the request has several questions
+1. Tracked in [Android: clear a session’s notification when it is opened](https://github.com/johnbillion/confidence/issues/88).
+1. Tracked in [Android: answer simple questions directly from notifications](https://github.com/johnbillion/confidence/issues/89).
 
 ### Possibly v1
 
@@ -569,35 +570,35 @@ To be added from the owner’s list.
 1. [x] Scheduled sessions: scheduling UI in the web app (schedule a new session, edit and cancel it, schedule a message, stop a repeat). The same picker, card and send option as Android, with the browser's date and time inputs, and flows in `ui-flows.test.tsx`
 1. [x] Scheduled sessions: scheduling UI in the macOS app. Built: the same picker ("Start Now" next to the project picker, with a button to go back to starting now), "Schedule…" in the menu next to Send in New session and in a started session, and a schedule card in the session to edit, cancel or stop it. The schedule sheet is a native form: date and time pickers, Now or At a time for a repeat (Now sends no `runAt`), Once or every N minutes, hours, days, weeks (with weekdays) or months, New session each time or Same session before it starts, and the message when editing. A session that hasn't started has no message box and no Settle in its menu or swipe. The draft keeps the picked schedule, and a session waiting in the outbox shows as Scheduled. The choice and its wording live in `ConfidenceCore` (`ScheduleText.swift`), tested by `ScheduleTextTests`; `FlowsTests` covers scheduling a new session, editing and cancelling it, and scheduling a message and stopping it
 1. [x] Scheduled sessions: a repeat's start time is optional. The Android and web pickers offer "Now" or "At a time" for a repeat, defaulting to now, and starting now sends no `runAt` so the server starts it on save
-1. [ ] Scheduled sessions: a "Run now" button on a scheduled session's screen that sends the scheduled message straight away. For a repeat it runs once now and keeps the schedule
+1. Tracked in [Add Run now to scheduled sessions](https://github.com/johnbillion/confidence/issues/90).
 1. [x] Scheduled sessions: schedule a session to start when another chosen session in the same project is marked as settled, instead of at a set time. Built: a schedule takes `afterSettled` (a session id) in place of `runAt`, once only, for a new session or a message in a started one. The server refuses it with `invalid_input` alongside `runAt` or `recurrence`, for the session itself, a session in another project or in the trash, or one already waiting (directly or down a chain) for this session. `runAt` stays required in `Schedule`, so older clients still decode it; with `afterSettled` it is when the schedule was set, and the timer ignores it. Only `sessions.settle` starts the waiting sessions, and they run as a timed run would. A session already settled when scheduling starts it at once. Reopening the settled session (Undo or Unsettle) doesn't take the run back, since the agent may already be working. Moving a session to the trash settles it but doesn't count, and restoring it doesn't either (it comes back settled), so the waiting session keeps waiting until that session is reopened and settled again, or its schedule is edited. A waiting session that is itself in the trash when the other is settled misses that settle. Clients look the session up in their own lists (they hold every session, trash included): the picker has "At a set time" and "When a session is settled", with the project's active sessions that have started as radio rows; New session's pill says `When "<title>" is settled`, and the card says "Starts when <title> is settled" with the title opening that session, or "The session this was waiting for is gone" when it is in the trash or deleted. A draft keeps the choice, and New session drops it back to Start now once that session can't be picked. The fake servers on Android, macOS and the web do the same, with a shared scenario (`create.sessions.create.after-settled`)
 1. [x] Scheduled sessions: a scheduled session can't be settled. Swiping it left to right in a session list cancels its schedule instead, with Undo, and its menu has no Settle. Built: a session that hasn't started needs its schedule (`sessions.schedule` refuses to clear it), so the swipe uses the schedule card's Cancel path, `sessions.delete` ("Cancelled"). The session stays `scheduled` in the trash, so Undo (`sessions.restore`) brings it back with its schedule. The swipe shows Cancel in the neutral tone on Android and the web; the web row menu drops Settle (the session screen's menu already had none). The server already refused `sessions.settle` on a scheduled session with `invalid_input`; it keeps doing so, now with a contract test. The web and Android fake servers do the same, and their delete keeps a scheduled session scheduled, as the server does. macOS drops Settle from a scheduled session's menu and swipe, but has no Cancel swipe yet
-1. [ ] Time zones: when the server's time zone differs from the client's, the client shows times in its own time zone followed by the time zone identifier (such as `Europe/London`)
-1. [ ] Files for note taking: create, edit and view note files, each linked to a session, a project, or nothing
+1. Tracked in [Show client time zone identifiers when server and client zones differ](https://github.com/johnbillion/confidence/issues/91).
+1. Tracked in [Add note files linked to sessions or projects](https://github.com/johnbillion/confidence/issues/92).
 1. [x] Markdown rendering of chat messages
 1. [x] Markdown: plain URLs (`https://…`, `http://…`, `www.…`) become links, leaving out trailing punctuation as GFM does
-1. [ ] Markdown tables have a maximise button that opens the table full screen, for easier reading on narrow screens
+1. Tracked in [Allow Markdown tables to open full screen](https://github.com/johnbillion/confidence/issues/93).
 1. [x] Pressing the Up key in an empty message box fills it with the previous message sent in that session, on the web and Android with a hardware keyboard. Built: only in a started session's message box (not New session), only when it has no text and no attached files, and not with a modifier key held or (on the web) during an IME composition. The previous message is the latest user message in the session view with text, so one still queued in the outbox counts. The cursor goes to the end, and the text is saved as the draft like anything typed. Android picks the message with `previousMessage()` in the core and handles the key in `onPreviewKeyEvent`
-1. [ ] Suggested next prompt, offered in the composer after each turn. Claude: Agent SDK `promptSuggestions: true` sends a `prompt_suggestion` message after `result` (none on the first turn, in plan mode, or near the usage limit). ACP: unstable `clientCapabilities.session.promptSuggestions` with a `prompt_suggestions_update` notification. Codex: no native support yet (`thread/prediction/*` is declared but not implemented), so wait for it
-1. [ ] Session rows show more context below the title, so a glance at a session list shows what each session is working on: the last prompt sent and what the agent is doing now (such as its current tool call or latest message). Needs UX design first, because agent output can be fast and verbose: a fixed height of one or two lines with truncation, a throttled update rate so rows don't flicker or jump, a short summary rather than raw output (such as "Running tests" or "Editing web/src/app/hub.ts"), what to show when the session is waiting for you, finished or settled, and how this reads on narrow screens
-1. [ ] Sending a message to a settled session while the Settled list is showing unsettles it and switches the list back to Active
+1. Tracked in [Offer agent suggested next prompts in the composer](https://github.com/johnbillion/confidence/issues/94).
+1. Tracked in [Design and show useful activity context in session rows](https://github.com/johnbillion/confidence/issues/95).
+1. Tracked in [Switch to Active when sending a message to a settled session](https://github.com/johnbillion/confidence/issues/96).
 1. [x] Agent-generated session titles, replacing the first-prompt title from `titleFromPrompt` unless the user has renamed the session. Claude: automatic unless `title` is passed to `query()`; read it from `summary` in `getSessionInfo()` after the first turn (no stream event). ACP: `title` in `session_info_update` and `session/list`. Codex: the app-server doesn't generate one, so make one after the first turn with a cheap model call and store it with `thread/name/set`. Built: adapters report a title with `AgentHost.titled` (also through agent hosts); sessions store where their title came from (`prompt`, `agent` or `user`) and an agent's title replaces only a prompt or agent title, with a `titleChanged` event. Claude looks at the summary right after each of the first three turns and again 3 s and 10 s later, using `customTitle`, which the SDK fills from Claude's ai-title (its summary falls back to a prompt). Codex runs an ephemeral read-only side thread on the first model whose name says it is small (mini, nano, small, spark), at its lowest effort, with the first prompt and reply. Forks keep their "(fork)" title
 1. [x] Fix Claude session titles never being applied: the SDK reports Claude's ai-title as `customTitle`, which the adapter skipped as a user rename
 1. [x] Android: actions in the long press menu on the app icon (app shortcuts). Built: a static New session shortcut, then dynamic shortcuts for the current server's sessions waiting for you, then working (each newest first, as in the macOS Dock menu), up to the launcher's limit. Each opens its `confidence://session` link, so the right server and session open. The list is pushed only when it changes, so settled, trashed and deleted sessions drop off
-1. [ ] Android share target for text and URLs: shared content starts a new session or is added to an existing one
+1. Tracked in [Android: accept shared text and URLs](https://github.com/johnbillion/confidence/issues/97).
 1. [x] macOS: actions in the right click menu of the Dock icon: New Session, and the sessions waiting for you or working
 1. [x] Web: path-based URLs (such as `/sessions/<id>`) instead of URL hashes. Every screen has a path (`/session/<server id>/<session id>`, `/project/<id>`, `/new?project=…`, `/settings` and so on) kept with the History API. An old `/#/…` address is replaced with its path on load. The server sends index.html for any path without a file extension it has no file for; a missing file with an extension, such as a script, is a 404
-1. [ ] Session options: drop the separate agent picker. The model list shows every model from every agent, and picking a model picks its agent
-1. [ ] Session options: show current usage in the model list: the percentage used of the agent's session limit and of its weekly limit. Limits belong to the agent's account, not to a model, so the figures show once per agent (on the agent's heading in the list, such as "Claude · 42% session · 18% week") rather than repeated on every model row. A model only gets its own figure when it has a limit of its own, such as a separate weekly limit for one model. Hidden for agents that don't report usage. The server reads it from each agent (find what the Claude Agent SDK and `codex app-server` expose), caches it, and sends it with `agents.list` or as an update
+1. Tracked in [Combine agent and model selection and show account usage](https://github.com/johnbillion/confidence/issues/98).
+1. Tracked in [Combine agent and model selection and show account usage](https://github.com/johnbillion/confidence/issues/98).
 1. [x] Session options: group the model list by what each model is good for rather than by name. Groups are one tier per model: Most capable, Balanced, and Fast and cheap (speed and cost go together closely enough to share a group), with Other for models the server doesn't know yet. Specialties such as security work are badges on a model, not groups, because a model can have several and they cut across tiers. Each group lists the strongest model first, and each row shows the model name with its agent in smaller text. The server owns the mapping: `AgentModel` gains `tier` and `tags`, set from a table for Claude's fixed list and from id patterns for Codex's live list (such as `-mini`), so clients only render what they're sent. Goes with dropping the agent picker above. Built: `AgentModel` has an optional `tier` (`mostCapable`, `balanced`, `fast`; missing means Other) and optional `tags`, free text shown as given (such as `Security`), so a new tag needs no client change. Both are optional, so older clients and servers still work. The mapping is in `server/src/agents/model-tiers.ts`: a table for Claude (Opus most capable, Sonnet balanced, Haiku fast) and id patterns for Codex (`-astra`, `-pro`, `-max` and plain `gpt-<n>` most capable, `-sol` and `-terra` balanced, `-luna`, `-mini`, `-nano`, `-small`, `-spark` and `-lite` fast), keeping Codex's own order, which is newest first. Fable 5.2 is under Most capable for now, until the owner decides where it belongs. No real model has a tag yet; the fake agent's models cover every tier, Other and a tag. Android, web and macOS show tier headings under Model with the grouping in their core (`modelGroups`), and tags as tag badges (on macOS, the menu item's subtitle). While the agent picker stays, the list shows only the picked agent's models, so rows don't show the agent's name; that comes with dropping the agent picker
-1. [ ] Pinned sessions: pin a session so it stays at the top of the session list, and unpin it
-1. [ ] Web: detect when an open tab isn't running the latest build the server serves, and reload itself to pick it up
-1. [ ] A draft session's row in the session list shows "Draft" instead of a date
-1. [ ] A draft session's context menu has a Discard option and no New session option
-1. [ ] An existing session with an unsent draft message shows that it has a draft in its row in the session list
-1. [ ] Spawned subagents show much richer detail in the session: at least the description, plus where available the agent type, model, whether it runs in the background, its status (running, completed, failed, stopped), when it started and finished, and its final result. Now a subagent is only an `Agent` tool card whose result is the launch acknowledgement, and its completion `<task-notification>` and the SDK's `background_tasks_changed` task list are dropped. Claude Code also writes `subagents/agent-<id>.meta.json` next to the transcript, with `agentType`, `model`, `requestShape` and `finished`
-1. [ ] Save subagent activity to the database the way primary session activity is saved: its messages, reasoning, tool calls and results, linked to the session and to the `Agent` tool call that spawned it. Now the Claude adapter drops every SDK message with a `parent_tool_use_id`. Decide whether it goes in the `events` table with a subagent id on each row or in a separate table, and how clients fetch and show it without slowing the main session's event stream
-1. [ ] `WebSearch` tool cards show much richer detail: the query as the card title (now the card shows only the tool name, since the Claude adapter takes a title only from `file_path`, `pattern` or `url`), the search mode, and the results as a list of linked titles with their sites, followed by the summary as Markdown. Now the result is one plain text block with a `Links: [...]` JSON array inside it, so the server parses that into structured results instead of leaving clients to show the raw text
+1. Tracked in [Add pinned sessions](https://github.com/johnbillion/confidence/issues/99).
+1. Tracked in [Reload open web clients when a newer build is available](https://github.com/johnbillion/confidence/issues/100).
+1. Tracked in [Improve draft indicators and draft session menu actions](https://github.com/johnbillion/confidence/issues/101).
+1. Tracked in [Improve draft indicators and draft session menu actions](https://github.com/johnbillion/confidence/issues/101).
+1. Tracked in [Improve draft indicators and draft session menu actions](https://github.com/johnbillion/confidence/issues/101).
+1. Tracked in [Persist subagent activity and show richer subagent details](https://github.com/johnbillion/confidence/issues/102).
+1. Tracked in [Persist subagent activity and show richer subagent details](https://github.com/johnbillion/confidence/issues/102).
+1. Tracked in [Show structured WebSearch queries and results in tool cards](https://github.com/johnbillion/confidence/issues/103).
 
 ## macOS app
 
@@ -699,7 +700,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] Sync core: outbox, receipts, reconnect, backoff, heartbeats, cursor resume, session view
 1. [x] Scenario runner plays every file in `scenarios/` with a fake clock, fake network and fake server
 1. [x] Coverage test for reversible, create and permanent operations (`web/test/scenario-coverage.test.ts`)
-1. [ ] IndexedDB storage behind the core's store interfaces; local cache readable offline. Built in `web/src/app/persist.ts`; open: a test against IndexedDB itself, since the screen tests use `MemoryPersistence`
+1. Tracked in [Test persistence against IndexedDB itself](https://github.com/johnbillion/confidence/issues/104).
 1. [x] Connection banner: no network, server unreachable, agent stopped, with the 2 s delay
 1. [x] Flush the outbox and reconnect at once on `online` and when the tab becomes visible
 1. [x] Pairs itself with its own server on first start; another server from Settings by pasting the link or picking or pasting a QR image
@@ -722,8 +723,8 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] UI tests with happy-dom for the main flows and pairing, as the Android app's `FlowsTest` and `PairingTest` had (chat scrolling needs real layout, so it is checked by hand)
 1. [x] README and CONTRIBUTING: use, build and test the web app
 1. [x] Native HTML elements where one exists: every dialog is a `<dialog>` opened with `showModal()`, and the plan card's progress bar is a `<progress>`
-1. [ ] Menus as native popovers (`popover` with CSS anchor positioning), once the screen tests can run them
-1. [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
+1. Tracked in [Use native popovers for menus when supported by screen tests](https://github.com/johnbillion/confidence/issues/105).
+1. Tracked in [Verify the web app in Chrome, Firefox and Safari over Tailscale Serve](https://github.com/johnbillion/confidence/issues/106).
 
 ## Tauri apps
 
@@ -739,7 +740,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] Android: Firebase token registered with each server on connect and when Firebase changes it; a push shows a notification per session that opens it, unless that session is on screen. Tapping one opens its session even after Android killed the process (the activity takes the link as its intent, so the deep-link plugin reads it when it loads)
 1. [x] Android: device settings report the notification permission, the Sessions channel's importance and battery optimisation, with Open Android settings; the app asks for the notification permission
 1. [x] Android: Tailscale down is told apart from no network and server down (no VPN, or the server's name doesn't resolve), with an Open Tailscale button that opens the app, or its store page (in the Play Store, else the browser)
-1. [ ] Mac: Tailscale down is told apart from no network and server down (no tunnel, or the server's name doesn't resolve), with an Open Tailscale button
+1. Tracked in [Mac: detect Tailscale connection failures and offer Open Tailscale](https://github.com/johnbillion/confidence/issues/107).
 1. [x] Android: launcher shortcuts (New session, then the sessions waiting for you and working)
 1. [x] Android: base colours from the wallpaper (dynamic colour)
 1. [x] Android: the splash screen stays up until local data has loaded; content sits clear of the system bars and the keyboard
@@ -747,16 +748,16 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] A debug build on the emulator can take the VPN as on (`adb shell setprop debug.confidence.vpn 1`), so it connects to a test server; CONTRIBUTING covers building and running the Tauri app
 1. [x] Pairing in the Tauri apps: an opened `confidence://pair` link asks "Pair with <name>?" first; on Android, scan the QR code with the camera (asked only on Scan) and pick a QR image from photos; typing an address is a hidden fallback in a menu. Checked on the emulator: the link, the camera preview and a picked QR image; the camera decodes frames with the same code as a picked image
 1. [x] Android: attachments from the file picker and by pasting. Inserting an image from the keyboard is dropped (owner's decision): the WebView's text box doesn't take images from the keyboard, so Gboard greys out its GIF and sticker buttons
-1. [ ] Mac: closing the window keeps the app running in the Dock, so the outbox flushes and notifications show; clicking the Dock icon opens it again
-1. [ ] Mac: notifications through `UNUserNotificationCenter`; clicking one opens its session; the alert style is reported as `notifications.alertStyle`
-1. [ ] Mac: launch at login (`SMAppService`) applied from the wanted value and reported back
-1. [ ] Mac: Dock menu with New Session and the sessions waiting for you or working
-1. [ ] Mac: menu bar and keys: Cmd-N new session, Cmd-, settings, Return sends and Shift-Return adds a line, Shift-Cmd-Return queues, Cmd-. stops the turn
+1. Tracked in [Mac: keep the app running after window close and reopen from the Dock](https://github.com/johnbillion/confidence/issues/108).
+1. Tracked in [Mac: add native notifications with session navigation and alert style reporting](https://github.com/johnbillion/confidence/issues/109).
+1. Tracked in [Mac: apply and report launch at login settings](https://github.com/johnbillion/confidence/issues/110).
+1. Tracked in [Mac: add Dock actions, application menus and keyboard shortcuts](https://github.com/johnbillion/confidence/issues/111).
+1. Tracked in [Mac: add Dock actions, application menus and keyboard shortcuts](https://github.com/johnbillion/confidence/issues/111).
 1. [x] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link) and on project rows (New session here, Rename, Remove), with a mouse only. The Mac app shows them as native menus; the browser draws its own
 1. [x] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
-1. [ ] Mac: built and checked on a Mac; App Sandbox with network client and user-selected file access; a release script for Developer ID signing, notarization and stapling
-1. [ ] Mac: first notarized release: needs notary credentials saved on the Mac by the owner
-1. [ ] Mac: self-update from GitHub releases: check for a newer signed release, download, verify and install it
+1. Tracked in [Mac: validate, sign and notarize the first Tauri release](https://github.com/johnbillion/confidence/issues/112).
+1. Tracked in [Mac: validate, sign and notarize the first Tauri release](https://github.com/johnbillion/confidence/issues/112).
+1. Tracked in [Mac: install verified self updates from GitHub releases](https://github.com/johnbillion/confidence/issues/113).
 1. [x] CI builds the Android and Mac Tauri apps
 1. [x] README and CONTRIBUTING: install, build and test the Tauri apps
 
@@ -773,10 +774,10 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] MIT license in `LICENSE`
 1. [x] README trimmed of technical detail: install internals, pairing link format, MCP and token details
 1. [x] README shows screenshots of the session list, a reply and an approval, taken from the Android app on the emulator against the fake server with sample data, in `docs/screenshots`. They were first taken from the web app, which doesn't follow the design spec yet, so they showed an old look
-1. [ ] Replace the README's approval screenshot (a session waiting for you to allow a command) with a question, since agents no longer ask before running commands
+1. Tracked in [Replace the README approval screenshot with a question](https://github.com/johnbillion/confidence/issues/114).
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
 1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
 
 ## Open questions
 
-1. [ ] None at the moment.
+None at the moment.
