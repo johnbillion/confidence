@@ -1,7 +1,11 @@
 import { query, forkSession, getSessionInfo, createSdkMcpServer, tool, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
 import { parseSearchResults } from './web-search.ts';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { compareVersions, findOnPath, parseVersion, run } from '../agent-updates.ts';
 import { z } from 'zod';
 import type { AgentConfig, AgentInfo, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
@@ -10,6 +14,34 @@ import { agentUsage, claudeLimitType, claudeWindows } from '../usage-limits.ts';
 import { claudeModels } from './model-tiers.ts';
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+function bundledClaudeVersion(): string | undefined {
+  try {
+    const dir = dirname(fileURLToPath(import.meta.resolve('@anthropic-ai/claude-agent-sdk')));
+    return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).claudeCodeVersion;
+  } catch {
+    return undefined;
+  }
+}
+
+let executable: { at: number; path: Promise<string | undefined> } | undefined;
+
+/**
+ * The installed `claude` when it is at least as new as the copy bundled with the SDK, so that
+ * `claude update` reaches new sessions. Otherwise undefined, and the SDK runs its own copy.
+ */
+export function claudeExecutable(): Promise<string | undefined> {
+  if (executable && Date.now() - executable.at < 60_000) return executable.path;
+  const path = (async () => {
+    const file = findOnPath('claude');
+    const bundled = bundledClaudeVersion();
+    if (!file || !bundled) return undefined;
+    const installed = parseVersion(await run(file, ['--version'], { timeoutMs: 15_000 }).catch(() => ''));
+    return installed && compareVersions(installed, bundled) >= 0 ? file : undefined;
+  })();
+  executable = { at: Date.now(), path };
+  return path;
+}
 
 /** In-process tools for the session itself, as opposed to the `confidence` server's operations. */
 export const SESSION_TOOLS = 'confidence_session';
@@ -83,6 +115,7 @@ export class ClaudeAgent implements AgentAdapter {
   }
 
   async start(o: AgentStartOptions): Promise<void> {
+    const pathToClaudeCodeExecutable = await claudeExecutable();
     this.config = o.config;
     this.sessionId = o.resume;
     this.cwd = o.cwd;
@@ -98,6 +131,7 @@ export class ClaudeAgent implements AgentAdapter {
       prompt: this.inbox,
       options: {
         cwd: o.cwd,
+        ...(pathToClaudeCodeExecutable ? { pathToClaudeCodeExecutable } : {}),
         ...(o.attachmentsDir ? { additionalDirectories: [o.attachmentsDir] } : {}),
         model: o.config.model || undefined,
         effort: (o.config.effort as EffortLevel) || undefined,
@@ -397,7 +431,8 @@ export const claudeFactory: AgentFactory = {
   info: cachedAgentInfo(async (): Promise<AgentInfo> => {
     const base: AgentInfo = { id: 'claude', name: 'Claude', available: true, models: claudeModels, efforts, canSteer: true, canFork: true };
     const inbox = new Inbox();
-    const q = query({ prompt: inbox, options: { settingSources: ['user'], persistSession: false } });
+    const pathToClaudeCodeExecutable = await claudeExecutable();
+    const q = query({ prompt: inbox, options: { settingSources: ['user'], persistSession: false, ...(pathToClaudeCodeExecutable ? { pathToClaudeCodeExecutable } : {}) } });
     const timer = setTimeout(() => q.close(), 15000);
     try {
       const models = await q.supportedModels();

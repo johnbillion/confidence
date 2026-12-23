@@ -101,7 +101,8 @@ CONFIDENCE_TEST_MODE=1 CONFIDENCE_DATA_DIR=/tmp/confidence-dev node server/bin/c
 The fake agent streams back what you send. A prompt that starts with `script:` followed by a JSON
 list of steps controls exactly what it does, for example
 `script:[{"text":"Hello","chunks":3},{"approval":"rm -rf build"},{"hang":true}]`. Steps are listed
-in `server/src/agents/fake.ts`.
+in `server/src/agents/fake.ts`. The fake agent also always has an update to 1.1.0, which takes 3
+seconds to install, to try the Update button with.
 
 ### Server details
 
@@ -140,6 +141,8 @@ in `server/src/agents/fake.ts`.
   directly with no Claude process.
 - `test/codex.test.ts`: the Codex adapter's thread titles, with a fake app-server.
 - `test/model-tiers.test.ts`: the tier each Claude and Codex model is listed under.
+- `test/agent-updates.test.ts`: reading and comparing agent versions, the hourly update check, and
+  running an update (one at a time, failures and retries), with fake updaters and a stand-in CLI.
 - `test/project-icon.test.ts`: finding a project's icon in its folder.
 - `test/schedule.test.ts`: next-run times for repeats (daylight saving changes, short months,
   chosen weekdays, missed runs), and the scheduler with a fake clock: a scheduled start, a new

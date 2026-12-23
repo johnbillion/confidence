@@ -7,6 +7,8 @@
 
   "AgentsListInput": [{}],
   "AgentsListOutput": [{"agents": [{"id": "codex", "name": "Codex", "available": true, "models": [{"id": "gpt-6", "name": "gpt-6"}], "efforts": ["low", "medium", "high"], "canSteer": true, "canFork": true}]}],
+  "AgentsUpdateInput": [{"agent": "codex"}],
+  "AgentsUpdateOutput": [{"update": {"installed": "0.178.0", "latest": "0.180.0", "state": "updating"}}, {}],
 
   "FsListInput": [{}, {"path": "/home/me/code", "showHidden": true}],
   "FsListOutput": [{"path": "/home/me", "parent": "/home", "home": "/home/me", "entries": [{"name": "code", "path": "/home/me/code", "isDir": true}]}],

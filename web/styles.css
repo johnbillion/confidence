@@ -705,6 +705,42 @@ button.filter-chip:hover {
   list-style: none;
 }
 
+.agent-update {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-container-high);
+  color: var(--on-surface-variant);
+  font-size: 0.75rem;
+}
+
+.agent-update-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.agent-update-title {
+  font-weight: 600;
+}
+
+.agent-update-detail {
+  overflow-wrap: anywhere;
+}
+
+.agent-update.agent-update-failed {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+
+.agent-update.agent-update-failed .text-button {
+  color: var(--on-error-container);
+}
+
 .segmented {
   display: flex;
   margin: 0 14px 12px;

@@ -271,8 +271,16 @@ brand roles remain fixed when Android supplies dynamic base colours. Entries use
 shape, surfaceContainerHigh and onSurfaceVariant text. Tapping or keyboard activation opens
 every window with reset times, including model windows; hovering shows the same tooltip.
 At 90% the entry uses the waiting container tone, and at 100% errorContainer and
-onErrorContainer, preserving brand arcs. Agents without usage have no entry. With none, the
-bar is gone.
+onErrorContainer, preserving brand arcs. Agents without usage have no entry. With none and no
+update, the bar is gone.
+
+When the server has found a newer agent version, a full-width row per agent sits above the
+usage entries, with the same shape, colours and type size: "Codex 0.180.0 is available" in
+SemiBold, "Installed: 0.178.0" under it, and an Update text button on the right. While it
+installs, the row says "Updating Codex to 0.180.0…" with no button. A failed update uses
+errorContainer and onErrorContainer, says "Codex 0.180.0 didn’t install" with the reason under
+it, and the button reads "Try again". The button is disabled while the server isn't connected.
+With an update and no usage, the bar shows just the update.
 
 In the wide layout the bar sits at the bottom of the sidebar, above a 1 `outlineVariant` line.
 On narrow screens, including the phone app, it is the last thing in the home screen's list,

@@ -49,8 +49,14 @@
       "usage": {"windows": [{"period": "weekly", "percent": 5, "resetsAt": 1766534400000}], "readAt": 1766192400000},
       "efforts": ["low", "medium", "high"],
       "canSteer": true,
-      "canFork": true
+      "canFork": true,
+      "update": {"installed": "0.178.0", "latest": "0.180.0", "state": "available"}
     }
+  ],
+  "AgentUpdateState": ["available", "updating", "failed"],
+  "AgentUpdate": [
+    {"installed": "2.1.353", "latest": "2.1.357", "state": "available"},
+    {"installed": "0.178.0", "latest": "0.180.0", "state": "failed", "error": "codex update exited with status 1: permission denied"}
   ],
   "ProjectKind": ["project", "home"],
   "ProjectIconInfo": [{"hash": "3f2a9c01b7d4e865", "mimeType": "image/png"}],

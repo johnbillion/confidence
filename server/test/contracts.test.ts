@@ -90,6 +90,21 @@ const contracts: Contracts = {
     { name: 'refuses an address that is not https', input: () => ({ url: 'http://box.tail1234.ts.net' }), error: 'invalid_input' },
   ],
   'agents.list': [{ name: 'lists the fake agents in test mode', input: () => ({}), expect: (o) => assert.ok(o.agents.some((a) => a.id === 'fake')) }],
+  'agents.update': [
+    {
+      name: 'starts the update the hourly check found',
+      input: async (c) => {
+        await c.server.app.updates.check('fake');
+        assert.equal((await c.run('agents.list', {})).agents.find((a) => a.id === 'fake')?.update?.state, 'available');
+        return { agent: 'fake' };
+      },
+      expect: async (o, c) => {
+        assert.deepEqual(o.update, { installed: '1.0.0', latest: '1.1.0', state: 'updating' });
+        assert.equal((await c.run('agents.list', {})).agents.find((a) => a.id === 'fake')?.update?.state, 'updating');
+      },
+    },
+    { name: 'refuses an agent it has no updater for', input: () => ({ agent: 'fake-steer' }), error: 'invalid_input' },
+  ],
   'fs.list': [
     { name: 'starts in the home folder', input: () => ({}), expect: (o, c) => assert.equal(o.path, c.server.dir) },
     { name: 'lists folders first and marks git repos', input: (c) => { const p = c.folder('repo'); execFileSync('git', ['init', '-q'], { cwd: p }); return { path: join(c.server.dir, 'code') }; }, expect: (o) => assert.ok(o.entries.find((e) => e.name === 'repo')?.isGitRepo) },

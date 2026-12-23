@@ -1114,6 +1114,33 @@ await run('home shows each agent’s usage, with reset times, and reads it again
   assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-near'));
 });
 
+await run('an agent update shows above the usage, installs on request, and says why it failed', async (t) => {
+  await home(t);
+  await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));
+  gone('agent-update');
+  t.server.codexUpdate = { installed: '0.178.0', latest: '0.180.0', state: 'available' };
+  t.server.announceChanged('agents');
+  await eventually(() => assert.match(byTestId('agent-update').textContent ?? '', /Codex 0\.180\.0 is available.*Installed: 0\.178\.0/));
+  assert.equal(byTestId('usage-bar').firstElementChild!.getAttribute('data-testid'), 'agent-update');
+
+  fireEvent.click(byTestId('agent-update-button'));
+  await eventually(() => assert.match(byTestId('agent-update').textContent ?? '', /Updating Codex to 0\.180\.0…/));
+  gone('agent-update-button');
+  await eventually(() => assert.equal(t.server.codexUpdate?.state, 'updating'));
+
+  t.server.finishCodexUpdate('codex update failed: permission denied');
+  await eventually(() => assert.match(byTestId('agent-update').textContent ?? '', /Codex 0\.180\.0 didn’t install.*permission denied/));
+  assert.ok(byTestId('agent-update').classList.contains('agent-update-failed'));
+  assert.equal(byTestId('agent-update-button').textContent, 'Try again');
+
+  fireEvent.click(byTestId('agent-update-button'));
+  await eventually(() => assert.match(byTestId('agent-update').textContent ?? '', /Updating Codex/));
+  await eventually(() => assert.equal(t.server.codexUpdate?.state, 'updating'));
+  t.server.finishCodexUpdate();
+  await eventually(() => gone('agent-update'));
+  assert.equal(allTestIds('usage-entry').length, 2);
+});
+
 await run('a turn that hits a usage limit offers to resume when usage resets', async (t) => {
   await home(t);
   await startSession('limit: carry on');
