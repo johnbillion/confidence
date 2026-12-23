@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { SessionStatus } from '../../core/protocol.ts';
 import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
@@ -68,24 +68,6 @@ export interface MenuItem {
   icon?: ComponentChildren;
 }
 
-function useDismiss(open: boolean, ref: { current: HTMLElement | null }, close: () => void) {
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: Event) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) close();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-}
-
 function MenuItems(props: { items: (MenuItem | 'divider')[]; close: () => void }) {
   return (
     <>
@@ -146,17 +128,31 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
   const platform = usePlatform();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useDismiss(open, ref, () => setOpen(false));
+  const popup = useRef<HTMLDivElement>(null);
+  const anchor = `--menu-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  useLayoutEffect(() => {
+    const el = popup.current;
+    if (!open || !el) return;
+    el.showPopover();
+    return () => el.hidePopover();
+  }, [open]);
   const toggle = () => {
     const r = ref.current?.getBoundingClientRect();
     if (platform.contextMenu && r) showNative(platform, props.items, { x: r.left, top: r.top, bottom: r.bottom, ...(props.up ? { up: true } : {}) });
     else setOpen((o) => !o);
   };
   return (
-    <div class="menu-anchor" ref={ref}>
+    <div class="menu-anchor" ref={ref} style={{ anchorName: anchor }}>
       {props.trigger(toggle)}
       {open && (
-        <div class={`menu ${props.align === 'left' ? 'menu-left' : 'menu-right'}${props.up ? ' menu-up' : ''}`} role="menu">
+        <div
+          ref={popup}
+          popover="auto"
+          style={{ positionAnchor: anchor }}
+          class={`menu ${props.align === 'left' ? 'menu-left' : 'menu-right'}${props.up ? ' menu-up' : ''}`}
+          role="menu"
+          onToggle={(e) => { if (e.newState === 'closed') setOpen(false); }}
+        >
           <MenuItems items={props.items} close={() => setOpen(false)} />
         </div>
       )}
@@ -173,7 +169,12 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
   const platform = usePlatform();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  useDismiss(at !== null, ref, () => setAt(null));
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!at || !el) return;
+    el.showPopover();
+    return () => el.hidePopover();
+  }, [!!at]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!at || !el) return;
@@ -194,7 +195,15 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
     setAt({ x: e.clientX, y: e.clientY });
   };
   const menu = at && (
-    <div class="menu menu-at" role="menu" ref={ref} style={{ left: `${at.x}px`, top: `${at.y}px` }} data-testid="context-menu">
+    <div
+      class="menu menu-at"
+      popover="auto"
+      role="menu"
+      ref={ref}
+      style={{ left: `${at.x}px`, top: `${at.y}px` }}
+      data-testid="context-menu"
+      onToggle={(e) => { if (e.newState === 'closed') setAt(null); }}
+    >
       <MenuItems items={items()} close={() => setAt(null)} />
     </div>
   );

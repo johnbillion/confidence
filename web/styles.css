@@ -990,16 +990,18 @@ button.filter-chip:hover {
 /* ------------------------------------------------------------------ menus and dialogs */
 
 .menu-anchor {
-  position: relative;
   display: inline-flex;
 }
 
+/* Popovers use the top layer, above clipped rows and overflow containers. */
 .menu {
-  position: absolute;
-  top: 100%;
-  z-index: 20;
+  position: fixed;
+  inset: auto;
+  margin: 4px 0;
+  color: var(--on-surface);
+  position-try-fallbacks: flip-block, flip-inline;
   min-width: 200px;
-  max-height: 70vh;
+  max-height: calc(100dvh - 16px);
   overflow-y: auto;
   padding: 6px 0;
   background: var(--surface-container-lowest);
@@ -1008,21 +1010,23 @@ button.filter-chip:hover {
 }
 
 .menu-right {
-  right: 0;
+  top: anchor(bottom);
+  right: anchor(right);
 }
 
 .menu-left {
-  left: 0;
+  top: anchor(bottom);
+  left: anchor(left);
 }
 
 .menu-up {
   top: auto;
-  bottom: 100%;
+  bottom: anchor(top);
 }
 
 .menu.menu-at {
-  position: fixed;
-  z-index: 30;
+  inset: auto;
+  margin: 0;
 }
 
 .menu hr {
