@@ -339,7 +339,7 @@ Session lists use the latest user interaction (creation, message, answer or Run 
 
 Pinned sessions appear first in each session list with a small pin beside the title. Pin and Unpin live in the row menu, sync across devices, work offline and offer Undo. Within each group, user-interaction ordering stays stable.
 
-WebSearch chips use the query as their title. Expanded results show the search mode, linked page titles with their site names, and the summary as Markdown. Links stay outside the disclosure summary so they can be selected and opened independently.
+WebSearch chips use the query as their title. While Claude or Codex web search runs, a 16px magnifying glass pans gently 2px left and right over 1.6 seconds. It stays still when reduced motion is enabled. Expanded results show the search mode, linked page titles with their site names, and the summary as Markdown. Links stay outside the disclosure summary so they can be selected and opened independently.
 
 Settings with a fixed set of values use native selects. The schedule session picker uses native
 radio inputs with clickable row labels and browser-provided arrow-key navigation.
