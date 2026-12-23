@@ -160,29 +160,33 @@ export class EventLog {
     return row?.native_ref;
   }
 
-  /** Files attached to the session's user messages and images in its tool results, newest first. */
+  /** Files attached to the session's user messages and images in its tool results, newest first, then its subagents'. */
   attachments(sessionId: string): Attachment[] {
     this.sync(sessionId);
-    const rows = this.db
-      .prepare(`SELECT body FROM events WHERE session_id = ? AND (instr(body, '"attachments"') > 0 OR instr(body, '"images"') > 0) ORDER BY sequence DESC`)
-      .all(sessionId) as { body: string }[];
+    const read = (table: string) =>
+      this.db
+        .prepare(`SELECT body FROM ${table} WHERE session_id = ? AND (instr(body, '"attachments"') > 0 OR instr(body, '"images"') > 0) ORDER BY sequence DESC`)
+        .all(sessionId) as { body: string }[];
+    const rows = [...read('events'), ...read('subagent_events')];
     return rows.flatMap((r) => {
       const body = JSON.parse(r.body) as EventBody;
       return body.type === 'userMessage' ? (body.attachments ?? []) : body.type === 'toolResult' ? (body.images ?? []) : [];
     });
   }
 
-  /** True when one of the session's events contains the text, as it is written in their JSON. */
+  /** True when one of the session's events, or its subagents', contains the text, as it is written in their JSON. */
   sessionMentions(sessionId: string, text: string): boolean {
     this.sync(sessionId);
     const inJson = JSON.stringify(text).slice(1, -1);
-    return !!this.db.prepare('SELECT 1 FROM events WHERE session_id = ? AND instr(body, ?) > 0 LIMIT 1').get(sessionId, inJson);
+    const has = (table: string) => !!this.db.prepare(`SELECT 1 FROM ${table} WHERE session_id = ? AND instr(body, ?) > 0 LIMIT 1`).get(sessionId, inJson);
+    return has('events') || has('subagent_events');
   }
 
-  /** True when any stored event's body contains the text. Scans the whole log. */
+  /** True when any stored event's body contains the text, subagents' included. Scans the whole log. */
   mentions(text: string): boolean {
     this.flushWrites();
-    return !!this.db.prepare('SELECT 1 FROM events WHERE instr(body, ?) > 0 LIMIT 1').get(text);
+    const has = (table: string) => !!this.db.prepare(`SELECT 1 FROM ${table} WHERE instr(body, ?) > 0 LIMIT 1`).get(text);
+    return has('events') || has('subagent_events');
   }
 
   deleteSession(sessionId: string): void {

@@ -1,4 +1,4 @@
-import type { AgentConfig, AgentInfo, ApprovalKind, Attachment, ApprovalOption, EventBody, Question, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, ApprovalKind, Attachment, ApprovalOption, EventBody, Question, Subagent, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
 
 export interface ApprovalRequest {
   kind: ApprovalKind;
@@ -30,6 +30,10 @@ export interface AgentHost {
   backgroundWork(active: boolean, reason?: 'ci', waitingFor?: string): void;
   /** The agent named the session. Replaces a title made from the prompt, never one the user set. */
   titled(title: string): void;
+  /** A subagent started or changed. Send the whole record each time. */
+  subagent(subagent: Subagent): void;
+  /** Something a subagent did. It never starts a turn and isn't in the session's own events. */
+  subagentEvent(subagentId: string, body: EventBody): void;
   /** The agent process went away by itself. */
   exited(detail: string): void;
   log(message: string): void;

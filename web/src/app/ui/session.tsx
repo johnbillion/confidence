@@ -1,14 +1,16 @@
-import type { ComponentChildren } from 'preact';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { createContext, type ComponentChildren } from 'preact';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { sessionLinkText } from '../../core/links.ts';
 import { groupActivity, type ActivityGroup, type ActivityItem, type ChatEntry } from '../../core/activity.ts';
-import type { AgentConfigPatch, NoticeLevel, Question } from '../../core/protocol.ts';
-import { buildSessionView, type ChatItem } from '../../core/session-view.ts';
+import type { AgentConfigPatch, NoticeLevel, Question, StoredEvent, Subagent } from '../../core/protocol.ts';
+import { buildSessionView, type AttachedFile, type ChatItem } from '../../core/session-view.ts';
+import { SUBAGENT_STATUS, subagentFacts } from '../../core/subagents.ts';
 import {
   cachedAgents,
   currentServer,
   defaultConfig,
   isPreviewable,
+  subagentKey,
   toInput,
   type DraftAttachment,
   type ServerState,
@@ -30,6 +32,7 @@ import {
   choiceInput,
   defaultChoice,
   describeChoice,
+  describeTime,
   restoredChoice,
   RESUME_PROMPT,
   ScheduleCard,
@@ -400,6 +403,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
   const view = useMemo(() => buildSessionView(events ?? [], server.outbox, sessionId), [events, server.outbox, sessionId]);
   const entries = useMemo(() => groupActivity(view.items, view.turnRunning), [view]);
   const mediaChat = useMemo(() => ({ serverKey: server.key, sessionId }), [server.key, sessionId]);
+  const subagents = useMemo(() => ({ server, sessionId, byCall: new Map((server.subagents.get(sessionId) ?? []).map((s) => [s.toolCallId, s])) }), [server, sessionId]);
   const [text, setText] = useState(() => hub.messageDraft(server.key, sessionId).text);
   const [files, setFiles] = useState<DraftAttachment[]>(() => hub.messageDraft(server.key, sessionId).files);
   const draftSave = useDraftSaver(() => hub.saveMessageDraft(server.key, sessionId, text, files), [text, files]);
@@ -645,9 +649,11 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
         >
           {forkNote && <ChatStatus text={forkNote} />}
           <MediaContext.Provider value={mediaChat}>
-            {entries.map((item) => (
-              <ChatRow key={item.key} item={item} sessionId={sessionId} server={server} />
-            ))}
+            <SubagentsContext.Provider value={subagents}>
+              {entries.map((item) => (
+                <ChatRow key={item.key} item={item} sessionId={sessionId} server={server} />
+              ))}
+            </SubagentsContext.Provider>
           </MediaContext.Provider>
           {statusNote && (
             <ChatStatus
@@ -932,18 +938,109 @@ function Activity({ group }: { group: ActivityGroup }) {
           ))}
         </div>
       </details>
-      {group.media.length > 0 && (
-        <div class="media-grid" data-testid="media-grid">
-          {group.media.map((f) => (
-            <MediaPreview key={f.id} source={{ attachmentId: f.id!, mimeType: f.mimeType }} name={f.name} mimeType={f.mimeType} fallback={null} />
-          ))}
-        </div>
-      )}
+      <MediaGrid files={group.media} />
+    </div>
+  );
+}
+
+function MediaGrid({ files }: { files: AttachedFile[] }) {
+  if (!files.length) return null;
+  return (
+    <div class="media-grid" data-testid="media-grid">
+      {files.map((f) => (
+        <MediaPreview key={f.id} source={{ attachmentId: f.id!, mimeType: f.mimeType }} name={f.name} mimeType={f.mimeType} fallback={null} />
+      ))}
+    </div>
+  );
+}
+
+/** The session's subagents by the tool call that started each, for the rows of those calls. */
+const SubagentsContext = createContext<{ server: ServerState; sessionId: string; byCall: Map<string | undefined, Subagent> } | null>(null);
+
+/** The call that started a subagent, as the subagent: its status, details, final result and everything it did. */
+function SubagentRow({ subagent: s }: { subagent: Subagent }) {
+  const state = useAppState();
+  const { server } = useContext(SubagentsContext)!;
+  const [showActivity, setShowActivity] = useState(false);
+  const models = cachedAgents(state, server.key).flatMap((a) => a.models);
+  const facts = subagentFacts(s, (id) => models.find((m) => m.id === id)?.name ?? id, (at) => describeTime(at).replace(/^Today/, 'today'));
+  return (
+    <details class="tool" data-testid="subagent">
+      <summary class="tool-head">
+        <ToolState working={s.status === 'running'} isError={s.status === 'failed'} />
+        <span class="ellipsis">
+          <strong>Subagent</strong> {s.description}
+        </span>
+        <span class={`subagent-status${s.status === 'failed' ? ' error-text' : ''}`} data-testid="subagent-status">
+          {SUBAGENT_STATUS[s.status]}
+        </span>
+      </summary>
+      <div class="subagent-body">
+        <p class="meta" data-testid="subagent-facts">
+          {facts.join(' · ')}
+        </p>
+        {s.error && <p class="error-text">{linked(s.error)}</p>}
+        {s.result && <Markdown text={s.result} testid="subagent-result" />}
+        <details class="tool" data-testid="subagent-activity" onToggle={(e) => setShowActivity(e.currentTarget.open)}>
+          <summary class="tool-head">Activity</summary>
+          {showActivity && <SubagentActivity subagent={s} />}
+        </details>
+      </div>
+    </details>
+  );
+}
+
+const NO_EVENTS: StoredEvent[] = [];
+
+function SubagentActivity({ subagent: s }: { subagent: Subagent }) {
+  const hub = useHub();
+  const { server, sessionId } = useContext(SubagentsContext)!;
+  useEffect(() => hub.watchSubagent(server.key, sessionId, s.id), [server.key, sessionId, s.id]);
+  const events = server.subagentEvents.get(subagentKey(sessionId, s.id));
+  const items = useMemo(() => {
+    const all = buildSessionView(events ?? NO_EVENTS, [], sessionId).items;
+    const last = all.at(-1);
+    // Shown above as the result.
+    return last?.kind === 'assistant' && last.text === s.result ? all.slice(0, -1) : all;
+  }, [events, sessionId, s.result]);
+  if (!events) return <p class="meta">{server.connected ? 'Loading…' : "Can't be loaded while offline."}</p>;
+  if (!items.length) return <p class="meta">{s.status === 'running' ? 'Nothing yet.' : 'Nothing was recorded.'}</p>;
+  return (
+    <div class="subagent-items">
+      {items.map((item) => {
+        switch (item.kind) {
+          case 'user':
+            return (
+              <details key={item.key} class="tool" data-testid="subagent-prompt">
+                <summary class="tool-head">Prompt</summary>
+                <pre class="tool-output">{linked(item.text)}</pre>
+              </details>
+            );
+          case 'assistant':
+            return <Markdown key={item.key} text={item.text} testid="subagent-message" />;
+          case 'tool':
+            return (
+              <div key={item.key}>
+                {/* A call a stopped subagent left open isn't running any more. */}
+                <ActivityEntry item={s.status === 'running' ? item : { ...item, done: true }} />
+                <MediaGrid files={item.images ?? []} />
+              </div>
+            );
+          case 'reasoning':
+          case 'files':
+          case 'plan':
+            return <ActivityEntry key={item.key} item={item} />;
+          default:
+            return null;
+        }
+      })}
     </div>
   );
 }
 
 function ActivityEntry({ item }: { item: ActivityItem }) {
+  const subagent = useContext(SubagentsContext)?.byCall.get(item.key.slice(2));
+  if (item.kind === 'tool' && subagent) return <SubagentRow subagent={subagent} />;
   switch (item.kind) {
     case 'reasoning':
       return (

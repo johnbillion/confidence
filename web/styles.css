@@ -2335,6 +2335,32 @@ button.media-thumb img {
   white-space: pre-wrap;
 }
 
+.subagent-status {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.subagent-body,
+.subagent-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+:is(.subagent-body, .subagent-items) > p {
+  margin: 0;
+}
+
+/* Stands out from the open row around it. The rows inside go back to that row's surface. */
+.subagent-body > .tool,
+.subagent-body > .tool:not(.tool-error):is([open], :hover) {
+  background: var(--surface-container-low);
+}
+
 .search-results {
   padding: 12px 16px;
   border-radius: var(--radius-lg);

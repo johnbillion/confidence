@@ -17,10 +17,13 @@ import type {
   Session,
   SessionsAttachmentOutput,
   SessionsFileOutput,
+  SessionsSubagentEventsOutput,
+  SessionsSubagentsOutput,
   SettingEntry,
   SettingsListOutput,
   StorageSpace,
   StoredEvent,
+  Subagent,
   WelcomeMessage,
 } from '../core/protocol.ts';
 import { sessionShortcuts, type ShortcutItem } from '../core/shortcuts.ts';
@@ -48,8 +51,25 @@ export interface ServerState {
   confirmation: PendingConfirmation | null;
   /** Events of the sessions that are open on screen. */
   events: Map<string, StoredEvent[]>;
+  /** Subagents by session id, for sessions opened while connected. */
+  subagents: ReadonlyMap<string, Subagent[]>;
+  /** What the subagents shown on screen did, by `subagentKey`. Absent until it has been read. */
+  subagentEvents: ReadonlyMap<string, StoredEvent[]>;
   /** The server speaks a newer major API version than this app. */
   serverNewer: boolean;
+}
+
+export const subagentKey = (sessionId: string, subagentId: string) => `${sessionId}\u0000${subagentId}`;
+
+/** A subagent whose activity is on screen. */
+interface WatchedSubagent {
+  serverKey: string;
+  sessionId: string;
+  subagentId: string;
+  count: number;
+  loading: boolean;
+  /** It did more while a read was under way. */
+  again: boolean;
 }
 
 export interface AppState {
@@ -244,6 +264,10 @@ export class Hub {
   private readonly prefs = new Map<string, string>();
   private readonly files = new Map<string, Uint8Array>();
   private readonly open = new Map<string, Map<string, number>>();
+  /** By server, then session. Only in memory: they are read again on each connection. */
+  private readonly subagents = new Map<string, Map<string, Subagent[]>>();
+  private readonly subagentEvents = new Map<string, Map<string, StoredEvent[]>>();
+  private readonly watchedSubagents = new Map<string, WatchedSubagent>();
   private publishQueued = false;
   private stopped = false;
   private foreground = true;
@@ -420,7 +444,9 @@ export class Hub {
     engine.addListener({
       onChanged: () => this.schedulePublish(),
       onUndoOffer: (offer) => this.undoListeners.forEach((l) => l({ serverKey: row.key, offer })),
-      onTopicChanged: (topic) => {
+      onTopicChanged: (topic, id) => {
+        if (topic === 'subagents' && id && this.open.get(row.key)?.has(id)) this.readSubagents(row.key, id);
+        if (topic === 'subagentEvents') for (const w of this.watchedSubagents.values()) if (w.serverKey === row.key && w.sessionId === id) this.readSubagentEvents(w);
         if (topic === 'settings') this.refreshSettingsNow(row.key);
         if (topic === 'agents') this.refreshAgents(row.key);
         this.topicListeners.forEach((l) => l(topic));
@@ -475,6 +501,8 @@ export class Hub {
     this.refreshAgents(key);
     this.refreshSettingsNow(key);
     this.reportDevice(key);
+    for (const id of this.open.get(key)?.keys() ?? []) this.readSubagents(key, id);
+    for (const w of this.watchedSubagents.values()) if (w.serverKey === key) this.readSubagentEvents(w);
     void this.o.pushToken?.().then((push) => {
       if (push) this.engines.get(key)?.request('push.register', push, () => {});
     });
@@ -564,6 +592,8 @@ export class Hub {
         outbox: items,
         confirmation: e.pendingConfirmation,
         events: new Map([...opened.keys()].map((id) => [id, [...this.cache.events(e.serverKey, id)]])),
+        subagents: this.subagents.get(e.serverKey) ?? new Map(),
+        subagentEvents: this.subagentEvents.get(e.serverKey) ?? new Map(),
         serverNewer: e.serverNewer,
       };
     });
@@ -1016,6 +1046,7 @@ export class Hub {
     if (!counts) this.open.set(e.serverKey, (counts = new Map()));
     counts.set(sessionId, (counts.get(sessionId) ?? 0) + 1);
     e.subscribe(sessionId);
+    this.readSubagents(e.serverKey, sessionId);
     // Presence marks it read on the server too; the command covers opening it offline.
     if (this.cache.sessions(e.serverKey).find((s) => s.id === sessionId)?.unread) this.perform('sessions.unread', { sessionId, unread: false }, e.serverKey);
     this.publishNow();
@@ -1034,6 +1065,50 @@ export class Hub {
     } else {
       counts.set(sessionId, n);
     }
+  }
+
+  private readSubagents(serverKey: string, sessionId: string) {
+    this.engines.get(serverKey)?.request('sessions.subagents', { sessionId }, (r) => {
+      if (!r.ok) return;
+      let sessions = this.subagents.get(serverKey);
+      if (!sessions) this.subagents.set(serverKey, (sessions = new Map()));
+      sessions.set(sessionId, (r.output as SessionsSubagentsOutput).subagents);
+      this.schedulePublish();
+    });
+  }
+
+  /** A subagent's activity is on screen: read it, and keep up with it until the returned function is called. */
+  watchSubagent(serverKey: string, sessionId: string, subagentId: string): () => void {
+    const key = `${serverKey}\u0000${subagentKey(sessionId, subagentId)}`;
+    const w = this.watchedSubagents.get(key) ?? { serverKey, sessionId, subagentId, count: 0, loading: false, again: false };
+    w.count++;
+    this.watchedSubagents.set(key, w);
+    this.readSubagentEvents(w);
+    return () => {
+      if (--w.count === 0) this.watchedSubagents.delete(key);
+    };
+  }
+
+  private readSubagentEvents(w: WatchedSubagent) {
+    if (w.loading) {
+      w.again = true;
+      return;
+    }
+    let all = this.subagentEvents.get(w.serverKey);
+    if (!all) this.subagentEvents.set(w.serverKey, (all = new Map()));
+    const key = subagentKey(w.sessionId, w.subagentId);
+    const known = all.get(key) ?? [];
+    w.loading = true;
+    w.again = false;
+    const input = { sessionId: w.sessionId, subagentId: w.subagentId, afterSequence: known.at(-1)?.sequence ?? 0 };
+    this.engines.get(w.serverKey)?.request('sessions.subagentEvents', input, (r) => {
+      w.loading = false;
+      if (!r.ok) return;
+      const { events, more } = r.output as SessionsSubagentEventsOutput;
+      all.set(key, [...known, ...events]);
+      this.schedulePublish();
+      if (more || w.again) this.readSubagentEvents(w);
+    });
   }
 
   /** The tab was shown or hidden. Showing it checks the connection at once, as after a wake. */

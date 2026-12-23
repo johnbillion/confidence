@@ -304,6 +304,15 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
   (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
   word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
   Tool output uses a native disclosure; its summary toggles it with a tap, Enter or Space.
+- **Subagents:** the row of the call that started one shows the subagent, not the call: "**Subagent**"
+  and its description, then Running, Completed, Failed or Stopped at the end (12, Medium; Failed in
+  `error`). The spinner, dot or error icon follows the subagent too, so one in the background keeps
+  its spinner after the call has returned. A failed one has no `errorContainer`. Open, it has a meta
+  line (type, model, "In the background", when it started, when it ended and after how long, joined
+  with " · "), the error in `error`, the final result as Markdown, and a closed "Activity" row on
+  `surfaceContainerLow`. That holds everything it did in order: its prompt as a row, its messages as
+  Markdown without a bubble, and the same rows as the activity bubble. A subagent it started is a row
+  in there. The bubble's summary counts them ("Started 2 subagents").
 - **Web searches:** the row's label is the query. While the search runs, a 16 magnifying glass pans 2
   left and right over 1.6 seconds in place of the spinner. Open, it shows the search mode, linked page
   titles with their site names, and the summary as Markdown.

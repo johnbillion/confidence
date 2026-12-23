@@ -1,0 +1,31 @@
+{
+  "SubagentStatus": ["running", "completed", "failed", "stopped"],
+  "Subagent": [
+    {
+      "id": "a8d773ee849d2df2e",
+      "toolCallId": "toolu_1",
+      "description": "Check docs against the code",
+      "agentType": "Explore",
+      "model": "claude-haiku-5-5",
+      "background": true,
+      "status": "completed",
+      "startedAt": 1766188800000,
+      "endedAt": 1766188860000,
+      "result": "The docs are up to date."
+    },
+    {"id": "a-2", "parentId": "a8d773ee849d2df2e", "toolCallId": "toolu_2", "description": "Read the schema", "background": false, "status": "running", "startedAt": 1766188810000},
+    {"id": "a-3", "description": "Run the tests", "background": true, "status": "failed", "startedAt": 1766188810000, "endedAt": 1766188820000, "error": "Usage limit reached"}
+  ],
+  "SessionsSubagentsInput": [{"sessionId": "s-1"}],
+  "SessionsSubagentsOutput": [
+    {"subagents": []},
+    {"subagents": [{"id": "a-1", "toolCallId": "toolu_1", "description": "Check the docs", "background": false, "status": "running", "startedAt": 1766188800000}]}
+  ],
+  "SessionsSubagentEventsInput": [
+    {"sessionId": "s-1", "subagentId": "a-1", "afterSequence": 0},
+    {"sessionId": "s-1", "subagentId": "a-1", "afterSequence": 10, "limit": 50}
+  ],
+  "SessionsSubagentEventsOutput": [
+    {"events": [{"sessionId": "s-1", "sequence": 1, "at": 1766188800000, "body": {"type": "message", "itemId": "m-1", "text": "The docs are up to date."}}], "more": false}
+  ]
+}

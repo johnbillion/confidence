@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { compareVersions, findOnPath, parseVersion, run } from '../agent-updates.ts';
 import { z } from 'zod';
-import type { AgentConfig, AgentInfo, Attachment, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, Attachment, EventBody, PlanEntry, Subagent, UsageLimitHit } from '../generated/protocol.ts';
 import { fileKind, readForAgent, saveAgentImage } from '../attachments.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { fileToolTitle } from './file-title.ts';
@@ -85,6 +85,9 @@ export function claudeExecutable(): Promise<string | undefined> {
 /** In-process tools for the session itself, as opposed to the `confidence` server's operations. */
 export const SESSION_TOOLS = 'confidence_session';
 
+/** As for a tool's output: enough to read, without letting one text fill the database. */
+const MAX_SUBAGENT_TEXT = 20_000;
+
 const WAIT_REASONS = ['ci', 'build', 'test'] as const;
 export type WaitReason = (typeof WAIT_REASONS)[number];
 
@@ -147,6 +150,10 @@ export class ClaudeAgent implements AgentAdapter {
   private awaited = new Map<string, WaitReason | undefined>();
   /** A background subagent always reports back and starts a new turn, so the agent is waiting on it without saying so. */
   private liveSubagents = new Set<string>();
+  /** Every subagent this process has started, by task id, and the latest prompt and reply of each. */
+  private readonly subagents = new Map<string, Subagent>();
+  private readonly subagentPrompts = new Map<string, string>();
+  private readonly subagentReplies = new Map<string, string>();
   // Streamed blocks are matched to finished blocks by their order within an API message.
   private streamCounters = new Map<string, number>();
   private finalCounters = new Map<string, number>();
@@ -180,6 +187,9 @@ export class ClaudeAgent implements AgentAdapter {
     this.endedTasks.clear();
     this.awaited.clear();
     this.liveSubagents.clear();
+    this.subagents.clear();
+    this.subagentPrompts.clear();
+    this.subagentReplies.clear();
     this.setBackground(false);
     this.inbox = new Inbox();
     const canUseTool: CanUseTool = (name, input, opts) => this.canUseTool(name, input, opts.suggestions);
@@ -194,6 +204,7 @@ export class ClaudeAgent implements AgentAdapter {
         permissionMode: 'bypassPermissions',
         allowDangerouslySkipPermissions: true,
         includePartialMessages: true,
+        forwardSubagentText: true,
         resume: o.resume,
         canUseTool,
         settingSources: ['user', 'project', 'local'],
@@ -386,7 +397,7 @@ export class ClaudeAgent implements AgentAdapter {
 
   private handle(m: SDKMessage) {
     if ('session_id' in m && m.session_id) this.sessionId = m.session_id;
-    if ('parent_tool_use_id' in m && m.parent_tool_use_id) return; // subagent traffic
+    if ('parent_tool_use_id' in m && m.parent_tool_use_id) return this.subagentMessage(m);
     const ref = 'uuid' in m && m.uuid ? m.uuid : undefined;
     switch (m.type) {
       case 'stream_event': {
@@ -412,31 +423,15 @@ export class ClaudeAgent implements AgentAdapter {
       }
       case 'assistant': {
         if (m.error === 'rate_limit') this.rateLimited = true;
-        const msg = m.message as any;
-        for (const block of msg.content as any[]) {
-          if (block.type === 'text') {
-            this.host.emit({ type: 'message', itemId: this.itemFor(this.finalCounters, msg.id, 'text'), text: block.text }, ref);
-          } else if (block.type === 'thinking') {
-            this.host.emit({ type: 'reasoning', itemId: this.itemFor(this.finalCounters, msg.id, 'thinking'), text: block.thinking }, ref);
-          } else if (block.type === 'tool_use') {
-            this.toolUse(block, ref);
-          }
-        }
+        this.assistantBlocks(m.message, (body) => this.host.emit(body, ref));
         return;
       }
       case 'user': {
-        const content = (m.message as any).content;
-        if (!Array.isArray(content)) return;
-        for (const block of content) {
-          if (block.type !== 'tool_result') continue;
-          const output = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c: any) => c.text ?? '').join('') : '';
-          const search = this.searchCalls.delete(block.tool_use_id) ? parseSearchResults(output) : null;
-          const images = savedImages(this.filesDir, block.content);
-          this.host.emit({ type: 'toolResult', itemId: block.tool_use_id, output: search ? search.summary : output.slice(0, 20000), ...(search ? { searchResults: search.results } : {}), ...(images.length ? { images } : {}), ...(block.is_error ? { isError: true } : {}) });
-        }
+        this.toolResults((m.message as any).content, (body) => this.host.emit(body));
         return;
       }
       case 'system': {
+        this.taskMessage(m);
         if (m.subtype === 'api_retry' && m.usage_limit) this.noteLimit(m.usage_limit.rate_limit_type, m.usage_limit.resets_at);
         if (m.subtype === 'background_tasks_changed') {
           const live = m.tasks.filter((t) => !t.ambient);
@@ -473,23 +468,126 @@ export class ClaudeAgent implements AgentAdapter {
     }
   }
 
-  private toolUse(block: { id: string; name: string; input: Record<string, unknown> }, ref: string | undefined) {
+  private assistantBlocks(msg: any, emit: (body: EventBody) => void) {
+    for (const block of msg.content as any[]) {
+      if (block.type === 'text') emit({ type: 'message', itemId: this.itemFor(this.finalCounters, msg.id, 'text'), text: block.text });
+      else if (block.type === 'thinking') emit({ type: 'reasoning', itemId: this.itemFor(this.finalCounters, msg.id, 'thinking'), text: block.thinking });
+      else if (block.type === 'tool_use') this.toolUse(block, emit);
+    }
+  }
+
+  private toolResults(content: any, emit: (body: EventBody) => void) {
+    if (!Array.isArray(content)) return;
+    for (const block of content) {
+      if (block.type !== 'tool_result') continue;
+      const output = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c: any) => c.text ?? '').join('') : '';
+      const search = this.searchCalls.delete(block.tool_use_id) ? parseSearchResults(output) : null;
+      const images = savedImages(this.filesDir, block.content);
+      emit({ type: 'toolResult', itemId: block.tool_use_id, output: search ? search.summary : output.slice(0, 20000), ...(search ? { searchResults: search.results } : {}), ...(images.length ? { images } : {}), ...(block.is_error ? { isError: true } : {}) });
+    }
+  }
+
+  /** A message from inside a subagent, whole: its streamed parts are left out. */
+  private subagentMessage(m: SDKMessage) {
+    if (m.type !== 'assistant' && m.type !== 'user') return;
+    const id = 'agent_id' in m ? m.agent_id : undefined;
+    if (!id || !this.subagents.has(id)) return;
+    const emit = (body: EventBody) => this.host.subagentEvent(id, body);
+    if (m.type === 'user') {
+      // A message sent to it while it runs. Its prompt comes this way too, but only in the foreground.
+      const content = m.message.content;
+      const text = typeof content === 'string' ? content : content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+      if (text.trim() && text !== this.subagentPrompts.get(id)) emit({ type: 'userMessage', messageId: m.uuid ?? randomUUID(), text: text.slice(0, MAX_SUBAGENT_TEXT) });
+      this.toolResults(content, emit);
+      return;
+    }
+    const model = m.message.model;
+    if (model && model !== '<synthetic>') this.updateSubagent(id, { model });
+    this.assistantBlocks(m.message, (body) => {
+      // Claude hides most thinking and sends it blank.
+      if ((body.type === 'message' || body.type === 'reasoning') && !body.text.trim()) return;
+      if (body.type === 'message') this.subagentReplies.set(id, body.text);
+      emit(body);
+    });
+  }
+
+  private updateSubagent(id: string, patch: Partial<Subagent>) {
+    const old = this.subagents.get(id);
+    if (!old) return;
+    const next = { ...old, ...patch };
+    if (JSON.stringify(next) === JSON.stringify(old)) return;
+    this.subagents.set(id, next);
+    this.host.subagent(next);
+  }
+
+  /** Follows each subagent's task from start to end. An end comes twice, as an update and then a notification. */
+  private taskMessage(m: Extract<SDKMessage, { type: 'system' }>) {
+    if (m.subtype === 'task_started') {
+      if (m.task_type !== 'local_agent' || m.ambient || m.skip_transcript) return;
+      // A resumed subagent starts again under its own id, and keeps the call that first started it.
+      const old = this.subagents.get(m.task_id);
+      const toolCallId = old?.toolCallId ?? m.tool_use_id;
+      const parentId = old?.parentId ?? m.parent_task_id;
+      const agentType = m.subagent_type ?? old?.agentType;
+      const subagent: Subagent = {
+        id: m.task_id,
+        ...(toolCallId ? { toolCallId } : {}),
+        ...(parentId ? { parentId } : {}),
+        description: m.description,
+        ...(agentType ? { agentType } : {}),
+        ...(old?.model ? { model: old.model } : {}),
+        background: m.is_backgrounded ?? false,
+        status: 'running',
+        startedAt: Date.now(),
+      };
+      this.subagents.set(m.task_id, subagent);
+      this.subagentReplies.delete(m.task_id);
+      this.host.subagent(subagent);
+      if (m.prompt?.trim()) {
+        this.subagentPrompts.set(m.task_id, m.prompt);
+        this.host.subagentEvent(m.task_id, { type: 'userMessage', messageId: m.uuid, text: m.prompt.slice(0, MAX_SUBAGENT_TEXT) });
+      }
+    } else if (m.subtype === 'task_updated') {
+      const { status, is_backgrounded: background, description, error } = m.patch;
+      if (background !== undefined || description !== undefined) {
+        this.updateSubagent(m.task_id, { ...(background !== undefined ? { background } : {}), ...(description !== undefined ? { description } : {}) });
+      }
+      if (status === 'completed' || status === 'failed' || status === 'killed') this.endSubagent(m.task_id, status === 'killed' ? 'stopped' : status, undefined, error);
+    } else if (m.subtype === 'task_notification') {
+      this.endSubagent(m.task_id, m.status, m.summary);
+    }
+  }
+
+  private endSubagent(id: string, status: Subagent['status'], summary: string | undefined, error?: string) {
+    const old = this.subagents.get(id);
+    if (!old) return;
+    const result = status === 'completed' ? (this.subagentReplies.get(id) ?? summary) : undefined;
+    const reason = status === 'failed' ? (error ?? old.error ?? summary) : undefined;
+    this.updateSubagent(id, {
+      status,
+      endedAt: old.endedAt ?? Date.now(),
+      ...(result ? { result: result.slice(0, MAX_SUBAGENT_TEXT) } : {}),
+      ...(reason ? { error: reason.slice(0, 2000) } : {}),
+    });
+  }
+
+  private toolUse(block: { id: string; name: string; input: Record<string, unknown> }, emit: (body: EventBody) => void) {
     const input = block.input ?? {};
     // These input fields belong to Claude's built-in tools; an MCP tool's card shows its name instead.
-    const title = block.name.startsWith('mcp__') ? '' : block.name === 'Bash' ? String(input.description ?? input.command ?? '') : block.name === 'WebSearch' ? String(input.query ?? '') : fileToolTitle(block.name, input, this.cwd) ?? String(input.file_path ?? input.pattern ?? input.url ?? '');
+    const title = block.name.startsWith('mcp__') ? '' : block.name === 'Bash' ? String(input.description ?? input.command ?? '') : block.name === 'WebSearch' ? String(input.query ?? '') : block.name === 'Agent' || block.name === 'Task' ? String(input.description ?? '') : fileToolTitle(block.name, input, this.cwd) ?? String(input.file_path ?? input.pattern ?? input.url ?? '');
     if (block.name === 'WebSearch') this.searchCalls.add(block.id);
     const searchMode = typeof input.mode === 'string' ? input.mode : Array.isArray(input.allowed_domains) ? `Only ${input.allowed_domains.join(', ')}` : Array.isArray(input.blocked_domains) ? `Excluding ${input.blocked_domains.join(', ')}` : 'Web';
-    this.host.emit({ type: 'toolCall', itemId: block.id, name: block.name, ...(title ? { title } : {}), ...(block.name === 'WebSearch' ? { searchMode: searchMode.slice(0, 200) } : {}), input }, ref);
+    emit({ type: 'toolCall', itemId: block.id, name: block.name, ...(title ? { title } : {}), ...(block.name === 'WebSearch' ? { searchMode: searchMode.slice(0, 200) } : {}), input });
     if (['Edit', 'Write', 'MultiEdit'].includes(block.name) && typeof input.file_path === 'string') {
       const diff = block.name === 'Edit' ? `-${String(input.old_string ?? '')}\n+${String(input.new_string ?? '')}` : undefined;
-      this.host.emit({ type: 'fileChange', itemId: `${block.id}:files`, changes: [{ path: input.file_path, kind: block.name === 'Write' ? 'add' : 'update', ...(diff ? { diff } : {}) }] });
+      emit({ type: 'fileChange', itemId: `${block.id}:files`, changes: [{ path: input.file_path, kind: block.name === 'Write' ? 'add' : 'update', ...(diff ? { diff } : {}) }] });
     }
     if (block.name === 'TodoWrite' && Array.isArray(input.todos)) {
       const entries: PlanEntry[] = (input.todos as { content: string; status: string }[]).map((t) => ({
         text: t.content,
         status: t.status === 'completed' ? 'completed' : t.status === 'in_progress' ? 'inProgress' : 'pending',
       }));
-      this.host.emit({ type: 'plan', entries });
+      emit({ type: 'plan', entries });
     }
   }
 }

@@ -469,6 +469,33 @@ export type StoredEvent = {
   body: EventBody;
 };
 
+export type SubagentStatus = "running" | "completed" | "failed" | "stopped";
+
+/** An agent the session's agent started to do part of the work. */
+export type Subagent = {
+  /** The agent's own id for it. It stays the same when the subagent is resumed. */
+  id: string;
+  /** The itemId of the toolCall that started it, in the session's events or, with `parentId`, in that subagent's. */
+  toolCallId?: string;
+  /** The subagent that started this one. Absent when the session's own agent did. */
+  parentId?: string;
+  description: string;
+  /** For example `general-purpose` or `Explore`. */
+  agentType?: string;
+  /** The id of the model it runs on. Absent until it has replied. */
+  model?: string;
+  /** True when the agent carries on without waiting for it. */
+  background: boolean;
+  status: SubagentStatus;
+  /** When its latest run started. */
+  startedAt: number;
+  endedAt?: number;
+  /** Its final reply, once completed. */
+  result?: string;
+  /** Why it failed. */
+  error?: string;
+};
+
 export type UndoEntry = {
   undoId: string;
   op: string;
@@ -633,7 +660,7 @@ export type PongMessage = {
 /** Tells clients a list changed so they can refetch it. */
 export type ChangedMessage = {
   type: "changed";
-  /** `projects`, `sessions`, `settings`, `undo`, `terminals` or `agents`. */
+  /** `projects`, `sessions`, `settings`, `undo`, `terminals`, `agents`, `subagents` or `subagentEvents`. */
   topic: string;
   id?: string;
 };
@@ -834,6 +861,28 @@ export type SessionsEventsOutput = {
   events: StoredEvent[];
   /** True when events is a compacted snapshot of the whole session. */
   snapshot: boolean;
+};
+
+export type SessionsSubagentsInput = {
+  sessionId: string;
+};
+
+export type SessionsSubagentsOutput = {
+  subagents: Subagent[];
+};
+
+export type SessionsSubagentEventsInput = {
+  sessionId: string;
+  subagentId: string;
+  afterSequence: number;
+  limit?: number;
+};
+
+export type SessionsSubagentEventsOutput = {
+  /** Sequence numbers count from 1 for each subagent. */
+  events: StoredEvent[];
+  /** True when there are events after these. */
+  more: boolean;
 };
 
 export type SessionsAttachmentInput = {
@@ -1198,6 +1247,8 @@ export interface OperationMap {
   "sessions.list": { input: SessionsListInput; output: SessionsListOutput };
   "sessions.get": { input: SessionsGetInput; output: SessionsGetOutput };
   "sessions.events": { input: SessionsEventsInput; output: SessionsEventsOutput };
+  "sessions.subagents": { input: SessionsSubagentsInput; output: SessionsSubagentsOutput };
+  "sessions.subagentEvents": { input: SessionsSubagentEventsInput; output: SessionsSubagentEventsOutput };
   "sessions.attachment": { input: SessionsAttachmentInput; output: SessionsAttachmentOutput };
   "sessions.file": { input: SessionsFileInput; output: SessionsFileOutput };
   "sessions.create": { input: SessionsCreateInput; output: SessionsCreateOutput };
@@ -1267,6 +1318,8 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.list": {"name":"sessions.list","kind":"read","agent":"allow","setting":false,"description":"List sessions. `active` is running, waiting and unsettled sessions, newest user interaction first.","inputType":"SessionsListInput","outputType":"SessionsListOutput"},
   "sessions.get": {"name":"sessions.get","kind":"read","agent":"allow","setting":false,"description":"Get one session, with a link that opens it in the app.","inputType":"SessionsGetInput","outputType":"SessionsGetOutput"},
   "sessions.events": {"name":"sessions.events","kind":"read","agent":"allow","setting":false,"description":"Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.","inputType":"SessionsEventsInput","outputType":"SessionsEventsOutput"},
+  "sessions.subagents": {"name":"sessions.subagents","kind":"read","agent":"allow","setting":false,"description":"List the subagents a session's agent has started, oldest first, with their status and final results. Clients read it again on a `changed` message with the topic `subagents` and the session's id.","inputType":"SessionsSubagentsInput","outputType":"SessionsSubagentsOutput"},
+  "sessions.subagentEvents": {"name":"sessions.subagentEvents","kind":"read","agent":"allow","setting":false,"description":"Read what one subagent did (its prompts, messages, reasoning, tool calls and results) after a sequence number, up to 200 events at a time. They are not in the session's own events. Clients read on from their last sequence number on a `changed` message with the topic `subagentEvents` and the session's id.","inputType":"SessionsSubagentEventsInput","outputType":"SessionsSubagentEventsOutput"},
   "sessions.attachment": {"name":"sessions.attachment","kind":"read","agent":"deny","setting":false,"description":"Get a file attached to a message in this session (or to its schedule), or an image in one of its tool results, base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.","inputType":"SessionsAttachmentInput","outputType":"SessionsAttachmentOutput"},
   "sessions.file": {"name":"sessions.file","kind":"read","agent":"deny","setting":false,"description":"Get an image or video file on the server that this session's events mention by path, such as one an agent's message links to, base64 encoded, so a client can show it inline. Only PNG, JPEG, GIF, WebP, SVG, MP4, WebM and MOV files up to 10 MB. Fails with not_found when the session's events don't mention the path, the file is gone, or it is not one of those types.","inputType":"SessionsFileInput","outputType":"SessionsFileOutput"},
   "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt`, or until the `afterSettled` session is settled (the session is `scheduled` until then), and may repeat.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
@@ -2733,6 +2786,73 @@ export const schemaTypes: Record<string, unknown> = {
       "body"
     ]
   },
+  "SubagentStatus": {
+    "type": "string",
+    "enum": [
+      "running",
+      "completed",
+      "failed",
+      "stopped"
+    ]
+  },
+  "Subagent": {
+    "type": "object",
+    "description": "An agent the session's agent started to do part of the work.",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The agent's own id for it. It stays the same when the subagent is resumed."
+      },
+      "toolCallId": {
+        "type": "string",
+        "description": "The itemId of the toolCall that started it, in the session's events or, with `parentId`, in that subagent's."
+      },
+      "parentId": {
+        "type": "string",
+        "description": "The subagent that started this one. Absent when the session's own agent did."
+      },
+      "description": {
+        "type": "string"
+      },
+      "agentType": {
+        "type": "string",
+        "description": "For example `general-purpose` or `Explore`."
+      },
+      "model": {
+        "type": "string",
+        "description": "The id of the model it runs on. Absent until it has replied."
+      },
+      "background": {
+        "type": "boolean",
+        "description": "True when the agent carries on without waiting for it."
+      },
+      "status": {
+        "$ref": "#/$defs/SubagentStatus"
+      },
+      "startedAt": {
+        "type": "integer",
+        "description": "When its latest run started."
+      },
+      "endedAt": {
+        "type": "integer"
+      },
+      "result": {
+        "type": "string",
+        "description": "Its final reply, once completed."
+      },
+      "error": {
+        "type": "string",
+        "description": "Why it failed."
+      }
+    },
+    "required": [
+      "id",
+      "description",
+      "background",
+      "status",
+      "startedAt"
+    ]
+  },
   "UndoEntry": {
     "type": "object",
     "properties": {
@@ -3262,7 +3382,7 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "topic": {
         "type": "string",
-        "description": "`projects`, `sessions`, `settings`, `undo`, `terminals` or `agents`."
+        "description": "`projects`, `sessions`, `settings`, `undo`, `terminals`, `agents`, `subagents` or `subagentEvents`."
       },
       "id": {
         "type": "string"
@@ -3862,6 +3982,73 @@ export const schemaTypes: Record<string, unknown> = {
     "required": [
       "events",
       "snapshot"
+    ]
+  },
+  "SessionsSubagentsInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "sessionId"
+    ]
+  },
+  "SessionsSubagentsOutput": {
+    "type": "object",
+    "properties": {
+      "subagents": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Subagent"
+        }
+      }
+    },
+    "required": [
+      "subagents"
+    ]
+  },
+  "SessionsSubagentEventsInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "subagentId": {
+        "type": "string"
+      },
+      "afterSequence": {
+        "type": "integer"
+      },
+      "limit": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "sessionId",
+      "subagentId",
+      "afterSequence"
+    ]
+  },
+  "SessionsSubagentEventsOutput": {
+    "type": "object",
+    "properties": {
+      "events": {
+        "type": "array",
+        "description": "Sequence numbers count from 1 for each subagent.",
+        "items": {
+          "$ref": "#/$defs/StoredEvent"
+        }
+      },
+      "more": {
+        "type": "boolean",
+        "description": "True when there are events after these."
+      }
+    },
+    "required": [
+      "events",
+      "more"
     ]
   },
   "SessionsAttachmentInput": {

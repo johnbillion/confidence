@@ -72,8 +72,8 @@ export interface SyncListener {
   /** The server chose this client to show a notification. */
   onNotify?(message: NotifyMessage): void;
   onWelcome?(welcome: WelcomeMessage): void;
-  /** The server said a list changed (`settings`, `undo`, `terminals`, ...). */
-  onTopicChanged?(topic: string): void;
+  /** The server said a list changed (`settings`, `undo`, `terminals`, ...), and of what when it named one. */
+  onTopicChanged?(topic: string, id?: string): void;
   /** A live session event, after it is cached. */
   onEvent?(message: SessionEventMessage): void;
 }
@@ -422,8 +422,9 @@ export class SyncEngine {
         this.changed();
         return;
       case 'changed':
-        this.refresh();
-        this.emit('onTopicChanged', m.topic);
+        // Subagents aren't in the project and session lists, and a busy one says so every second.
+        if (!m.topic.startsWith('subagent')) this.refresh();
+        this.emit('onTopicChanged', m.topic, m.id);
         return;
       case 'terminalOutput':
       case 'terminalExit':

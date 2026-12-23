@@ -7,6 +7,7 @@ import { type Config, paths, cliPath, serverRoot } from './config.ts';
 import { openDb, type Db } from './db/db.ts';
 import { EventLog, type EventLogOptions } from './db/eventlog.ts';
 import { Store, publicSession, type SessionRecord } from './db/store.ts';
+import { SubagentLog } from './db/subagents.ts';
 import type { AgentConfig, AgentInfo, Project, Session } from './generated/protocol.ts';
 import { Settings, settingDefinitions } from './settings.ts';
 import { Terminals } from './terminals.ts';
@@ -57,6 +58,7 @@ export class App {
   readonly db: Db;
   readonly store: Store;
   readonly events: EventLog;
+  readonly subagents: SubagentLog;
   readonly settings: Settings;
   readonly terminals: Terminals;
   readonly runtime: Runtime;
@@ -108,6 +110,8 @@ export class App {
     this.db = openDb(o.dbPath ?? paths(o.config).db);
     this.store = new Store(this.db, o.config.trashDays);
     this.events = new EventLog(this.db, this.clock, o.eventLog);
+    this.subagents = new SubagentLog(this.db, this.clock);
+    this.subagents.onChange = (topic, id) => this.changed(topic, id);
     this.agents = o.agents ?? this.defaultAgents();
     this.settings = new Settings(this.store, settingDefinitions(() => [...this.agents.keys()], () => this.pushNote()));
     this.terminals = new Terminals();
@@ -118,6 +122,7 @@ export class App {
     this.runtime = new Runtime({
       store: this.store,
       events: this.events,
+      subagents: this.subagents,
       clock: this.clock,
       factory: (id) => this.agents.get(id),
       hosts: this.hosts,
@@ -195,6 +200,7 @@ export class App {
     }
     // Sessions whose agent did not keep running are idle now.
     for (const s of this.store.listSessions({ view: 'all' })) {
+      if (!this.runtime.hasAgent(s.id)) this.subagents.endRunning(s.id);
       if (!this.runtime.hasAgent(s.id) && (s.status === 'running' || s.status === 'waiting' || (s.status === 'background' || s.status === 'ci'))) this.runtime.recover(s.id);
     }
     this.purgeTrash();
@@ -377,6 +383,7 @@ export class App {
   async purgeSession(sessionId: string): Promise<void> {
     await this.runtime.forget(sessionId);
     this.events.deleteSession(sessionId);
+    this.subagents.deleteSession(sessionId);
     this.store.deleteSession(sessionId);
     // A fork's events still point at these files, so they stay until no session mentions them.
     const dir = join(this.attachmentsPath, sessionId);
@@ -403,6 +410,7 @@ export class App {
     await this.runtime.shutdown(options.detachAgents);
     this.terminals.closeAll();
     this.events.close();
+    this.subagents.close();
     this.db.close();
   }
 }

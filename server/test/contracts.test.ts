@@ -219,6 +219,30 @@ const contracts: Contracts = {
       },
     },
   ],
+  'sessions.subagents': [
+    {
+      name: 'lists the subagents a session started',
+      input: async (c) => ({ sessionId: await c.session(script([{ subagent: { description: 'Look around', result: 'Seen' } }])) }),
+      expect: (o) => assert.deepEqual(o.subagents.map((s) => [s.description, s.status, s.result]), [['Look around', 'completed', 'Seen']]),
+    },
+    { name: 'reports a missing session', input: () => ({ sessionId: 'nope' }), error: 'not_found' },
+  ],
+  'sessions.subagentEvents': [
+    {
+      name: 'returns what a subagent did after a cursor',
+      input: async (c) => {
+        const events = ['one', 'two', 'three'].map((text) => ({ type: 'message', itemId: text, text }));
+        const sessionId = await c.session(script([{ subagent: { description: 'Look around' }, events }]));
+        const { subagents } = await c.run('sessions.subagents', { sessionId });
+        return { sessionId, subagentId: subagents[0].id, afterSequence: 1, limit: 1 };
+      },
+      expect: (o) => {
+        assert.deepEqual(o.events.map((e) => [e.sequence, e.body.type === 'message' && e.body.text]), [[2, 'two']]);
+        assert.equal(o.more, true);
+      },
+    },
+    { name: 'reports a missing subagent', input: async (c) => ({ sessionId: await c.session(), subagentId: 'nope', afterSequence: 0 }), error: 'not_found' },
+  ],
   'sessions.attachment': [
     {
       name: 'returns a file sent with a message',

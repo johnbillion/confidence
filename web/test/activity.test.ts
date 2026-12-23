@@ -38,6 +38,10 @@ test('activity: messages, approvals and notices end a group', () => {
   assert.deepEqual(kinds, ['activity', 'assistant', 'activity', 'approval', 'activity', 'notice', 'activity', 'user', 'activity']);
 });
 
+test('activity: the summary counts every subagent started, even with the same description', () => {
+  assert.equal(summary(call('a', 'Agent', 'Look'), call('b', 'Agent', 'Look'), call('c', 'Skill')), 'Started 2 subagents, used 1 other tool');
+});
+
 test('activity: a blank agent message is left out and does not split a group', () => {
   const all = entries([call('a', 'Read', 'a.ts'), message('blank', '\n '), call('b', 'Read', 'b.ts')]);
   assert.deepEqual(all.map((e) => e.kind), ['activity']);

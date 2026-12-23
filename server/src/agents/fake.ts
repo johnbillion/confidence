@@ -2,7 +2,7 @@
 //
 // Send a prompt that starts with `script:` followed by a JSON list of steps to control exactly what
 // it emits. Any other prompt gets a short streamed echo.
-import type { AgentConfig, AgentInfo, AgentUsage, Attachment, FileChange, PlanEntry, Question, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, AgentUsage, Attachment, EventBody, FileChange, PlanEntry, Question, Subagent, UsageLimitHit } from '../generated/protocol.ts';
 import { newId, sleep } from '../util.ts';
 import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 
@@ -29,6 +29,16 @@ export type FakeStep =
   | { background: boolean; reason?: 'ci'; waitingFor?: string }
   /** Name the session, as Claude and ACP agents do. */
   | { title: string }
+  /**
+   * Start a subagent that does `events` over `afterMs`, then ends. The turn waits for it, unless it
+   * is in the background.
+   */
+  | {
+      subagent: Pick<Subagent, 'description'> & Partial<Pick<Subagent, 'agentType' | 'model' | 'background' | 'result' | 'error'>>;
+      events?: EventBody[];
+      afterMs?: number;
+      outcome?: 'completed' | 'failed' | 'stopped';
+    }
   /** After this turn ends, wait `afterMs` and run `steps` as a turn the agent starts by itself. */
   | { later: FakeStep[]; afterMs?: number };
 
@@ -73,6 +83,8 @@ export class FakeAgent implements AgentAdapter {
   private id: string | undefined;
   private config!: AgentConfig;
   private abort: AbortController | null = null;
+  /** Ends background subagents, which outlive their turn. */
+  private readonly closed = new AbortController();
   private ignoreInterrupt = false;
   private readonly steered: string[] = [];
   private steerError: string | undefined;
@@ -161,6 +173,8 @@ export class FakeAgent implements AgentAdapter {
           this.host.backgroundWork(step.background, step.reason, step.waitingFor);
         } else if ('title' in step) {
           this.host.titled(step.title);
+        } else if ('subagent' in step) {
+          await this.runSubagent(step);
         } else if ('hang' in step) {
           this.ignoreInterrupt = !!step.ignoreInterrupt;
           await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
@@ -185,6 +199,26 @@ export class FakeAgent implements AgentAdapter {
         }, step.afterMs ?? 0);
       }
     }
+  }
+
+  private async runSubagent({ subagent: { result, error, ...about }, events = [], afterMs = 0, outcome = 'completed' }: Extract<FakeStep, { subagent: unknown }>) {
+    const itemId = newId('tool-');
+    const running: Subagent = { background: false, ...about, id: newId('sub-'), toolCallId: itemId, status: 'running', startedAt: Date.now() };
+    this.host.emit({ type: 'toolCall', itemId, name: 'Agent', title: about.description });
+    this.host.subagent(running);
+    const work = async () => {
+      if (!events.length) await abortableSleep(afterMs, this.closed.signal);
+      for (const body of events) {
+        await abortableSleep(afterMs / events.length, this.closed.signal);
+        if (this.closed.signal.aborted) return;
+        this.host.subagentEvent(running.id, body);
+      }
+      if (this.closed.signal.aborted) return;
+      this.host.subagent({ ...running, status: outcome, endedAt: Date.now(), ...(result ? { result } : {}), ...(error ? { error } : {}) });
+    };
+    if (running.background) void work();
+    else await work();
+    this.host.emit({ type: 'toolResult', itemId, output: running.background ? 'Started in the background' : (result ?? error ?? ''), ...(outcome === 'failed' && !running.background ? { isError: true } : {}) });
   }
 
   async interrupt(): Promise<void> {
@@ -212,6 +246,7 @@ export class FakeAgent implements AgentAdapter {
   async close(): Promise<void> {
     this.ignoreInterrupt = false;
     this.abort?.abort();
+    this.closed.abort();
   }
 }
 
