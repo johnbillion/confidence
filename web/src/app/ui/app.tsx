@@ -18,7 +18,8 @@ import {
   type Screen,
 } from './context.ts';
 import { HomeScreen, SettledScreen, Sidebar } from './home.tsx';
-import { AddServerScreen, FirstRunScreen } from './pairing.tsx';
+import { AddServerScreen, FirstRunScreen, PairOfferDialog } from './pairing.tsx';
+import { deviceName, PlatformContext, usePlatform, type Platform } from './platform.ts';
 import { NewProjectScreen, ProjectScreen, TrashScreen } from './projects.tsx';
 import { NewSessionScreen, SessionScreen } from './session.tsx';
 import { SettingsScreen, UndoHistoryScreen } from './settings.tsx';
@@ -95,15 +96,16 @@ function stackFor(screen: Screen): Screen[] {
   return screen.name === 'home' ? [screen] : [{ name: 'home' }, screen];
 }
 
-export function App({ hub, router }: { hub: Hub; router: Router }) {
+export function App({ hub, router, platform }: { hub: Hub; router: Router; platform?: Platform }) {
   const actions = useMemo(() => new Actions(hub), [hub]);
-  return (
+  const shell = (
     <HubContext.Provider value={hub}>
       <ActionsContext.Provider value={actions}>
         <Shell router={router} />
       </ActionsContext.Provider>
     </HubContext.Provider>
   );
+  return platform ? <PlatformContext.Provider value={platform}>{shell}</PlatformContext.Provider> : shell;
 }
 
 /** Windows at least this wide get the sidebar layout. */
@@ -127,6 +129,7 @@ function Shell({ router }: { router: Router }) {
   const state = useAppState();
   const hub = useHub();
   const actions = useActions();
+  const platform = usePlatform();
   const wide = useWide();
   const wideRef = useRef(wide);
   wideRef.current = wide;
@@ -206,7 +209,7 @@ function Shell({ router }: { router: Router }) {
     if (!state.loaded || top.name !== 'session' || !top.serverKey) return;
     if (!linkServer) {
       if (state.servers.length === 0) return;
-      actions.tell("That session is on a server this browser isn't paired with.");
+      actions.tell(`That session is on a server ${deviceName(platform.kind)} isn't paired with.`);
       nav.replace({ name: 'home' });
     } else if (state.currentKey !== linkServer.key) {
       hub.setCurrentServer(linkServer.key);
@@ -220,6 +223,7 @@ function Shell({ router }: { router: Router }) {
     return (
       <NavContext.Provider value={nav}>
         <FirstRunScreen />
+        <PairOfferDialog />
         <ToastHost />
       </NavContext.Provider>
     );
@@ -241,6 +245,7 @@ function Shell({ router }: { router: Router }) {
             <ScreenView screen={top} key={screenPath(top)} />
           )}
           <ConfirmationDialog server={server} />
+          <PairOfferDialog />
           <ToastHost />
         </BannerDueContext.Provider>
       </LayoutContext.Provider>

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeServer } from '../src/core/fake-server.ts';
 import { realClock } from '../src/core/platform.ts';
-import { byTestId, eventually, FakePermissions, gone, launch, settle, type Launched, type LaunchOptions } from './ui.tsx';
+import { absent, byTestId, eventually, FakePermissions, gone, launch, settle, type Launched, type LaunchOptions } from './ui.tsx';
 
 const LINK = 'confidence://pair?v=1&url=https%3A%2F%2Fralph.tail1234.ts.net%3A7443&name=ralph&id=srv-test';
 
@@ -51,6 +51,21 @@ await run(
     assert.deepEqual(paired(t), [['srv-test', 'https://ralph.tail1234.ts.net:7443']]);
   },
   { server: unreachable() },
+);
+
+await run(
+  'with no server of its own (the desktop app), first run asks for a link and connects to nothing until then',
+  async (t) => {
+    await eventually(() => screen.getByText('Pair with a server'));
+    absent(screen.queryByTestId('self-pairing'), 'self-pairing spinner');
+    assert.equal(t.hub.state.pairingSelf, null);
+
+    type('link-input', LINK);
+    fireEvent.click(byTestId('pair'));
+    await eventually(() => byTestId('new-session'));
+    assert.deepEqual(paired(t), [['srv-test', 'https://ralph.tail1234.ts.net:7443']]);
+  },
+  { selfUrl: null },
 );
 
 await run('add another server from Settings with its link', async (t) => {

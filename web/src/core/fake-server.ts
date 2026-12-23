@@ -17,6 +17,7 @@ import {
   type ScheduleRepeat,
   type ServerMessage,
   type Session,
+  type SettingEntry,
   type StoredEvent,
   type UndoEntry,
 } from './protocol.ts';
@@ -24,6 +25,14 @@ import type { Clock, Socket, Transport, TransportListener } from './platform.ts'
 import { sessionLinkText } from './links.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
+
+/** The Android and Mac device settings, as the real server defines them. */
+const FAKE_PLATFORM_SETTINGS: Omit<SettingEntry, 'scope' | 'changeableBy'>[] = [
+  { key: 'notifications.importance', type: 'enum', allowed: ['high', 'default', 'low', 'none'], description: 'How prominently session notifications show on this device.', value: 'high', systemScreen: 'channelNotificationSettings' },
+  { key: 'battery.unrestricted', type: 'boolean', description: 'The app may sync in the background without battery restrictions.', value: true, systemScreen: 'batteryOptimizationSettings' },
+  { key: 'notifications.alertStyle', type: 'enum', allowed: ['alerts', 'banners', 'none'], description: 'How session notifications show on this Mac.', value: 'banners', systemScreen: 'notificationSettings' },
+  { key: 'app.launchAtLogin', type: 'boolean', description: 'The app opens when you log in, so it keeps syncing and can notify you.', value: true, systemScreen: 'loginItemsSettings' },
+];
 
 class OpFail extends Error {
   readonly code: string;
@@ -59,6 +68,10 @@ export class FakeServer implements Transport {
   readonly iconData = new Map<string, string>();
   readonly sessions = new Map<string, Session>();
   readonly settings = new Map<string, unknown>([['server:server.name', 'fake']]);
+  /** The `actual` values from `devices.report`. */
+  readonly deviceActual = new Map<string, unknown>();
+  /** Tokens from `push.register`, in order. */
+  readonly pushTokens: string[] = [];
   readonly events = new Map<string, StoredEvent[]>();
   /** Terminal output by terminal id, and terminal input received. */
   readonly terminalOutput = new Map<string, string>();
@@ -546,6 +559,11 @@ export class FakeServer implements Transport {
         this.undoEntries.set(id, { ...u, entry });
         return [{ entry }, null];
       }
+      case 'server.pair': {
+        const url = 'https://fake.tail1234.ts.net';
+        const link = `confidence://pair?v=1&url=${encodeURIComponent(url)}&name=fake&id=fake`;
+        return [{ link, url, serverId: 'fake', serverName: 'fake', qr: '' }, null];
+      }
       case 'undo.list':
         return [{ entries: [...this.undoEntries.values()].map((u) => u.entry).reverse() }, null];
       case 'commands.receipts': {
@@ -584,7 +602,15 @@ export class FakeServer implements Transport {
               { key: 'defaults.agent', scope: 'server', type: 'enum', allowed: ['claude', 'codex'], description: 'Agent used for new sessions.', changeableBy: 'userOrAgent', value: this.settings.get('server:defaults.agent') ?? 'claude' },
               { key: 'push.enabled', scope: 'server', type: 'boolean', description: 'Notify you when a session needs you, finishes or fails.', changeableBy: 'userOrAgent', value: this.settings.get('server:push.enabled') ?? true, note: 'Push to phones isn’t set up. On the server, run: confidence push-key <key file>' },
               { key: 'push.onlyNeedsYou', scope: 'server', type: 'boolean', description: 'Only notify when a session needs you: an approval, a question or a failed turn.', changeableBy: 'userOrAgent', value: this.settings.get('server:push.onlyNeedsYou') ?? false },
-              { key: 'notifications.enabled', scope: 'device:device-1', type: 'boolean', description: 'Notifications are allowed on this device.', changeableBy: 'user', value: true, actual: false, systemScreen: 'appNotificationSettings' },
+              { key: 'notifications.enabled', scope: 'device:device-1', type: 'boolean', description: 'Notifications are allowed on this device.', changeableBy: 'user', value: true, actual: this.deviceActual.get('notifications.enabled') ?? false, systemScreen: 'appNotificationSettings' },
+              // As on the real server, a platform's own settings list once the device has reported them.
+              ...FAKE_PLATFORM_SETTINGS.filter((e) => this.deviceActual.has(e.key)).map((e) => ({
+                ...e,
+                scope: 'device:device-1',
+                changeableBy: 'user' as const,
+                value: this.settings.get(`device:device-1:${e.key}`) ?? e.value,
+                actual: this.deviceActual.get(e.key),
+              })),
             ],
           },
           null,
@@ -608,8 +634,10 @@ export class FakeServer implements Transport {
       case 'audit.list':
         return [{ entries: [] }, null];
       case 'devices.report':
+        for (const [k, v] of Object.entries((i.actual as Record<string, unknown> | undefined) ?? {})) this.deviceActual.set(k, v);
         return [{ settings: [] }, null];
       case 'push.register':
+        this.pushTokens.push(req('token'));
         return [{ registered: true }, null];
       default:
         throw new OpFail('unknown_operation', `The fake server does not implement ${op}`);

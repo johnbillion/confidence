@@ -82,9 +82,13 @@ export function webAppUrl(text: string | null | undefined): string | null {
   return u.username || u.password ? null : serverUrl(u.origin);
 }
 
-/** The WebSocket address for a server's HTTPS address. */
-export function socketUrl(httpsUrl: string): string {
-  return `${httpsUrl.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:').replace(/\/$/, '')}/ws?client=web`;
+/**
+ * The WebSocket address for a server's HTTPS address. `client=web` makes a browser a device of its
+ * own; the desktop app passes null to connect as the computer's native app.
+ */
+export function socketUrl(httpsUrl: string, client: 'web' | null = 'web'): string {
+  const base = `${httpsUrl.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:').replace(/\/$/, '')}/ws`;
+  return client ? `${base}?client=${client}` : base;
 }
 
 /** A link that opens a session: `confidence://session?server=srv-abc&id=s-1`. */

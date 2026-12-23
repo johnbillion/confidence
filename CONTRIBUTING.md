@@ -21,6 +21,8 @@ emulator and the macOS UI tests need a logged-in Mac, so they run locally only.
 - `macos/`: the macOS app, in progress. `macos/Confidence.xcodeproj` is the SwiftUI app and
   `macos/ConfidenceCore` the Swift sync core.
 - `web/`: the web app (TypeScript, Preact), served by the server.
+- `tauri/`: the web app in a Tauri shell, as the Android and Mac app. It is replacing `android/`
+  and `macos/`, which stay for reference until it has everything they do.
 - `scenarios/`: client behaviour scenarios shared by the Android, macOS and web tests and future
   clients.
 
@@ -347,6 +349,75 @@ In UI tests, never pass DOM nodes to `assert.equal` or `deepEqual`. Their failur
 whole happy-dom window and can use gigabytes of memory. Use `gone()` and `absent()` from
 `test/ui.tsx`.
 
+## Tauri app
+
+`tauri/` wraps the built web app (`web/dist`) in a Tauri 2 shell for Android and the Mac (and
+Linux, for development). It is replacing the Kotlin and Swift apps in `android/` and `macos/`,
+which stay in the repository for reference until it has everything they do. The web app notices
+it is inside Tauri (`web/src/app/native.ts`), pairs from a link instead of with its own server,
+and connects as the device's native app (`/ws` with no `client=web`). The server accepts its
+`tauri://localhost` (Mac, Linux) and `https://tauri.localhost` (Android) origins.
+
+The native side is the `device` plugin in `tauri/plugins/device`: Kotlin on Android
+(`android/src/main/java`), Rust on desktop. Web code calls it through `NativeApp` in `native.ts`.
+`tauri/gen/android` is the Android project Tauri generated, checked in with our changes
+(`MainActivity.kt`, the manifest, themes and shortcuts).
+
+Requirements: Rust (stable, through rustup). The Tauri CLI is a dev dependency
+(`@tauri-apps/cli`), so `npm ci` installs it and `npx tauri` runs it. On Linux also
+`libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev libayatana-appindicator3-dev build-essential`.
+On macOS, Xcode's command line tools.
+
+Build the web app first each time: its files are compiled into the app.
+
+```sh
+npm run build -w web
+cd tauri
+cargo build && ./target/debug/confidence   # desktop, debug
+```
+
+On Linux, a second launch with a `confidence://` link as its argument hands the link to the
+running app.
+
+### Android
+
+Needs the Android SDK with NDK 30 (`sdkmanager "ndk;30.0.16248370"`; older NDKs lack API 37) and
+the Rust Android targets (`rustup target add aarch64-linux-android x86_64-linux-android`). Push
+needs `google-services.json` from the Firebase console in `tauri/gen/android/app/`; it is
+gitignored, and the app builds without it but gets no push.
+
+```sh
+cd tauri
+export ANDROID_HOME=~/Android/Sdk NDK_HOME=~/Android/Sdk/ndk/30.0.16248370
+npx tauri android build --debug --apk --target aarch64   # x86_64 for the emulator
+cd gen/android && ./gradlew --stop
+adb install -r app/build/outputs/apk/universal/debug/app-universal-debug.apk
+```
+
+The build uses several GB of memory, so cap it (`systemd-run --user --scope -p MemoryMax=6G …`)
+and stop the Gradle daemon after it.
+
+### Mac
+
+Build on the Mac. The Mac side of the device plugin is `tauri/plugins/device/src/macos.rs`
+(objc2): notifications, login items, System Settings, the Dock menu and the menu bar.
+`UNUserNotificationCenter` only works in a bundle, so a plain `cargo build` runs without
+notifications. For a bundle with the App Sandbox on (`tauri/Confidence.entitlements`), signed
+ad hoc:
+
+```sh
+npm run build -w web
+cd tauri
+APPLE_SIGNING_IDENTITY=- npx tauri build --debug --bundles app
+open target/debug/bundle/macos/Confidence.app
+```
+
+Without `APPLE_SIGNING_IDENTITY` the bundle isn't sandboxed, and its data lives outside the
+container. It has the same bundle id as the Swift app, so the two share notification permission
+and data folders; open the one you mean by its path. `tauri/scripts/release-mac.sh` makes a
+Developer ID signed, notarized build (it needs the login keychain unlocked, so run it at the Mac
+rather than over SSH).
+
 ## Screenshots in pull requests
 
 Every pull request that changes how something looks on Android or the web gets screenshots of each
@@ -428,6 +499,13 @@ in the app mocks this. Use one of these instead:
 - A real phone with Tailscale on, for screenshots against a real server.
 - The Tailscale app on an emulator built from a Google Play system image, signed in to your
   tailnet. This hasn't been tried with Confidence yet.
+
+The Tauri app checks for a VPN too, but a debug build takes it as on when a system property says
+so. Set it after each emulator start, then pair from a test-mode server's link:
+
+```sh
+adb -s emulator-5554 shell setprop debug.confidence.vpn 1
+```
 
 ### Attaching them
 

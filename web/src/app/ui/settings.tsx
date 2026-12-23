@@ -5,6 +5,8 @@ import { askNotificationPermission, notificationPermission, type NotificationPer
 import { cachedSettings, currentServer } from '../hub.ts';
 import { ago, ConnectionBanner, Dialog, display, Menu, opLabel, SectionTitle, statusLabel, TopBar } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
+import { PairLinkDialog } from './pair-link.tsx';
+import { deviceName, systemSettingsLabel, usePlatform } from './platform.ts';
 
 /** The browser's notification permission. Tests swap it for a fake. */
 export interface NotificationPermissions {
@@ -19,7 +21,9 @@ export function SettingsScreen() {
   const hub = useHub();
   const actions = useActions();
   const nav = useNav();
+  const platform = usePlatform();
   const server = currentServer(state);
+  const [pairing, setPairing] = useState(false);
   useEffect(() => {
     if (!server?.connected) return;
     hub.reportDevice(server.key);
@@ -34,8 +38,8 @@ export function SettingsScreen() {
     return p ? { ...e, value: p.input.value } : e;
   };
   const deviceScope = server.deviceId ? `device:${server.deviceId}` : null;
-  // The other device settings (importance, battery) are Android's and mean nothing in a browser.
-  const device = settings.filter((e) => e.scope === deviceScope && e.key === 'notifications.enabled').map(shown);
+  // A browser shares the device's Android or Mac settings' names, but only notifications mean anything in it.
+  const device = settings.filter((e) => e.scope === deviceScope && (platform.kind !== 'browser' || e.key === 'notifications.enabled')).map(shown);
   const serverSettings = settings.filter((e) => e.scope === 'server').map(shown);
   const set = (e: SettingEntry) => (v: unknown) => actions.run('settings.set', { key: e.key, scope: e.scope, value: v }, 'Setting changed');
   const waiting = server.outbox.filter((o) => o.status !== 'sent');
@@ -113,18 +117,30 @@ export function SettingsScreen() {
             ))}
           </div>
         )}
+        <button type="button" class="list-item" data-testid="pair-another-device" onClick={() => setPairing(true)}>
+          <span class="list-item-text">
+            <span>Pair another device</span>
+            <small>This server's pairing link and QR code</small>
+          </span>
+        </button>
         <button type="button" class="list-item" data-testid="add-server" onClick={() => nav.go({ name: 'addServer' })}>
           <span class="list-item-text">Add another server</span>
         </button>
       </main>
+      {pairing && <PairLinkDialog serverKey={server.key} connected={server.connected} onDismiss={() => setPairing(false)} />}
     </div>
   );
 }
 
+/** Device settings the Mac app applies itself, though they also have a system screen. */
+const APPLIED_BY_APP = new Set(['app.launchAtLogin']);
+
 function SettingRow({ e, deviceSetting, onSet }: { e: SettingEntry; deviceSetting: boolean; onSet: (v: unknown) => void }) {
   const [editing, setEditing] = useState(false);
+  const platform = usePlatform();
   // Only the user can change a setting with a system screen, there, and not from here.
-  const canEditHere = e.systemScreen === undefined;
+  const canEditHere = e.systemScreen === undefined || (platform.kind === 'macos' && APPLIED_BY_APP.has(e.key));
+  const differs = e.actual !== undefined && e.actual !== null && e.actual !== e.value;
   return (
     <div class="setting" data-testid={`setting-${e.key}`}>
       <div>{e.description}</div>
@@ -134,11 +150,18 @@ function SettingRow({ e, deviceSetting, onSet }: { e: SettingEntry; deviceSettin
         </small>
       )}
       {deviceSetting && (
-        <small class="muted">
-          Wanted: {display(e.value)} · In this browser: {display(e.actual)}
+        <small class={differs ? 'muted setting-differs' : 'muted'}>
+          Wanted: {display(e.value)} · {platform.kind === 'browser' ? 'In' : 'On'} {deviceName(platform.kind)}: {display(e.actual)}
         </small>
       )}
-      {deviceSetting && e.key === 'notifications.enabled' && e.value === true && <NotificationPermissionRow />}
+      {deviceSetting && e.key === 'notifications.enabled' && e.value === true && <NotificationPermissionRow actual={e.actual} />}
+      {deviceSetting && e.systemScreen && differs && platform.openScreen && (
+        <div>
+          <button type="button" class="text-button" data-testid={`open-screen-${e.key}`} onClick={() => platform.openScreen?.(e.systemScreen!)}>
+            {systemSettingsLabel(platform.kind)}
+          </button>
+        </div>
+      )}
       {(canEditHere || !deviceSetting) && (
         <div class="setting-control">
           {e.type === 'boolean' ? (
@@ -169,11 +192,23 @@ function SettingRow({ e, deviceSetting, onSet }: { e: SettingEntry; deviceSettin
 }
 
 /** Notifications are wanted: say whether the browser allows them, and ask when it hasn't been asked. */
-function NotificationPermissionRow() {
+function NotificationPermissionRow({ actual }: { actual: unknown }) {
   const permissions = useContext(PermissionsContext);
+  const platform = usePlatform();
   const hub = useHub();
   const server = currentServer(useAppState());
   const [perm, setPerm] = useState(() => permissions.state());
+  // The app asks the OS; once refused, only the system settings button can turn them on.
+  if (platform.requestNotifications) {
+    if (actual !== false) return null;
+    return (
+      <div class="small" data-testid="notification-permission">
+        <button type="button" class="text-button" data-testid="allow-notifications" onClick={() => void platform.requestNotifications!().then(() => hub.reportDevice(server?.key))}>
+          Allow notifications
+        </button>
+      </div>
+    );
+  }
   if (perm === 'granted') return null;
   return (
     <div class="small" data-testid="notification-permission">

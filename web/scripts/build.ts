@@ -12,16 +12,19 @@ const dist = join(root, 'dist');
 const require = createRequire(join(root, 'package.json'));
 const preactDir = dirname(require.resolve('preact/package.json'));
 const jsqrDir = dirname(require.resolve('jsqr/package.json'));
+// uqr doesn't export its package.json.
+const uqrDist = dirname(require.resolve('uqr'));
 
 const VENDOR: Record<string, string> = {
   preact: '/vendor/preact.mjs',
   'preact/hooks': '/vendor/preact-hooks.mjs',
   'preact/jsx-runtime': '/vendor/preact-jsx-runtime.mjs',
+  uqr: '/vendor/uqr.mjs',
 };
 
-/** Rewrites `from "preact…"` and `import "preact…"` to the served paths. */
+/** Rewrites `from "preact…"`, `from "uqr"` and `import "…"` of them to the served paths. */
 export function rewriteImports(js: string): string {
-  return js.replace(/\b(from|import)(\s*)(["'])(preact(?:\/hooks|\/jsx-runtime)?)\3/g, (all, kw: string, sp: string, q: string, spec: string) =>
+  return js.replace(/\b(from|import)(\s*)(["'])(preact(?:\/hooks|\/jsx-runtime)?|uqr)\3/g, (all, kw: string, sp: string, q: string, spec: string) =>
     VENDOR[spec] ? `${kw}${sp}${q}${VENDOR[spec]}${q}` : all,
   );
 }
@@ -52,6 +55,7 @@ function build() {
     [join(preactDir, 'dist/preact.mjs'), 'preact.mjs'],
     [join(preactDir, 'hooks/dist/hooks.mjs'), 'preact-hooks.mjs'],
     [join(preactDir, 'jsx-runtime/dist/jsxRuntime.mjs'), 'preact-jsx-runtime.mjs'],
+    [join(uqrDist, 'index.mjs'), 'uqr.mjs'],
   ];
   for (const [from, to] of files) {
     // Drops the source map comment: the maps aren't copied.

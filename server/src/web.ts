@@ -17,14 +17,21 @@ const TYPES: Record<string, string> = {
 };
 
 /**
+ * The Tauri app in tauri/: `tauri://localhost` on a Mac and Linux, `https://tauri.localhost` on
+ * Android. No web page can have either: the first isn't a web scheme, and only the app's WebView
+ * serves the second, since nothing else holds a certificate for it.
+ */
+const APP_ORIGINS = new Set(['tauri://localhost', 'https://tauri.localhost']);
+
+/**
  * A browser sends `Origin` on WebSocket upgrades and on scripted requests. Without this check,
  * any web page open on one of your tailnet devices could reach the server, since Tailscale
  * identifies the device, not the page. Allowed: this server's own origin, and other `*.ts.net`
- * hosts on the same tailnet (another Confidence server's web app). No `Origin` header means a
- * native app or the CLI, which are not browsers.
+ * hosts on the same tailnet (another Confidence server's web app). No `Origin` header means the
+ * CLI or an old native app, which are not browsers. The Tauri app's origins are a native app too.
  */
 export function originAllowed(origin: string | undefined, publicUrl: string | null, host: string | undefined): boolean {
-  if (origin === undefined) return true;
+  if (origin === undefined || APP_ORIGINS.has(origin)) return true;
   let o: URL;
   try {
     o = new URL(origin);

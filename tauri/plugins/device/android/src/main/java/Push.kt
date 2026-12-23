@@ -1,0 +1,92 @@
+package com.johnbillion.confidence.device
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.util.Log
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+
+/** The Firebase installation ID (FID), which only arrives through [PushService.onRegistered]. */
+object PushToken {
+    @Volatile
+    private var fid: String? = null
+    private val waiting = mutableListOf<(String?) -> Unit>()
+
+    /** Tells the web app when Firebase changes the FID, so it registers the new one. */
+    @Volatile
+    var onChange: ((String) -> Unit)? = null
+
+    /** Calls back with the FID, or null when this build has no Firebase config or registering failed. */
+    fun get(context: Context, callback: (String?) -> Unit) {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            Log.i("Confidence", "This build has no google-services.json, so push is off")
+            return callback(null)
+        }
+        fid?.let { return callback(it) }
+        synchronized(waiting) { waiting += callback }
+        // Calls onRegistered even when already registered.
+        FirebaseMessaging.getInstance().register().addOnFailureListener {
+            Log.w("Confidence", "Push registration failed", it)
+            done(null)
+        }
+    }
+
+    fun done(fid: String?) {
+        val changed = fid != null && fid != this.fid
+        if (fid != null) this.fid = fid
+        val callbacks = synchronized(waiting) { waiting.toList().also { waiting.clear() } }
+        callbacks.forEach { it(fid) }
+        if (changed && callbacks.isEmpty()) onChange?.invoke(fid!!)
+    }
+}
+
+/**
+ * Receives the server's data messages. Firebase starts this service with the app closed too; it
+ * runs without the WebView, so it can show a notification but can't sync.
+ */
+class PushService : FirebaseMessagingService() {
+    override fun onRegistered(fid: String) = PushToken.done(fid)
+
+    override fun onMessageReceived(message: RemoteMessage) {
+        val data = message.data
+        val server = data["serverId"]
+        val session = data["sessionId"]
+        // The server sends only to the device you are using, so only the session on screen is skipped.
+        if (server != null && session != null && DeviceState.onScreen == "$server/$session") return
+        show(this, data)
+    }
+
+    companion object {
+        fun show(context: Context, data: Map<String, String>) {
+            val title = data["title"] ?: return
+            val nm = context.getSystemService(NotificationManager::class.java)
+            if (!nm.areNotificationsEnabled()) return
+            DeviceState.ensureChannel(context)
+            val server = data["serverId"]
+            val session = data["sessionId"]
+            val link = if (server != null && session != null) "confidence://session?server=${Uri.encode(server)}&id=${Uri.encode(session)}" else null
+            val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
+            if (link != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))
+            val tag = link ?: "push"
+            val open = PendingIntent.getActivity(context, tag.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val notification = Notification.Builder(context, SESSIONS_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(data["body"])
+                // Expanded, the whole question shows rather than one line of it.
+                .setStyle(Notification.BigTextStyle().bigText(data["body"]))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setCategory(if (data["kind"] == "turnEnded") Notification.CATEGORY_STATUS else Notification.CATEGORY_REMINDER)
+                .build()
+            // One notification per session: a newer push for it replaces the last.
+            nm.notify(tag, 0, notification)
+        }
+    }
+}
