@@ -97,7 +97,7 @@ data class FsEntry(
     val isGitRepo: Boolean? = null,
 )
 
-/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`. */
+/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled. */
 @Serializable
 enum class SessionStatus(val wire: String) {
     @SerialName("idle") Idle("idle"),
@@ -141,17 +141,21 @@ enum class ScheduleRepeat(val wire: String) {
 data class ScheduleInput(
     /** When to send the prompt, in milliseconds since the epoch. Absent or in the past means now. */
     val runAt: Long? = null,
+    /** Send the prompt when this session is settled, instead of at a time. It must be another session in the same project, not in the trash. Once only, so not with `runAt` or `recurrence`. A session that is already settled sends it now. */
+    val afterSettled: String? = null,
     /** Absent for a single run. */
     val recurrence: Recurrence? = null,
     /** When absent, `sessions.schedule` keeps the current setting. Otherwise it is `newSession` for a session that has not started yet and `sameSession` for one that has. */
     val repeat: ScheduleRepeat? = null,
 )
 
-/** A prompt that waits to be sent at `runAt`. A server that was off when a run was due runs it once when it starts and skips any other runs it missed. */
+/** A prompt that waits to be sent at `runAt`, or when the session in `afterSettled` is settled. A server that was off when a run was due runs it once when it starts and skips any other runs it missed. */
 @Serializable
 data class Schedule(
-    /** The next run. */
+    /** The next run. With `afterSettled`, when the schedule was set. */
     val runAt: Long,
+    /** The id of the session whose settling sends the prompt. Settling it with `sessions.settle` sends it; reopening that session afterwards doesn't take it back. Moving that session to the trash or deleting it for good leaves this schedule waiting, and a session restored from the trash is waited for again. */
+    val afterSettled: String? = null,
     val prompt: String,
     val attachments: List<Attachment>? = null,
     val recurrence: Recurrence? = null,
@@ -1295,7 +1299,7 @@ object Operations {
         OperationSpec("sessions.get", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Get one session, with a link that opens it in the app.", SessionsGetInput.serializer(), SessionsGetOutput.serializer()),
         OperationSpec("sessions.events", OperationKind.Read, AgentPolicy.Allow, false, null, null, null, "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", SessionsEventsInput.serializer(), SessionsEventsOutput.serializer()),
         OperationSpec("sessions.attachment", OperationKind.Read, AgentPolicy.Deny, false, null, null, null, "Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.", SessionsAttachmentInput.serializer(), SessionsAttachmentOutput.serializer()),
-        OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
+        OperationSpec("sessions.create", OperationKind.Create, AgentPolicy.Allow, false, null, "sessions.delete", null, "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt`, or until the `afterSettled` session is settled (the session is `scheduled` until then), and may repeat.", SessionsCreateInput.serializer(), SessionsCreateOutput.serializer()),
         OperationSpec("sessions.send", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", SessionsSendInput.serializer(), SessionsSendOutput.serializer()),
         OperationSpec("sessions.stop", OperationKind.Change, AgentPolicy.Deny, false, null, null, null, "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", SessionsStopInput.serializer(), SessionsStopOutput.serializer()),
         OperationSpec("sessions.configure", OperationKind.Reversible, AgentPolicy.Ask, true, "sessions.configure", null, null, "Change agent, model or effort. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history.", SessionsConfigureInput.serializer(), SessionsConfigureOutput.serializer()),

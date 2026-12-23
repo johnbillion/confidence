@@ -126,6 +126,121 @@ test('a scheduled session in the trash waits until it is restored', () =>
     await waitForEvent(s.app, sessionId, turnEnded);
   }));
 
+/** Starts a session in `projectId` and waits for its first turn to end. */
+async function started(s: Awaited<ReturnType<typeof startServer>>, phone: Awaited<ReturnType<Awaited<ReturnType<typeof startServer>>['device']>>, projectId?: string) {
+  const sessionId = newId('s-');
+  await phone.run('sessions.create', { sessionId, prompt: 'First', ...(projectId ? { projectId } : {}) });
+  await waitForEvent(s.app, sessionId, turnEnded);
+  return sessionId;
+}
+
+const userMessages = (s: Awaited<ReturnType<typeof startServer>>, sessionId: string) => s.app.events.read(sessionId, 0).filter((e) => e.body.type === 'userMessage').length;
+
+test('a session that waits for another to be settled starts when it is, and reopening that one changes nothing', () =>
+  withServer(async (s, clock) => {
+    const phone = await s.device();
+    const project = (await phone.run('projects.add', { path: s.dir })).project;
+    const first = await started(s, phone, project.id);
+    const sessionId = newId('s-');
+    await phone.run('sessions.create', { sessionId, projectId: project.id, prompt: 'Review it', schedule: { afterSettled: first } });
+    clock.advance(30 * DAY);
+    assert.equal(s.app.store.getSession(sessionId)!.status, 'scheduled');
+    assert.equal(s.app.events.read(sessionId, 0).length, 0);
+    const settle = await phone.command('sessions.settle', { sessionId: first });
+    await waitForEvent(s.app, sessionId, turnEnded);
+    assert.equal(s.app.store.getSession(sessionId)!.schedule, undefined);
+    assert.ok(s.app.events.read(sessionId, 0).some((e) => e.body.type === 'userMessage' && e.body.text === 'Review it'));
+    await phone.run('undo.run', { undoId: settle.undo!.undoId });
+    await phone.run('sessions.settle', { sessionId: first });
+    assert.equal(userMessages(s, sessionId), 1);
+  }));
+
+test('a session that waits for one already settled starts straight away', () =>
+  withServer(async (s) => {
+    const phone = await s.device();
+    const first = await started(s, phone);
+    await phone.run('sessions.settle', { sessionId: first });
+    const sessionId = newId('s-');
+    const out = await phone.run('sessions.create', { sessionId, prompt: 'Next', schedule: { afterSettled: first } });
+    assert.notEqual(out.session.status, 'scheduled');
+    await waitForEvent(s.app, sessionId, turnEnded);
+  }));
+
+test('a message in a started session can wait for another session to be settled', () =>
+  withServer(async (s) => {
+    const phone = await s.device();
+    const first = await started(s, phone);
+    const second = await started(s, phone);
+    const out = await phone.run('sessions.schedule', { sessionId: second, prompt: 'Now the docs', schedule: { afterSettled: first } });
+    assert.equal(out.session.status, 'idle');
+    // Undoing a stop puts the same kind of schedule back.
+    const cleared = await phone.command('sessions.schedule', { sessionId: second });
+    await phone.run('undo.run', { undoId: cleared.undo!.undoId });
+    assert.equal(s.app.store.getSession(second)!.schedule?.afterSettled, first);
+    await phone.run('sessions.settle', { sessionId: first });
+    await waitUntil(() => userMessages(s, second) === 2);
+    assert.equal(s.app.store.getSession(second)!.schedule, undefined);
+  }));
+
+test('a waiting session keeps waiting while the other is in the trash or deleted', () =>
+  withServer(async (s, clock) => {
+    const phone = await s.device();
+    const first = await started(s, phone);
+    const sessionId = newId('s-');
+    await phone.run('sessions.create', { sessionId, prompt: 'After', schedule: { afterSettled: first } });
+    // Moving a session to the trash settles it, which doesn't count.
+    await phone.run('sessions.delete', { sessionId: first });
+    await phone.run('sessions.restore', { sessionId: first });
+    clock.advance(HOUR);
+    assert.equal(s.app.store.getSession(sessionId)!.status, 'scheduled');
+    await phone.run('sessions.reopen', { sessionId: first });
+    await phone.run('sessions.settle', { sessionId: first });
+    await waitForEvent(s.app, sessionId, turnEnded);
+
+    const third = await started(s, phone);
+    const waiting = newId('s-');
+    await phone.run('sessions.create', { sessionId: waiting, prompt: 'After', schedule: { afterSettled: third } });
+    await phone.run('sessions.delete', { sessionId: third });
+    await phone.run('sessions.purge', { sessionId: third });
+    clock.advance(HOUR);
+    assert.equal(s.app.store.getSession(waiting)!.status, 'scheduled');
+    assert.equal(s.app.store.getSession(waiting)!.schedule?.afterSettled, third);
+  }));
+
+test('a waiting session in the trash is not started when the other is settled', () =>
+  withServer(async (s) => {
+    const phone = await s.device();
+    const first = await started(s, phone);
+    const sessionId = newId('s-');
+    await phone.run('sessions.create', { sessionId, prompt: 'After', schedule: { afterSettled: first } });
+    await phone.run('sessions.delete', { sessionId });
+    await phone.run('sessions.settle', { sessionId: first });
+    assert.equal(s.app.store.getSession(sessionId)!.status, 'scheduled');
+    assert.equal(s.app.events.read(sessionId, 0).length, 0);
+  }));
+
+test('a session to wait for must be another one in the same project, outside the trash, not waiting in a loop', () =>
+  withServer(async (s) => {
+    const phone = await s.device();
+    const project = (await phone.run('projects.add', { path: s.dir })).project;
+    const home = await started(s, phone);
+    const inProject = await started(s, phone, project.id);
+    const create = (schedule: object, projectId?: string) => phone.run('sessions.create', { sessionId: newId('s-'), prompt: 'x', schedule, ...(projectId ? { projectId } : {}) });
+    await assert.rejects(create({ afterSettled: home }, project.id), /same project/);
+    await assert.rejects(create({ afterSettled: 's-missing' }), /no session/);
+    await assert.rejects(create({ afterSettled: home, runAt: Date.now() }), /runs once/);
+    await assert.rejects(phone.run('sessions.schedule', { sessionId: home, prompt: 'x', schedule: { afterSettled: home } }), /itself/);
+
+    const a = newId('s-');
+    await phone.run('sessions.create', { sessionId: a, projectId: project.id, prompt: 'A', schedule: { afterSettled: inProject } });
+    const b = newId('s-');
+    await phone.run('sessions.create', { sessionId: b, projectId: project.id, prompt: 'B', schedule: { afterSettled: a } });
+    await assert.rejects(phone.run('sessions.schedule', { sessionId: a, schedule: { afterSettled: b } }), /already waiting/);
+
+    await phone.run('sessions.delete', { sessionId: inProject });
+    await assert.rejects(create({ afterSettled: inProject }, project.id), /in the trash/);
+  }));
+
 test('runs missed while the server was off run once when it starts', async () => {
   const clock = new FakeClock();
   const first = await startServer({ clock });

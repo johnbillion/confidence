@@ -1447,6 +1447,36 @@ button.filter-chip:hover {
   width: 88px;
 }
 
+.schedule-sessions {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.schedule-session {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--on-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.schedule-session:hover {
+  background: var(--surface-container-high);
+}
+
+.schedule-session.selected .icon {
+  color: var(--primary);
+}
+
 .text-field.invalid {
   border-color: var(--error);
 }

@@ -87,6 +87,14 @@ scenarios:
       - expect: {server: {activeSessions: [s9], sessions: {s9: {status: scheduled, runAt: 9000}}}, undoOffered: 0}
       - user: {op: sessions.delete, input: {sessionId: s9}}
       - expect: {server: {activeSessions: []}, serverRan: [sessions.create, sessions.delete]}
+  - id: create.sessions.create.after-settled
+    title: Schedule a session to start when another is settled; it waits until that one is settled
+    given: {server: {sessions: [{id: s1, title: Hello}]}}
+    steps:
+      - user: {op: sessions.create, input: {sessionId: s9, prompt: hello, messageId: m1, schedule: {afterSettled: s1}}}
+      - expect: {server: {activeSessions: [s1, s9], sessions: {s9: {status: scheduled}}}, undoOffered: 0}
+      - user: {op: sessions.settle, input: {sessionId: s1}}
+      - expect: {server: {sessions: {s1: {status: settled}, s9: {runAt: null}}}, serverRan: [sessions.create, sessions.settle]}
 
   # ---------------------------------------------------------------- sessions.fork
   - id: create.sessions.fork.online

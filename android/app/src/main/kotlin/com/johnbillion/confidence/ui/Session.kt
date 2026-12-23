@@ -82,6 +82,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -180,11 +181,18 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
     val config = defaultConfig(server).apply(patch)
     var projectMenu by remember { mutableStateOf(false) }
     val scheduleState = remember { mutableStateOf(saved?.schedule?.restored()) }
-    var schedule by scheduleState
+    var chosenSchedule by scheduleState
     var scheduling by remember { mutableStateOf(false) }
+    val pickedProject = projects.firstOrNull { it.id == picked }
+    val candidates = settleCandidates(server.sessions, pickedProject?.takeIf { it.kind == ProjectKind.Project }?.id) { id ->
+        id == sessionId || id in server.draftIds || id in server.sessionDrafts
+    }
+    // A session to wait for that is no longer active, or is in another project, drops back to starting now.
+    val schedule = chosenSchedule?.takeIf { c -> c.afterSettled == null || candidates.any { it.id == c.afterSettled } }
+    val scheduleNow = rememberUpdatedState(schedule)
 
     // Read through the state objects so the save on leaving sees the latest values.
-    fun draft() = SessionDraft(sessionId, pickedState.value, input.text.toString(), patchState.value, System.currentTimeMillis(), files.value, scheduleState.value)
+    fun draft() = SessionDraft(sessionId, pickedState.value, input.text.toString(), patchState.value, System.currentTimeMillis(), files.value, scheduleNow.value)
     LaunchedEffect(text, files.value, picked, patch, schedule) {
         delay(DRAFT_SAVE_DELAY_MS)
         hub.saveSessionDraft(server.key, draft())
@@ -251,10 +259,10 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
                 }
                 Pill(onClick = { scheduling = true }, modifier = Modifier.testTag("schedule-picker")) {
                     Icon(Icons.Default.Schedule, null, Modifier.size(18.dp))
-                    Text(schedule?.describe() ?: "Start now")
+                    Text(schedule?.let { c -> c.describe(c.afterSettled?.let { settleTargetTitle(server.sessions, it) }) } ?: "Start now")
                 }
                 if (schedule != null) {
-                    BarIconButton(Icons.Default.Close, "Start now instead", Modifier.testTag("schedule-clear")) { schedule = null }
+                    BarIconButton(Icons.Default.Close, "Start now instead", Modifier.testTag("schedule-clear")) { chosenSchedule = null }
                 }
                 AgentMenu(config, false, agentList) { patch = merge(patch, it) }
             }
@@ -264,7 +272,7 @@ fun NewSessionScreen(projectId: String?, draftId: String?, nav: Nav, snackbar: S
     }
 
     if (scheduling) {
-        ScheduleDialog(schedule ?: ScheduleChoice.default(), allowNewSession = true, onDismiss = { scheduling = false }) { c, _ -> schedule = c }
+        ScheduleDialog(schedule ?: ScheduleChoice.default(), allowNewSession = true, candidates = candidates, onDismiss = { scheduling = false }) { c, _ -> chosenSchedule = c }
     }
 }
 
@@ -636,6 +644,8 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                             actions.run("sessions.schedule", json("sessionId" to sessionId), "Schedule stopped")
                         }
                     },
+                    targetTitle = s.afterSettled?.let { settleTargetTitle(server.sessions, it) },
+                    onOpenTarget = { s.afterSettled?.let { nav.go(Screen.Session(it)) } },
                 )
             }
             // A session that hasn't started takes no messages; its schedule card says what it will send.
@@ -669,7 +679,8 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
 
     scheduling?.let { initial ->
         val editing = editingSchedule
-        ScheduleDialog(initial, allowNewSession = pending, onDismiss = { scheduling = null }, prompt = schedulePrompt) { c, prompt ->
+        val candidates = settleCandidates(server.sessions, session.projectId) { id -> id == sessionId || id in server.draftIds || id in server.sessionDrafts }
+        ScheduleDialog(initial, allowNewSession = pending, candidates = candidates, onDismiss = { scheduling = null }, prompt = schedulePrompt) { c, prompt ->
             actions.run(
                 "sessions.schedule",
                 json(

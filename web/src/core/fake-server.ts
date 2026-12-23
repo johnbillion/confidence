@@ -289,7 +289,35 @@ export class FakeServer implements Transport {
   }
 
   private toSchedule(i: ScheduleInput, prompt: string, repeat: ScheduleRepeat): Schedule {
-    return { runAt: i.runAt ?? this.clock.now(), prompt, ...(i.recurrence ? { recurrence: i.recurrence } : {}), repeat: i.repeat ?? repeat };
+    return {
+      runAt: i.runAt ?? this.clock.now(),
+      ...(i.afterSettled !== undefined ? { afterSettled: i.afterSettled } : {}),
+      prompt,
+      ...(i.recurrence ? { recurrence: i.recurrence } : {}),
+      repeat: i.repeat ?? repeat,
+    };
+  }
+
+  /** As on the server: another session in the same project, outside the trash, once only. */
+  private checkAfterSettled(i: ScheduleInput | undefined, sessionId: string, projectId: string | undefined) {
+    if (i?.afterSettled === undefined) return;
+    const target = this.sessions.get(i.afterSettled);
+    if (i.runAt !== undefined || i.recurrence) throw new OpFail('invalid_input', 'A schedule that waits for a session to be settled runs once');
+    if (i.afterSettled === sessionId || !target || target.projectId !== projectId || target.trashedAt !== undefined) throw new OpFail('invalid_input', 'Pick another session in the same project');
+  }
+
+  /** Sends a waiting schedule's prompt now, as the server does when the session it waits for is settled. */
+  private runWaiting(id: string) {
+    const x = this.sessions.get(id);
+    if (!x?.schedule || x.trashedAt !== undefined) return;
+    const { schedule, ...rest } = x;
+    this.sessions.set(id, { ...rest, status: 'running' });
+    this.turn(id, `${id}-scheduled`, schedule.prompt, {});
+  }
+
+  private targetSettled(i: ScheduleInput | undefined) {
+    const target = i?.afterSettled !== undefined ? this.sessions.get(i.afterSettled) : undefined;
+    return target?.status === 'settled' && target.trashedAt === undefined;
   }
 
   private mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
@@ -372,6 +400,7 @@ export class FakeServer implements Transport {
         const patch = (i.config ?? {}) as AgentConfigPatch;
         const prompt = req('prompt');
         const scheduled = i.schedule as ScheduleInput | undefined;
+        this.checkAfterSettled(scheduled, id, s('projectId'));
         const x: Session = {
           id,
           ...(s('projectId') ? { projectId: s('projectId')! } : {}),
@@ -385,6 +414,7 @@ export class FakeServer implements Transport {
         };
         this.sessions.set(id, x);
         if (!scheduled) this.turn(id, s('messageId') ?? id, prompt, i);
+        else if (this.targetSettled(scheduled)) this.runWaiting(id);
         return [{ session: this.sessions.get(id) }, null];
       }
       case 'sessions.send': {
@@ -414,13 +444,16 @@ export class FakeServer implements Transport {
         const prompt = s('prompt') ?? before?.prompt;
         if (input && prompt === undefined) throw new OpFail('invalid_input', 'Type a message to schedule');
         const repeat = input?.repeat ?? before?.repeat ?? (pending ? 'newSession' : 'sameSession');
+        this.checkAfterSettled(input, x.id, x.projectId);
         const { schedule: _, ...rest } = x;
         const next: Session = input ? { ...rest, schedule: this.toSchedule(input, prompt!, repeat) } : rest;
         this.sessions.set(x.id, next);
+        if (this.targetSettled(input)) this.runWaiting(x.id);
+        const when = before && (before.afterSettled !== undefined ? { afterSettled: before.afterSettled } : { runAt: before.runAt });
         const undo = before
-          ? { sessionId: x.id, schedule: { runAt: before.runAt, ...(before.recurrence ? { recurrence: before.recurrence } : {}), repeat: before.repeat }, prompt: before.prompt }
+          ? { sessionId: x.id, schedule: { ...when, ...(before.recurrence ? { recurrence: before.recurrence } : {}), repeat: before.repeat }, prompt: before.prompt }
           : { sessionId: x.id };
-        return [{ session: next }, [undo, `Changed the schedule of ${x.title}`]];
+        return [{ session: this.sessions.get(x.id) }, [undo, `Changed the schedule of ${x.title}`]];
       }
       case 'sessions.rename': {
         const x = this.session(req('sessionId'));
@@ -434,6 +467,7 @@ export class FakeServer implements Transport {
         if (x.status === 'settled') return [{ session: x }, null];
         this.sessions.set(x.id, { ...x, status: 'settled' });
         this.emit(x.id, { type: 'settled' });
+        for (const w of [...this.sessions.values()]) if (w.schedule?.afterSettled === x.id) this.runWaiting(w.id);
         return [{ session: this.sessions.get(x.id) }, [{ sessionId: x.id }, `Settled ${x.title}`]];
       }
       case 'sessions.reopen': {

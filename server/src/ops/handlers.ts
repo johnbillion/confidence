@@ -92,14 +92,41 @@ const asPatch = (c: AgentConfig): AgentConfigPatch => ({ agent: c.agent, model: 
 
 const NOT_STARTED = "This session hasn't started yet. Change its schedule to start it now, or delete it to cancel it.";
 
-function buildSchedule(app: App, input: ScheduleInput, repeat: ScheduleRepeat, prompt: string, attachments: Attachment[], lastRunAt?: number): StoredSchedule {
+/** The session a schedule waits for must be another one in the same project, and waiting on it can't lead back to `sessionId`. */
+function checkAfterSettled(app: App, targetId: string, sessionId: string, projectId: string | undefined): void {
+  if (targetId === sessionId) throw invalid("A session can't wait for itself to be settled");
+  const target = app.store.getSession(targetId);
+  if (!target) throw invalid(`There is no session ${targetId}`);
+  if (target.projectId !== projectId) throw invalid('Pick a session in the same project');
+  if (target.trashedAt) throw invalid(`"${target.title}" is in the trash`);
+  const seen = new Set<string>();
+  for (let t: SessionRecord | undefined = target; t?.schedule?.afterSettled && !seen.has(t.id); t = app.store.getSession(t.schedule.afterSettled)) {
+    seen.add(t.id);
+    if (t.schedule.afterSettled === sessionId) throw invalid(`"${target.title}" is already waiting for this session`);
+  }
+}
+
+function buildSchedule(
+  app: App,
+  input: ScheduleInput,
+  repeat: ScheduleRepeat,
+  prompt: string,
+  attachments: Attachment[],
+  session: { id: string; projectId?: string },
+  lastRunAt?: number,
+): StoredSchedule {
   if (input.runAt !== undefined && !Number.isSafeInteger(input.runAt)) throw invalid('Give the run time in milliseconds');
+  if (input.afterSettled !== undefined) {
+    if (input.runAt !== undefined || input.recurrence) throw invalid('A schedule that waits for a session to be settled runs once, with no time');
+    checkAfterSettled(app, input.afterSettled, session.id, session.projectId);
+  }
   if (input.recurrence) checkRecurrence(input.recurrence);
   // A time just past still counts from itself, so a repeat keeps the time of day that was picked.
   const runAt = input.runAt ?? app.clock.now();
   return {
     runAt,
     anchorAt: runAt,
+    ...(input.afterSettled !== undefined ? { afterSettled: input.afterSettled } : {}),
     prompt,
     repeat,
     ...(attachments.length ? { attachments } : {}),
@@ -108,7 +135,11 @@ function buildSchedule(app: App, input: ScheduleInput, repeat: ScheduleRepeat, p
   };
 }
 
-const scheduleInput = (s: StoredSchedule): ScheduleInput => ({ runAt: s.runAt, repeat: s.repeat, ...(s.recurrence ? { recurrence: s.recurrence } : {}) });
+const scheduleInput = (s: StoredSchedule): ScheduleInput => ({
+  ...(s.afterSettled !== undefined ? { afterSettled: s.afterSettled } : { runAt: s.runAt }),
+  repeat: s.repeat,
+  ...(s.recurrence ? { recurrence: s.recurrence } : {}),
+});
 
 export const handlers: Handlers = {
   'server.info': ({}, { app }) => ({
@@ -238,12 +269,13 @@ export const handlers: Handlers = {
     const effective = mergeConfig(app.defaultConfig(config?.agent), config ?? {});
     await app.requireAgent(effective.agent);
     // Checked before anything is saved.
-    const timing = schedule ? buildSchedule(app, schedule, schedule.repeat ?? 'newSession', prompt, []) : undefined;
+    const projectRef = project.kind === 'project' ? { projectId: project.id } : {};
+    const timing = schedule ? buildSchedule(app, schedule, schedule.repeat ?? 'newSession', prompt, [], { id: sessionId, ...projectRef }) : undefined;
     const now = app.clock.now();
     const saved = saveAttachments(app.attachmentsPath, sessionId, files);
     const record: SessionRecord = {
       id: sessionId,
-      ...(project.kind === 'project' ? { projectId: project.id } : {}),
+      ...projectRef,
       title: titleFromPrompt(prompt.trim() ? prompt : files.map((f) => f.input.name).join(', ')),
       titleSource: 'prompt',
       status: timing ? 'scheduled' : 'idle',
@@ -259,7 +291,7 @@ export const handlers: Handlers = {
     app.changed('sessions', sessionId);
     app.changed('projects', project.id);
     if (!timing) await app.runtime.send(sessionId, prompt, messageId ?? commandId, saved);
-    else if (timing.runAt <= now) await app.scheduler.runNow(sessionId);
+    else if (app.scheduler.isDue(timing, now)) await app.scheduler.runNow(sessionId);
     return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
 
@@ -293,7 +325,7 @@ export const handlers: Handlers = {
     return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: { sessionId, title: s.title }, description: `Renamed "${s.title}" to "${t}"` } };
   },
 
-  'sessions.schedule': ({ sessionId, schedule, prompt }, { app }) => {
+  'sessions.schedule': async ({ sessionId, schedule, prompt }, { app }) => {
     const s = requireSession(app, sessionId);
     const pending = s.status === 'scheduled';
     const before = s.schedule;
@@ -305,7 +337,10 @@ export const handlers: Handlers = {
       if (repeat === 'newSession' && schedule.recurrence && !pending) throw invalid('Only a session that has not started yet can start a new session for each run. Repeat in this session instead.');
       const text = prompt ?? before?.prompt;
       if (text === undefined || (!text.trim() && !before?.attachments?.length)) throw invalid('Type a message to schedule');
-      app.store.updateSession(sessionId, { schedule: buildSchedule(app, schedule, repeat, text, before?.attachments ?? [], before?.lastRunAt) });
+      const next = buildSchedule(app, schedule, repeat, text, before?.attachments ?? [], s, before?.lastRunAt);
+      app.store.updateSession(sessionId, { schedule: next });
+      // The timer only knows times, so a session that is already settled is handled here.
+      if (next.afterSettled && app.scheduler.isDue(next, app.clock.now())) await app.scheduler.runNow(sessionId);
     }
     app.changed('sessions', sessionId);
     const undoInput = before ? { sessionId, schedule: scheduleInput(before), prompt: before.prompt } : { sessionId };
@@ -320,6 +355,7 @@ export const handlers: Handlers = {
     const output = { session: app.sessionView(requireSession(app, sessionId)) };
     // Undoing a settle of an already settled session would wrongly reopen it.
     if (s.status === 'settled') return { output };
+    app.scheduler.settled(sessionId);
     return { output, undo: { input: { sessionId }, description: `Settled "${s.title}"` } };
   },
 

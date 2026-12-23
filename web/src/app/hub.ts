@@ -449,6 +449,7 @@ export class Hub {
         ? {
             schedule: {
               runAt: scheduled.runAt ?? item.createdAt,
+              ...(scheduled.afterSettled !== undefined ? { afterSettled: scheduled.afterSettled } : {}),
               prompt,
               ...(scheduled.recurrence ? { recurrence: scheduled.recurrence } : {}),
               repeat: scheduled.repeat ?? 'newSession',

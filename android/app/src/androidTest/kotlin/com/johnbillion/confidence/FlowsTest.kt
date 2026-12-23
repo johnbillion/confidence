@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -37,6 +38,7 @@ import com.johnbillion.confidence.protocol.ToolCallEvent
 import com.johnbillion.confidence.protocol.TurnEndedEvent
 import com.johnbillion.confidence.protocol.TurnOutcome
 import com.johnbillion.confidence.protocol.TurnStartedEvent
+import com.johnbillion.confidence.protocol.UserMessageEvent
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.johnbillion.confidence.protocol.OperationKind
@@ -612,6 +614,41 @@ class FlowsTest {
             val fork = t.onServer { received.last { it.op == "sessions.fork" }.input.jsonObject }
             assertEquals("after the fork", fork["text"]!!.jsonPrimitive.content)
             assertEquals(2, t.onServer { sessions.size })
+        }
+    }
+
+    @Test
+    fun scheduleANewSessionToStartWhenAnotherIsSettled() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            startSession("first")
+            compose.waitUntilAtLeastOneExists(hasText("You said: first"), 10_000)
+            val first = t.onServer { sessions.keys.single() }
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("new-session-here").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("message-input"), 5_000)
+            compose.onNodeWithTag("message-input").performTextInput("review it")
+            compose.onNodeWithTag("schedule-picker").performClick()
+            compose.onNodeWithTag("schedule-after-settled").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("schedule-after-$first"), 5_000)
+            compose.onNodeWithTag("repeat-once").assertDoesNotExist()
+            compose.onNodeWithTag("schedule-save").assertIsNotEnabled()
+            compose.onNodeWithTag("schedule-after-$first").performClick()
+            compose.onNodeWithTag("schedule-save").assertIsEnabled().performClick()
+            compose.onNodeWithTag("schedule-picker").assertTextEquals("When \"first\" is settled")
+
+            compose.onNodeWithTag("send").performClick()
+            compose.waitUntil(10_000) { t.onServer { sessions.values.any { it.schedule?.afterSettled == first } } }
+            val waiting = t.onServer { sessions.values.single { it.id != first }.id }
+            compose.waitUntilAtLeastOneExists(hasTestTag("schedule-summary") and hasText("Starts when first is settled"), 10_000)
+            compose.onNodeWithTag("message-input").assertDoesNotExist()
+
+            compose.onNodeWithTag("schedule-summary").performFirstLinkClick()
+            compose.waitUntilAtLeastOneExists(hasText("You said: first"), 10_000)
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("settle").performClick()
+            compose.waitUntil(10_000) { t.onServer { sessions[waiting]?.schedule == null } }
+            assertTrue(t.onServer { events[waiting].orEmpty().any { (it.body as? UserMessageEvent)?.text == "review it" } })
         }
     }
 

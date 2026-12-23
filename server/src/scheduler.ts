@@ -36,7 +36,7 @@ export class Scheduler {
     if (!this.unsubscribe) return;
     if (this.timer !== null) this.app.clock.clearTimeout(this.timer);
     this.timer = null;
-    const times = this.app.store.scheduledSessions().map((s) => s.schedule!.runAt);
+    const times = this.timed().map((s) => s.schedule!.runAt);
     if (!times.length) return;
     const wait = Math.min(Math.max(0, Math.min(...times) - this.app.clock.now()), MAX_WAIT_MS);
     this.timer = this.app.clock.setTimeout(() => this.tick(), wait);
@@ -45,12 +45,31 @@ export class Scheduler {
   private tick(): void {
     this.timer = null;
     const now = this.app.clock.now();
-    const due = this.app.store
-      .scheduledSessions()
+    const due = this.timed()
       .filter((s) => s.schedule!.runAt <= now)
       .sort((a, b) => a.schedule!.runAt - b.schedule!.runAt);
     for (const s of due) void this.run(s);
     this.arm();
+  }
+
+  /** Schedules that wait for a time rather than for another session. */
+  private timed(): SessionRecord[] {
+    return this.app.store.scheduledSessions().filter((s) => s.schedule!.afterSettled === undefined);
+  }
+
+  /** Whether a schedule should run now: its time has come, or the session it waits for is already settled. */
+  isDue(schedule: StoredSchedule, now: number): boolean {
+    if (schedule.afterSettled === undefined) return schedule.runAt <= now;
+    const target = this.app.store.getSession(schedule.afterSettled);
+    return !!target && !target.trashedAt && target.status === 'settled';
+  }
+
+  /**
+   * Runs the schedules waiting for a session that was just settled. Only settling counts: a session
+   * restored from the trash comes back settled (moving it there stopped it), and that doesn't run them.
+   */
+  settled(sessionId: string): void {
+    for (const s of this.app.store.scheduledSessions()) if (s.schedule!.afterSettled === sessionId) void this.run(s);
   }
 
   /** Runs a session's schedule now. */
