@@ -252,7 +252,8 @@ await run('plain URLs are links in every kind of chat text', async (t) => {
   t.server.emit(id, { type: 'toolResult', itemId: 'tool', output: 'Saved to https://example.com/out.', isError: false });
   const hrefs = () => [...document.querySelectorAll('a')].map((a) => a.getAttribute('href'));
   await eventually(() => assert.ok(hrefs().includes('https://example.com/out')));
-  for (const url of ['in', 'code', 'block', 'think'].map((p) => `https://example.com/${p}`)) assert.ok(hrefs().includes(url), url);
+  for (const url of ['in', 'code', 'think'].map((p) => `https://example.com/${p}`)) assert.ok(hrefs().includes(url), url);
+  assert.ok(!hrefs().includes('https://example.com/block'));
   assert.equal(byTestId('user-message').querySelector('a')?.getAttribute('target'), '_blank');
 });
 

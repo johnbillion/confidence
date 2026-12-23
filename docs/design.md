@@ -214,7 +214,8 @@ title, joined with " · ".
   The corners are 22 except a 6 bottom-end corner. Links in it are underlined `onPrimary`.
 - **Agent messages:** plain Markdown on the screen background, no bubble.
 - **Links:** plain URLs become links everywhere in the chat: your messages, agent messages
-  (including code), thinking, tool output, plans, notices, and approval and question text.
+  (including inline code, but not code blocks), thinking, tool output, plans, notices, and
+  approval and question text.
 - **Tool calls:** compact chips (`small`, `surfaceContainerHigh`, label medium). A spinner shows
   while the tool runs, then a 7 dot in the unsettled `accent`, or an error icon on an
   `errorContainer` chip. Tapping a chip widens it to full width and shows the output in

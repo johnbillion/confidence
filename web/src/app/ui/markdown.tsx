@@ -10,7 +10,7 @@ function CodeBlock({ text }: { text: string }) {
   return <div class="md-code-block">
     <button type="button" class="text-button md-code-copy" aria-label="Copy code" onClick={async () => setResult(await copyText(text) ? 'Copied' : 'Could not copy')}>Copy</button>
     <span class="sr-only" role="status">{result}</span>
-    <pre class="md-code"><code>{linked(text)}</code></pre>
+    <pre class="md-code"><code>{text}</code></pre>
   </div>;
 }
 
