@@ -21,6 +21,7 @@ import { DraftAttachmentRow, FileIcon, useAttachmentPicker } from './attachments
 import { ConnectionBanner, copyText, formatSize, IconButton, Menu, RenameDialog, statusLabel, ToolName, TopBar, useSettleConfirm } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
+import { useLinkMenu } from './link-menu.tsx';
 import { SearchResults } from './search-results.tsx';
 import { linked, Markdown } from './markdown.tsx';
 import { MediaContext, MediaPreview } from './media.tsx';
@@ -448,6 +449,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
   const lastUserKey = [...view.items].reverse().find((i) => i.kind === 'user')?.key;
   const lastItem = view.items.at(-1);
   const turnActive = view.turnRunning && !view.waitingForYou;
+  const links = useLinkMenu();
   const scroll = useChatScroll(lastUserKey, lastItem?.kind === 'assistant' ? lastItem.key : undefined, turnActive, view.items.length > 0);
 
   useEffect(() => {
@@ -627,7 +629,11 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
           onScroll={scroll.onScroll}
           onWheel={scroll.onWheel}
           onTouchMove={scroll.onTouchMove}
-          onKeyDown={scroll.onKeyDown}
+          onKeyDown={(e) => {
+            scroll.onKeyDown();
+            links.onKeyDown(e);
+          }}
+          onContextMenu={links.onContextMenu}
           onPointerDown={scroll.onPointerDown}
           // Load events don't bubble, so they are caught on the way down.
           onLoadCapture={scroll.onMediaLoad}
@@ -648,6 +654,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
             />
           )}
         </div>
+        {links.menu}
         {!scroll.atBottom && (
           <button type="button" class="jump" aria-label="Jump to bottom" data-testid="jump-to-bottom" onClick={scroll.jumpToBottom}>
             <Icon name="arrowDown" />

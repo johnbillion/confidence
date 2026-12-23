@@ -164,17 +164,18 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
 
 /**
  * A right-click menu: `onContextMenu` goes on the element, and `menu` is rendered beside it. The
- * Mac app shows a native menu instead. Only with a mouse, since a long press on a touch screen is
- * left to the row's own gestures.
+ * Mac app shows a native menu instead. Only with a mouse unless `touch` is set, since a long press
+ * on a touch screen is left to the row's own gestures. `openUnder` opens it from the keyboard.
  */
-export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
+export function useContextMenu(items: () => (MenuItem | 'divider')[], { touch = false } = {}) {
   const platform = usePlatform();
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [at, setAt] = useState<{ x: number; y: number; keyboard?: boolean } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!at || !el) return;
     el.showPopover();
+    if (at.keyboard) el.querySelector('button')?.focus();
     return () => el.hidePopover();
   }, [!!at]);
   useLayoutEffect(() => {
@@ -188,13 +189,18 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
   const onContextMenu = (e: MouseEvent) => {
     // Chrome sends a PointerEvent, so a long press shows up as touch; WebKit sends a MouseEvent.
     const type = (e as Partial<PointerEvent>).pointerType;
-    if (type === 'touch' || type === 'pen') return;
+    if (!touch && (type === 'touch' || type === 'pen')) return;
     e.preventDefault();
     if (platform.contextMenu) {
       showNative(platform, items());
       return;
     }
     setAt({ x: e.clientX, y: e.clientY });
+  };
+  const openUnder = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    if (platform.contextMenu) showNative(platform, items(), { x: r.left, top: r.top, bottom: r.bottom });
+    else setAt({ x: r.left, y: r.bottom, keyboard: true });
   };
   const menu = at && (
     <div
@@ -209,7 +215,7 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
       <MenuItems items={items()} close={() => setAt(null)} />
     </div>
   );
-  return { onContextMenu, menu };
+  return { onContextMenu, openUnder, menu };
 }
 
 export function Dialog(props: { title: ComponentChildren; children?: ComponentChildren; actions: ComponentChildren; onDismiss: () => void; testid?: string }) {

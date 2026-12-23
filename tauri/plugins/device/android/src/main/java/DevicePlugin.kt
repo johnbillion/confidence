@@ -201,6 +201,13 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    @Command
+    fun share(invoke: Invoke) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invoke.getArgs().getString("text"))
+        runCatching { activity.startActivity(Intent.createChooser(send, null)) }.onFailure { return invoke.reject("Couldn't share") }
+        invoke.resolve()
+    }
+
     /**
      * Sets the launcher's dynamic shortcuts, in order. The web app picks them; one slot is left for
      * the static New session shortcut.

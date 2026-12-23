@@ -463,6 +463,18 @@
           "markdownDescription": "Denies the set_launch_at_login command without any pre-configured scope."
         },
         {
+          "description": "Enables the share command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-share",
+          "markdownDescription": "Enables the share command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the share command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-share",
+          "markdownDescription": "Denies the share command without any pre-configured scope."
+        },
+        {
           "description": "Enables the shortcuts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-shortcuts",
@@ -499,10 +511,10 @@
           "markdownDescription": "Denies the token command without any pre-configured scope."
         },
         {
-          "description": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-open-url`\n- `allow-shortcuts`\n- `allow-servers`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`\n- `allow-context-menu`",
+          "description": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-open-url`\n- `allow-share`\n- `allow-shortcuts`\n- `allow-servers`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`\n- `allow-context-menu`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-open-url`\n- `allow-shortcuts`\n- `allow-servers`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`\n- `allow-context-menu`"
+          "markdownDescription": "Every command: the plugin only serves the app's own bundled web app.\n#### This default permission set includes:\n\n- `allow-token`\n- `allow-state`\n- `allow-network`\n- `allow-resolve`\n- `allow-on-screen`\n- `allow-ready`\n- `allow-request-notifications`\n- `allow-open-screen`\n- `allow-open-tailscale`\n- `allow-open-url`\n- `allow-share`\n- `allow-shortcuts`\n- `allow-servers`\n- `allow-register-listener`\n- `allow-remove-listener`\n- `allow-notify`\n- `allow-set-launch-at-login`\n- `allow-context-menu`"
         }
       ]
     }

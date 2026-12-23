@@ -791,6 +791,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. Tracked in [Mac: add Dock actions, application menus and keyboard shortcuts](https://github.com/johnbillion/confidence/issues/111).
 1. Tracked in [Mac: add Dock actions, application menus and keyboard shortcuts](https://github.com/johnbillion/confidence/issues/111).
 1. [x] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link) and on project rows (New session here, Rename, Remove), with a mouse only. The Mac app shows them as native menus; the browser draws its own
+1. [x] Android and Mac: a long press or right-click on a link in the chat opens a menu to open, copy or share it ([#183](https://github.com/johnbillion/confidence/issues/183)). Sharing is native (`share` in the `device` plugin), since Android's WebView has no `navigator.share`
 1. [x] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
 1. [x] Web and mail links open in the device's default browser or mail app (`open_url` in the `device` plugin), not inside the app's web view. Links within the app stay in it
 1. Tracked in [Mac: validate, sign and notarize the first Tauri release](https://github.com/johnbillion/confidence/issues/112).

@@ -3,6 +3,7 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { copyText } from './common.tsx';
+import { DialogLinks } from './link-menu.tsx';
 import { LocalMedia, localMediaPath, Viewer } from './media.tsx';
 
 function CodeBlock({ text }: { text: string }) {
@@ -71,7 +72,7 @@ function MarkdownTable({ header, rows }: { header: string[]; rows: string[][] })
     <button type="button" class="text-button" aria-label="Maximise table" onClick={() => setExpanded(true)}>Maximise table</button>
     <div class="md-table">{table}</div>
     {expanded && <Viewer label="Table" testid="expanded-table" onClose={() => setExpanded(false)}>
-      <div class="md-table md-table-expanded">{table}</div>
+      <DialogLinks class="md-table md-table-expanded">{table}</DialogLinks>
     </Viewer>}
   </div>;
 }

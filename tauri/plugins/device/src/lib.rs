@@ -24,6 +24,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         desktop::open_screen,
         desktop::open_tailscale,
         desktop::open_url,
+        desktop::share,
         desktop::shortcuts,
         desktop::set_launch_at_login,
         desktop::context_menu,
