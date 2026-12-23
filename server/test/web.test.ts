@@ -77,6 +77,42 @@ test('the server serves the web app to tailnet devices only', async () => {
   }
 });
 
+test('every response has the security headers, errors included', async () => {
+  const server = await startServer();
+  try {
+    const dir = join(server.dir, 'web');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>Confidence</title>');
+    server.app.config.webDir = dir;
+    const base = server.url.replace('ws://', 'http://').replace(/\/ws$/, '');
+    const responses = [
+      await fetch(`${base}/`, { headers: deviceHeaders }),
+      await fetch(`${base}/missing.js`, { headers: deviceHeaders }),
+      await fetch(`${base}/`),
+      await fetch(`${base}/healthz`),
+    ];
+    for (const res of responses) {
+      const csp = res.headers.get('content-security-policy') ?? '';
+      assert.match(csp, /default-src 'none'/, res.url);
+      assert.match(csp, /script-src 'self'(;|$)/, res.url);
+      assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval/, res.url);
+      assert.match(csp, /frame-ancestors 'none'/, res.url);
+      assert.match(csp, /connect-src 'self' wss:\/\/\*\.ts\.net:\* /, res.url);
+      assert.match(csp, /require-trusted-types-for 'script'/, res.url);
+      assert.match(res.headers.get('strict-transport-security') ?? '', /max-age=\d{8}/, res.url);
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff', res.url);
+      assert.equal(res.headers.get('x-frame-options'), 'DENY', res.url);
+      assert.equal(res.headers.get('referrer-policy'), 'no-referrer', res.url);
+      assert.equal(res.headers.get('cross-origin-opener-policy'), 'same-origin', res.url);
+      assert.equal(res.headers.get('cross-origin-resource-policy'), 'same-origin', res.url);
+      assert.match(res.headers.get('permissions-policy') ?? '', /microphone=\(\)/, res.url);
+      await res.arrayBuffer();
+    }
+  } finally {
+    await server.close();
+  }
+});
+
 test("the app's paths get index.html, without hiding files, the WebSocket or health checks", async () => {
   const server = await startServer();
   try {
