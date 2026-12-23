@@ -1,6 +1,6 @@
 // Runs agents for sessions: turns, steering and queueing, stop and force stop, approvals,
 // config changes, agent switches by replay, settling and forking.
-import type { AgentConfig, Attachment, EventBody, Session, StoredEvent, TurnOutcome } from './generated/protocol.ts';
+import type { AgentConfig, Attachment, EventBody, Session, StoredEvent, TurnOutcome, UsageLimitHit } from './generated/protocol.ts';
 import { promptWithAttachments } from './attachments.ts';
 import type { EventLog } from './db/eventlog.ts';
 import type { SessionRecord, Store } from './db/store.ts';
@@ -23,6 +23,8 @@ export interface RuntimeDeps {
   launch(session: SessionRecord, config: AgentConfig): AgentStartOptions;
   sessionChanged(sessionId: string): void;
   closeTerminals(sessionId: string): void;
+  /** Server-side CI watches count even without a live agent process. */
+  workflowPending(sessionId: string): boolean;
   /** `text` is what the notification says: the question when the agent asked one, or else the request's title. */
   onApproval(session: Session, text: string): void;
   /** `question` is the question the agent's reply ended with, when it asked one in plain text. */
@@ -41,8 +43,11 @@ class Run {
   turnActive = false;
   /** The adapter reported background work. Only meaningful while `adapter` is set. */
   background = false;
+  backgroundReason?: 'ci';
   turnId = '';
   stopTimer: unknown = null;
+  /** The agent settled its own session; the agent stops once this turn ends. */
+  settleAfterTurn = false;
   queue: { text: string; messageId: string }[] = [];
   approvals = new Map<string, PendingApproval>();
   /** The native session id last written to the store, so each new one is saved once. */
@@ -100,6 +105,17 @@ export class Runtime {
     return this.runs.get(sessionId)?.turnActive ?? false;
   }
 
+  /** Native background tasks may start a turn themselves; workflow delivery waits for them. */
+  hasBackgroundWork(sessionId: string): boolean {
+    const run = this.runs.get(sessionId);
+    return !!run?.adapter && run.background;
+  }
+
+  /** Recompute the resting label after a server-side watch changes, without replacing busy states. */
+  refreshWorkflowStatus(sessionId: string): void {
+    if (this.deps.store.getSession(sessionId)) this.updateRestingStatus(sessionId, this.run(sessionId));
+  }
+
   hasAgent(sessionId: string): boolean {
     return !!this.runs.get(sessionId)?.adapter;
   }
@@ -118,8 +134,9 @@ export class Runtime {
   }
 
   /** The status when no turn is running and nothing waits for the user. */
-  private restingStatus(run: Run): Session['status'] {
-    return run.adapter && run.background ? 'background' : 'idle';
+  private restingStatus(sessionId: string, run: Run): Session['status'] {
+    if (this.deps.workflowPending(sessionId)) return 'ci';
+    return run.adapter && run.background ? run.backgroundReason === 'ci' ? 'ci' : 'background' : 'idle';
   }
 
   /** The question the agent's last reply ended with, asked in plain text rather than with its question tool. */
@@ -134,12 +151,12 @@ export class Runtime {
     return this.session(sessionId).status === 'waiting' && !openTurn(this.deps.events.read(sessionId, 0)) && !!this.questionAsked(sessionId);
   }
 
-  /** Moves between idle and background when the session is at rest. */
+  /** Moves between idle, background and CI when the session is at rest. */
   private updateRestingStatus(sessionId: string, run: Run) {
     if (run.turnActive || run.approvals.size) return;
     const status = this.session(sessionId).status;
-    if (status !== 'idle' && status !== 'background') return;
-    const next = this.restingStatus(run);
+    if (status !== 'idle' && status !== 'background' && status !== 'ci') return;
+    const next = this.restingStatus(sessionId, run);
     if (next !== status) this.setStatus(sessionId, next);
   }
 
@@ -149,7 +166,9 @@ export class Runtime {
     const host: AgentHost = {
       emit: (body, ref) => {
         if (self && !isCurrent(self)) return;
-        if (!run.turnActive && body.type !== 'agentState' && body.type !== 'notice') {
+        // A tool result finishes a call from an earlier turn (Codex reports a long command's end after
+        // its turn failed), so it doesn't start one.
+        if (!run.turnActive && body.type !== 'agentState' && body.type !== 'notice' && body.type !== 'toolResult') {
           // The agent started work by itself (for example a steered message became its own turn).
           run.turnActive = true;
           run.turnId = newId('turn-');
@@ -163,13 +182,14 @@ export class Runtime {
         this.emit(sessionId, body, ref && native ? `${native}|${ref}` : undefined);
       },
       requestApproval: (request) => this.requestApproval(sessionId, request),
-      turnEnded: (outcome, error) => {
+      turnEnded: (outcome, error, usageLimit) => {
         if (self && !isCurrent(self)) return;
-        void this.turnEnded(sessionId, outcome, error);
+        void this.turnEnded(sessionId, outcome, error, usageLimit);
       },
-      backgroundWork: (active) => {
+      backgroundWork: (active, reason) => {
         if (self && !isCurrent(self)) return;
         run.background = active;
+        run.backgroundReason = reason;
         this.updateRestingStatus(sessionId, run);
       },
       titled: (title) => {
@@ -205,6 +225,7 @@ export class Runtime {
   private createAdapter(sessionId: string, run: Run, agentId: string): AgentAdapter {
     const factory = this.deps.factory(agentId);
     run.background = false;
+    run.backgroundReason = undefined;
     if (!factory) throw new OpError('invalid_input', `Unknown agent ${agentId}`);
     const host = this.host(sessionId, run) as AgentHost & { bind(a: AgentAdapter): void };
     const hosts = this.deps.hosts;
@@ -242,7 +263,7 @@ export class Runtime {
     }
     run.approvals.delete(requestId);
     this.emit(sessionId, { type: 'approvalResolved', requestId, optionId, ...(answers ? { answers } : {}), by: 'user' });
-    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.restingStatus(run));
+    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.restingStatus(sessionId, run));
     pending.resolve({ optionId, ...(answers ? { answers } : {}) });
     return true;
   }
@@ -266,11 +287,22 @@ export class Runtime {
     const run = this.run(sessionId);
     const files = attachments.length ? { attachments } : {};
     const prompt = promptWithAttachments(text, attachments);
+    if (run.settleAfterTurn) {
+      run.settleAfterTurn = false;
+      this.emit(sessionId, { type: 'reopened' });
+      this.setStatus(sessionId, 'running');
+    }
     if (run.turnActive) {
       if (!queue && run.adapter?.canSteer && !session.nextConfig) {
         this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered', ...files });
-        await run.adapter.steer(prompt, messageId);
-        return 'steered';
+        try {
+          await run.adapter.steer(prompt, messageId);
+          return 'steered';
+        } catch (e) {
+          this.emit(sessionId, { type: 'notice', level: 'error', text: `Couldn't steer the running turn: ${(e as Error).message}. The message is queued for when the turn ends.` });
+          run.queue.push({ text: prompt, messageId });
+          return 'queued';
+        }
       }
       this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'queued', ...files });
       run.queue.push({ text: prompt, messageId });
@@ -356,7 +388,7 @@ export class Runtime {
     return this.session(session.id);
   }
 
-  private async turnEnded(sessionId: string, outcome: TurnOutcome, error?: string) {
+  private async turnEnded(sessionId: string, outcome: TurnOutcome, error?: string, usageLimit?: UsageLimitHit) {
     const run = this.run(sessionId);
     if (!run.turnActive) return;
     run.turnActive = false;
@@ -366,13 +398,17 @@ export class Runtime {
     }
     this.cancelApprovals(sessionId, run);
     this.saveNative(sessionId, run);
-    this.emit(sessionId, { type: 'turnEnded', turnId: run.turnId, outcome, ...(error ? { error } : {}) });
+    this.emit(sessionId, { type: 'turnEnded', turnId: run.turnId, outcome, ...(error ? { error } : {}), ...(usageLimit && outcome === 'failed' ? { usageLimit } : {}) });
     this.deps.events.sync(sessionId);
     const session = this.session(sessionId);
     // A queued message is the answer already, so the question doesn't wait for one.
     const question = outcome === 'completed' && !run.queue.length ? this.questionAsked(sessionId) : undefined;
-    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : this.restingStatus(run));
+    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : outcome === 'failed' ? 'error' : this.restingStatus(sessionId, run));
     await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome, question)).catch(() => {});
+    if (run.settleAfterTurn) {
+      await this.settle(sessionId);
+      return;
+    }
     const next = run.queue.shift();
     if (next && outcome !== 'interrupted') {
       run.turnActive = true;
@@ -411,11 +447,24 @@ export class Runtime {
     await this.turnEnded(sessionId, 'interrupted');
   }
 
-  /** Stops the agent process and closes the session's terminals. History stays. */
-  async settle(sessionId: string): Promise<void> {
+  /**
+   * Stops the agent process and closes the session's terminals. History stays. With `afterTurn`
+   * (an agent settling its own session), the session is settled now but a running turn is left to
+   * finish, so the agent can reply, and the agent stops when it ends.
+   */
+  async settle(sessionId: string, afterTurn = false): Promise<void> {
     const session = this.session(sessionId);
     const run = this.runs.get(sessionId);
+    if (afterTurn && run?.turnActive) {
+      run.settleAfterTurn = true;
+      if (session.status !== 'settled') {
+        this.emit(sessionId, { type: 'settled' });
+        this.setStatus(sessionId, 'settled');
+      }
+      return;
+    }
     if (run) {
+      run.settleAfterTurn = false;
       run.queue = [];
       if (run.turnActive) await this.forceStop(sessionId, run);
       await run.adapter?.close().catch(() => {});
@@ -433,8 +482,11 @@ export class Runtime {
   /** Puts a settled session back in the active list. The agent starts with the next message. */
   reopen(sessionId: string): void {
     if (this.session(sessionId).status !== 'settled') return;
+    const run = this.runs.get(sessionId);
+    const pending = run?.settleAfterTurn === true;
+    if (run) run.settleAfterTurn = false;
     this.emit(sessionId, { type: 'reopened' });
-    this.setStatus(sessionId, 'idle');
+    this.setStatus(sessionId, pending && run?.turnActive ? 'running' : this.restingStatus(sessionId, this.run(sessionId)));
   }
 
   /** Records a config change; it applies when the next turn starts. */
@@ -492,6 +544,7 @@ export class Runtime {
     run.adapter = agent;
     run.adapterAgent = agent.agentId;
     run.background = hello.background;
+    run.backgroundReason = hello.backgroundReason;
     const saved = hello.state as SavedRun | undefined;
     if (saved) {
       run.turnActive = saved.turnActive;
@@ -506,7 +559,8 @@ export class Runtime {
     for (const a of hello.approvals) {
       run.approvals.set(a.id, { request: a.request, resolve: (answer) => agent.answer(a.id, answer), reject: (e) => agent.answer(a.id, undefined, e.message) });
     }
-    this.setStatus(id, run.approvals.size || (!run.turnActive && this.stillAsking(id)) ? 'waiting' : run.turnActive ? 'running' : this.restingStatus(run));
+    const resting = session.status === 'error' ? 'error' : this.restingStatus(id, run);
+    this.setStatus(id, run.approvals.size || (!run.turnActive && this.stillAsking(id)) ? 'waiting' : run.turnActive ? 'running' : resting);
     const host = this.host(id, run) as AgentHost & { bind(a: AgentAdapter): void };
     host.bind(agent);
     agent.bind(host);
@@ -523,7 +577,7 @@ export class Runtime {
       this.emit(sessionId, { type: 'notice', level: 'warning', text: 'The agent stopped while the server restarted' });
       this.emit(sessionId, { type: 'turnEnded', turnId: open.turnId, outcome: 'interrupted', error: 'The server stopped' });
     }
-    if (session.status === 'running' || session.status === 'waiting' || session.status === 'background') this.deps.store.updateSession(sessionId, { status: 'idle' });
+    if (session.status === 'running' || session.status === 'waiting' || (session.status === 'background' || session.status === 'ci')) this.deps.store.updateSession(sessionId, { status: 'idle' });
   }
 
   /**

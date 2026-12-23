@@ -46,6 +46,19 @@ test('a turn in an agent host streams, steers and can be stopped', async () => {
   }
 });
 
+test('a session whose last turn failed is still in error after a restart', async () => {
+  let s = await startServer({ agentHosts: true });
+  try {
+    const id = await create(s, script([{ fail: 'spend cap' }]));
+    await waitForEvent(s.app, id, turnEnded);
+    s = await restart(s);
+    const phone = await s.device();
+    assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'error');
+  } finally {
+    await s.close();
+  }
+});
+
 test('settling a session stops its agent host', async () => {
   const s = await startServer({ agentHosts: true });
   try {
@@ -215,6 +228,22 @@ test('a session whose agent session was lost replays its history to the new agen
     await waitUntil(() => bodies(s, id).filter((b) => b.type === 'turnEnded').length === 2);
     assert.ok(bodies(s, id).some((b) => b.type === 'notice' && b.level === 'warning' && /replayed/.test(b.text)));
     assert.equal(s.app.store.getSession(id)?.needsReplay, false);
+  } finally {
+    await s.close();
+  }
+});
+
+test('a CI wait survives a server restart and settling stops its host', async () => {
+  let s = await startServer({ agentHosts: true });
+  try {
+    const id = await create(s, script([{ background: true, reason: 'ci' }, { text: 'Waiting for checks.' }]));
+    await waitUntil(() => s.app.store.getSession(id)?.status === 'ci');
+    s = await restart(s);
+    await waitUntil(() => s.app.store.getSession(id)?.status === 'ci');
+    const phone = await s.device();
+    await phone.run('sessions.settle', { sessionId: id });
+    assert.equal(s.app.store.getSession(id)?.status, 'settled');
+    assert.ok(!existsSync(s.app.hosts!.socketPath(id)));
   } finally {
     await s.close();
   }

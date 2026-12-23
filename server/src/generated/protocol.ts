@@ -9,6 +9,20 @@ export type ErrorInfo = {
   message: string;
 };
 
+export type WorkflowWatchState = "watching" | "passed" | "failed" | "blocked" | "superseded" | "cancelled";
+
+/** A persistent watch of the checks on one GitHub pull request commit. */
+export type WorkflowWatch = {
+  id: string;
+  sessionId: string;
+  repo: string;
+  pullRequest: number;
+  headSha: string;
+  state: WorkflowWatchState;
+  detail: string;
+  createdAt: number;
+};
+
 /** Agents always run without asking before edits and commands. */
 export type AgentConfig = {
   /** Agent id, for example `claude`, `codex`, `acp:gemini` or `fake`. */
@@ -35,11 +49,45 @@ export type AgentModel = {
   tags?: string[];
 };
 
+/** One usage limit window of the agent's account. */
+export type AgentUsageWindow = {
+  period: UsagePeriod;
+  /** Percentage of the window used, 0 to 100. */
+  percent: number;
+  /** When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window. */
+  resetsAt?: number;
+  /** Only for a window of its own for some models, such as `Opus`. */
+  label?: string;
+  /** Only for a window of its own for some models. The ids of the models it applies to. Absent for a window that covers the whole account. */
+  models?: string[];
+};
+
+/** The agent's account usage, read from the agent without starting a model turn. */
+export type AgentUsage = {
+  windows: AgentUsageWindow[];
+  /** When the server read it, in milliseconds since the epoch. */
+  readAt: number;
+};
+
+/** The turn failed because the agent's account ran out of usage. */
+export type UsageLimitHit = {
+  /** The window that ran out. Absent when the agent didn't say. */
+  period?: UsagePeriod;
+  /** When that window resets, in milliseconds since the epoch, when the agent said. */
+  resetsAt?: number;
+  /** Set when the window that ran out belongs to some models only, such as `Opus`. */
+  label?: string;
+};
+
 export type AgentInfo = {
   id: string;
   name: string;
   available: boolean;
   models: AgentModel[];
+  /** Resolved default model id, when reported by the agent. */
+  defaultModel?: string;
+  /** Absent for agents that don't report usage, such as API key accounts. */
+  usage?: AgentUsage;
   efforts: string[];
   canSteer: boolean;
   canFork: boolean;
@@ -73,8 +121,8 @@ export type FsEntry = {
   isGitRepo?: boolean;
 };
 
-/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled. */
-export type SessionStatus = "idle" | "running" | "waiting" | "background" | "settled" | "error" | "scheduled";
+/** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `ci` has the same behavior as `background`, specifically while waiting for CI checks to complete. `error` means the last turn failed (for example on a usage limit), until the next turn starts. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled. */
+export type SessionStatus = "idle" | "running" | "waiting" | "background" | "ci" | "settled" | "error" | "scheduled";
 
 export type RecurrenceUnit = "minute" | "hour" | "day" | "week" | "month";
 
@@ -145,6 +193,8 @@ export type Session = {
   lastPrompt?: string;
   /** Short current activity summary; never raw tool output or reasoning. */
   activity?: string;
+  /** Pinned sessions stay above unpinned sessions in lists. */
+  pinned?: boolean;
   lastSequence: number;
   forkedFrom?: ForkInfo;
   /** Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored. */
@@ -231,6 +281,7 @@ export type TurnEndedEvent = {
   turnId: string;
   outcome: TurnOutcome;
   error?: string;
+  usageLimit?: UsageLimitHit;
 };
 
 export type UserMessageEvent = {
@@ -269,12 +320,18 @@ export type ReasoningEvent = {
   text: string;
 };
 
+export type SearchResult = {
+  title: string;
+  url: string;
+};
+
 export type ToolCallEvent = {
   type: "toolCall";
   itemId: string;
   /** The tool's name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as "<server>: <tool>" with underscores as spaces and the server's first word in bold. */
   name: string;
   title?: string;
+  searchMode?: string;
   input?: unknown;
 };
 
@@ -282,6 +339,7 @@ export type ToolResultEvent = {
   type: "toolResult";
   itemId: string;
   output?: string;
+  searchResults?: SearchResult[];
   isError?: boolean;
 };
 
@@ -796,6 +854,15 @@ export type SessionsScheduleOutput = {
   session: Session;
 };
 
+export type SessionsPinInput = {
+  sessionId: string;
+  pinned: boolean;
+};
+
+export type SessionsPinOutput = {
+  session: Session;
+};
+
 export type SessionsSettleInput = {
   sessionId: string;
 };
@@ -969,6 +1036,41 @@ export type AuditListOutput = {
   entries: AuditEntry[];
 };
 
+export type WorkflowsWatchInput = {
+  sessionId?: string;
+  repo: string;
+  pullRequest: number;
+  headSha: string;
+};
+
+export type WorkflowsWatchOutput = {
+  watch: WorkflowWatch;
+};
+
+export type WorkflowsListInput = {
+  sessionId?: string;
+};
+
+export type WorkflowsListOutput = {
+  watches: WorkflowWatch[];
+};
+
+export type WorkflowsCancelInput = {
+  watchId: string;
+};
+
+export type WorkflowsCancelOutput = {
+  watch: WorkflowWatch;
+};
+
+export type WorkflowsResumeInput = {
+  watchId: string;
+};
+
+export type WorkflowsResumeOutput = {
+  watch: WorkflowWatch;
+};
+
 export type OperationKind = "read" | "change" | "create" | "reversible" | "permanent";
 export type AgentPolicy = "allow" | "ask" | "deny";
 
@@ -996,6 +1098,7 @@ export interface OperationMap {
   "sessions.configure": { input: SessionsConfigureInput; output: SessionsConfigureOutput };
   "sessions.rename": { input: SessionsRenameInput; output: SessionsRenameOutput };
   "sessions.schedule": { input: SessionsScheduleInput; output: SessionsScheduleOutput };
+  "sessions.pin": { input: SessionsPinInput; output: SessionsPinOutput };
   "sessions.settle": { input: SessionsSettleInput; output: SessionsSettleOutput };
   "sessions.reopen": { input: SessionsReopenInput; output: SessionsReopenOutput };
   "sessions.delete": { input: SessionsDeleteInput; output: SessionsDeleteOutput };
@@ -1015,6 +1118,10 @@ export interface OperationMap {
   "undo.run": { input: UndoRunInput; output: UndoRunOutput };
   "commands.receipts": { input: CommandsReceiptsInput; output: CommandsReceiptsOutput };
   "audit.list": { input: AuditListInput; output: AuditListOutput };
+  "workflows.watch": { input: WorkflowsWatchInput; output: WorkflowsWatchOutput };
+  "workflows.list": { input: WorkflowsListInput; output: WorkflowsListOutput };
+  "workflows.cancel": { input: WorkflowsCancelInput; output: WorkflowsCancelOutput };
+  "workflows.resume": { input: WorkflowsResumeInput; output: WorkflowsResumeOutput };
 }
 export type OperationName = keyof OperationMap;
 
@@ -1055,7 +1162,8 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.configure": {"name":"sessions.configure","kind":"reversible","agent":"ask","setting":true,"undo":"sessions.configure","description":"Change agent, model or effort. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history.","inputType":"SessionsConfigureInput","outputType":"SessionsConfigureOutput"},
   "sessions.rename": {"name":"sessions.rename","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.rename","description":"Change a session's title.","inputType":"SessionsRenameInput","outputType":"SessionsRenameOutput"},
   "sessions.schedule": {"name":"sessions.schedule","kind":"reversible","agent":"ask","setting":false,"undo":"sessions.schedule","description":"Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.","inputType":"SessionsScheduleInput","outputType":"SessionsScheduleOutput"},
-  "sessions.settle": {"name":"sessions.settle","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.reopen","description":"Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it. Agents may settle only their own session; this stops their current turn too.","inputType":"SessionsSettleInput","outputType":"SessionsSettleOutput"},
+  "sessions.pin": {"name":"sessions.pin","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.pin","description":"Pin or unpin a session in session lists. Pinning syncs across clients.","inputType":"SessionsPinInput","outputType":"SessionsPinOutput"},
+  "sessions.settle": {"name":"sessions.settle","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.reopen","description":"Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it. Agents may settle only their own session; the session is settled at once, and the agent stops when its current turn ends.","inputType":"SessionsSettleInput","outputType":"SessionsSettleOutput"},
   "sessions.reopen": {"name":"sessions.reopen","kind":"reversible","agent":"deny","setting":false,"undo":"sessions.settle","description":"Reopen a settled session without sending a message. The agent starts again with the next message; terminals closed by settling stay closed.","inputType":"SessionsReopenInput","outputType":"SessionsReopenOutput"},
   "sessions.delete": {"name":"sessions.delete","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.restore","description":"Move a session to the trash. The trash empties after 30 days.","inputType":"SessionsDeleteInput","outputType":"SessionsDeleteOutput"},
   "sessions.restore": {"name":"sessions.restore","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.delete","description":"Bring a session back from the trash.","inputType":"SessionsRestoreInput","outputType":"SessionsRestoreOutput"},
@@ -1074,6 +1182,10 @@ export const operations: Record<OperationName, OperationSpec> = {
   "undo.run": {"name":"undo.run","kind":"change","agent":"ask","setting":false,"description":"Undo an earlier action from the undo history.","inputType":"UndoRunInput","outputType":"UndoRunOutput"},
   "commands.receipts": {"name":"commands.receipts","kind":"read","agent":"deny","setting":false,"description":"Which of these command ids the server has received. Clients call this after reconnecting and resend the rest.","inputType":"CommandsReceiptsInput","outputType":"CommandsReceiptsOutput"},
   "audit.list": {"name":"audit.list","kind":"read","agent":"allow","setting":false,"description":"Audit log of operations run by agents, newest first.","inputType":"AuditListInput","outputType":"AuditListOutput"},
+  "workflows.watch": {"name":"workflows.watch","kind":"create","agent":"allow","setting":false,"removedBy":"workflows.cancel","description":"Watch a GitHub PR's checks persistently, including after this turn or a server restart. Use after opening or updating a PR, and again after a CI retry. Requires authenticated gh on the Confidence server. Supply owner/repo, PR number and the full latest head SHA. Confidence sends a follow-up message to this session on failure, stable completion, changed head, missing checks or blocked access. Registration is not a CI pass; report it as pending until the result is verified.","inputType":"WorkflowsWatchInput","outputType":"WorkflowsWatchOutput"},
+  "workflows.list": {"name":"workflows.list","kind":"read","agent":"allow","setting":false,"description":"List workflow watches and their latest observed result for this session. Agents may access only their own session.","inputType":"WorkflowsListInput","outputType":"WorkflowsListOutput"},
+  "workflows.cancel": {"name":"workflows.cancel","kind":"reversible","agent":"allow","setting":false,"undo":"workflows.resume","description":"Cancel a workflow watch. Agents may cancel only their own watches. This does not cancel GitHub's workflow runs.","inputType":"WorkflowsCancelInput","outputType":"WorkflowsCancelOutput"},
+  "workflows.resume": {"name":"workflows.resume","kind":"change","agent":"deny","setting":false,"description":"Restore a cancelled workflow watch. Used by Undo.","inputType":"WorkflowsResumeInput","outputType":"WorkflowsResumeOutput"},
 };
 
 /** Every named type, for runtime validation. */
@@ -1092,6 +1204,57 @@ export const schemaTypes: Record<string, unknown> = {
     "required": [
       "code",
       "message"
+    ]
+  },
+  "WorkflowWatchState": {
+    "type": "string",
+    "enum": [
+      "watching",
+      "passed",
+      "failed",
+      "blocked",
+      "superseded",
+      "cancelled"
+    ]
+  },
+  "WorkflowWatch": {
+    "type": "object",
+    "description": "A persistent watch of the checks on one GitHub pull request commit.",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "sessionId": {
+        "type": "string"
+      },
+      "repo": {
+        "type": "string"
+      },
+      "pullRequest": {
+        "type": "integer"
+      },
+      "headSha": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/$defs/WorkflowWatchState"
+      },
+      "detail": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "id",
+      "sessionId",
+      "repo",
+      "pullRequest",
+      "headSha",
+      "state",
+      "detail",
+      "createdAt"
     ]
   },
   "AgentConfig": {
@@ -1162,6 +1325,77 @@ export const schemaTypes: Record<string, unknown> = {
       "name"
     ]
   },
+  "AgentUsageWindow": {
+    "type": "object",
+    "description": "One usage limit window of the agent's account.",
+    "properties": {
+      "period": {
+        "$ref": "#/$defs/UsagePeriod"
+      },
+      "percent": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Percentage of the window used, 0 to 100."
+      },
+      "resetsAt": {
+        "type": "integer",
+        "description": "When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window."
+      },
+      "label": {
+        "type": "string",
+        "description": "Only for a window of its own for some models, such as `Opus`."
+      },
+      "models": {
+        "type": "array",
+        "description": "Only for a window of its own for some models. The ids of the models it applies to. Absent for a window that covers the whole account.",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "period",
+      "percent"
+    ]
+  },
+  "AgentUsage": {
+    "type": "object",
+    "description": "The agent's account usage, read from the agent without starting a model turn.",
+    "properties": {
+      "windows": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/AgentUsageWindow"
+        }
+      },
+      "readAt": {
+        "type": "integer",
+        "description": "When the server read it, in milliseconds since the epoch."
+      }
+    },
+    "required": [
+      "windows",
+      "readAt"
+    ]
+  },
+  "UsageLimitHit": {
+    "type": "object",
+    "description": "The turn failed because the agent's account ran out of usage.",
+    "properties": {
+      "period": {
+        "$ref": "#/$defs/UsagePeriod",
+        "description": "The window that ran out. Absent when the agent didn't say."
+      },
+      "resetsAt": {
+        "type": "integer",
+        "description": "When that window resets, in milliseconds since the epoch, when the agent said."
+      },
+      "label": {
+        "type": "string",
+        "description": "Set when the window that ran out belongs to some models only, such as `Opus`."
+      }
+    }
+  },
   "AgentInfo": {
     "type": "object",
     "properties": {
@@ -1179,6 +1413,14 @@ export const schemaTypes: Record<string, unknown> = {
         "items": {
           "$ref": "#/$defs/AgentModel"
         }
+      },
+      "defaultModel": {
+        "type": "string",
+        "description": "Resolved default model id, when reported by the agent."
+      },
+      "usage": {
+        "$ref": "#/$defs/AgentUsage",
+        "description": "Absent for agents that don't report usage, such as API key accounts."
       },
       "efforts": {
         "type": "array",
@@ -1290,12 +1532,13 @@ export const schemaTypes: Record<string, unknown> = {
   },
   "SessionStatus": {
     "type": "string",
-    "description": "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled.",
+    "description": "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `ci` has the same behavior as `background`, specifically while waiting for CI checks to complete. `error` means the last turn failed (for example on a usage limit), until the next turn starts. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled.",
     "enum": [
       "idle",
       "running",
       "waiting",
       "background",
+      "ci",
       "settled",
       "error",
       "scheduled"
@@ -1483,6 +1726,10 @@ export const schemaTypes: Record<string, unknown> = {
       "activity": {
         "type": "string",
         "description": "Short current activity summary; never raw tool output or reasoning."
+      },
+      "pinned": {
+        "type": "boolean",
+        "description": "Pinned sessions stay above unpinned sessions in lists."
       },
       "lastSequence": {
         "type": "integer"
@@ -1755,6 +2002,9 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "error": {
         "type": "string"
+      },
+      "usageLimit": {
+        "$ref": "#/$defs/UsageLimitHit"
       }
     },
     "required": [
@@ -1871,6 +2121,21 @@ export const schemaTypes: Record<string, unknown> = {
       "text"
     ]
   },
+  "SearchResult": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "title",
+      "url"
+    ]
+  },
   "ToolCallEvent": {
     "type": "object",
     "properties": {
@@ -1885,6 +2150,9 @@ export const schemaTypes: Record<string, unknown> = {
         "description": "The tool's name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as \"<server>: <tool>\" with underscores as spaces and the server's first word in bold."
       },
       "title": {
+        "type": "string"
+      },
+      "searchMode": {
         "type": "string"
       },
       "input": {
@@ -1908,6 +2176,12 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "output": {
         "type": "string"
+      },
+      "searchResults": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/SearchResult"
+        }
       },
       "isError": {
         "type": "boolean"
@@ -3558,6 +3832,32 @@ export const schemaTypes: Record<string, unknown> = {
       "session"
     ]
   },
+  "SessionsPinInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "pinned": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "sessionId",
+      "pinned"
+    ]
+  },
+  "SessionsPinOutput": {
+    "type": "object",
+    "properties": {
+      "session": {
+        "$ref": "#/$defs/Session"
+      }
+    },
+    "required": [
+      "session"
+    ]
+  },
   "SessionsSettleInput": {
     "type": "object",
     "properties": {
@@ -4063,6 +4363,108 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "entries"
+    ]
+  },
+  "WorkflowsWatchInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "repo": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+      },
+      "pullRequest": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "headSha": {
+        "type": "string",
+        "pattern": "^[a-fA-F0-9]{40}$"
+      }
+    },
+    "required": [
+      "repo",
+      "pullRequest",
+      "headSha"
+    ]
+  },
+  "WorkflowsWatchOutput": {
+    "type": "object",
+    "properties": {
+      "watch": {
+        "$ref": "#/$defs/WorkflowWatch"
+      }
+    },
+    "required": [
+      "watch"
+    ]
+  },
+  "WorkflowsListInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      }
+    }
+  },
+  "WorkflowsListOutput": {
+    "type": "object",
+    "properties": {
+      "watches": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/WorkflowWatch"
+        }
+      }
+    },
+    "required": [
+      "watches"
+    ]
+  },
+  "WorkflowsCancelInput": {
+    "type": "object",
+    "properties": {
+      "watchId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "watchId"
+    ]
+  },
+  "WorkflowsCancelOutput": {
+    "type": "object",
+    "properties": {
+      "watch": {
+        "$ref": "#/$defs/WorkflowWatch"
+      }
+    },
+    "required": [
+      "watch"
+    ]
+  },
+  "WorkflowsResumeInput": {
+    "type": "object",
+    "properties": {
+      "watchId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "watchId"
+    ]
+  },
+  "WorkflowsResumeOutput": {
+    "type": "object",
+    "properties": {
+      "watch": {
+        "$ref": "#/$defs/WorkflowWatch"
+      }
+    },
+    "required": [
+      "watch"
     ]
   }
 };

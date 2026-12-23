@@ -90,6 +90,15 @@ function mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
 
 const asPatch = (c: AgentConfig): AgentConfigPatch => ({ agent: c.agent, model: c.model ?? '', effort: c.effort ?? '' });
 
+/** Agent tools cannot register work in, or inspect, a different session. */
+function workflowSession(ctx: HandlerContext, requested?: string): string {
+  const id = requested ?? (ctx.caller.kind === 'agent' ? ctx.caller.sessionId : undefined);
+  if (!id) throw invalid('Provide sessionId');
+  if (ctx.caller.kind === 'agent' && id !== ctx.caller.sessionId) throw new OpError('denied', 'Agents may access only their own workflow watches');
+  requireSession(ctx.app, id);
+  return id;
+}
+
 const NOT_STARTED = "This session hasn't started yet. Change its schedule to start it now, or delete it to cancel it.";
 
 /** The session a schedule waits for must be another one in the same project, and waiting on it can't lead back to `sessionId`. */
@@ -148,6 +157,16 @@ const scheduleInput = (s: StoredSchedule): ScheduleInput => ({
 });
 
 export const handlers: Handlers = {
+  'workflows.watch': (input, ctx) => ({ output: { watch: ctx.app.workflows.watch(workflowSession(ctx, input.sessionId), input) } }),
+  'workflows.list': (input, ctx) => ({ output: { watches: ctx.app.workflows.list(workflowSession(ctx, input.sessionId)) } }),
+  'workflows.cancel': ({ watchId }, ctx) => {
+    workflowSession(ctx, ctx.app.workflows.get(watchId).sessionId);
+    return { output: { watch: ctx.app.workflows.cancel(watchId) }, undo: { input: { watchId }, description: 'Cancel workflow watch' } };
+  },
+  'workflows.resume': ({ watchId }, ctx) => {
+    workflowSession(ctx, ctx.app.workflows.get(watchId).sessionId);
+    return { output: { watch: ctx.app.workflows.resume(watchId) } };
+  },
   'server.info': ({}, { app }) => ({
     output: { serverId: app.serverId, serverName: app.settings.get<string>('server.name') || app.config.serverName, version: SERVER_VERSION, user: app.ownerLogin, home: app.config.home },
   }),
@@ -365,10 +384,20 @@ export const handlers: Handlers = {
     return { output: { session: app.sessionView(requireSession(app, sessionId)) }, undo: { input: undoInput, description } };
   },
 
-  'sessions.settle': async ({ sessionId }, { app }) => {
+  'sessions.pin': ({ sessionId, pinned }, { app }) => {
+    const session = requireSession(app, sessionId);
+    if (session.trashedAt) throw invalid('Restore this session before pinning it.');
+    app.store.updateSession(sessionId, { pinned });
+    app.changed('sessions', sessionId);
+    const output = { session: app.sessionView(requireSession(app, sessionId)) };
+    if (!!session.pinned === pinned) return { output };
+    return { output, undo: { input: { sessionId, pinned: !!session.pinned }, description: `${pinned ? 'Pinned' : 'Unpinned'} "${session.title}"` } };
+  },
+
+  'sessions.settle': async ({ sessionId }, { app, caller }) => {
     const s = requireSession(app, sessionId);
     if (s.status === 'scheduled') throw invalid(NOT_STARTED);
-    await app.runtime.settle(sessionId);
+    await app.runtime.settle(sessionId, caller.kind === 'agent' && caller.sessionId === sessionId);
     const output = { session: app.sessionView(requireSession(app, sessionId)) };
     // Undoing a settle of an already settled session would wrongly reopen it.
     if (s.status === 'settled') return { output };

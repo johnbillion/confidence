@@ -52,6 +52,7 @@ const platform: Platform = native
       kind: native.kind,
       openScreen: (screen) => native.openScreen(screen),
       openTailscale: () => native.openTailscale(),
+      openUrl: (url) => native.openUrl(url),
       requestNotifications: () => native.requestNotifications(),
       ...(native.kind === 'macos' ? { contextMenu: (items, anchor) => native.contextMenu(items, anchor) } : {}),
     }

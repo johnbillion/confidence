@@ -1,9 +1,12 @@
 import { query, forkSession, getSessionInfo, createSdkMcpServer, tool, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
+import { parseSearchResults } from './web-search.ts';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { z } from 'zod';
-import type { AgentConfig, AgentInfo, PlanEntry } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { cachedAgentInfo } from './info-cache.ts';
+import { agentUsage, claudeLimitType, claudeWindows } from '../usage-limits.ts';
 import { claudeModels } from './model-tiers.ts';
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -50,6 +53,8 @@ export class ClaudeAgent implements AgentAdapter {
   private interrupted = false;
   private inTurn = false;
   private background = false;
+  private backgroundReason?: 'ci';
+  private ciTasks = new Set<string>();
   /** Live non-ambient background tasks, id to description. */
   private liveTasks = new Map<string, string>();
   /** Tasks the agent said it is waiting on. These and live subagents make the session `background`. */
@@ -60,7 +65,11 @@ export class ClaudeAgent implements AgentAdapter {
   private streamCounters = new Map<string, number>();
   private finalCounters = new Map<string, number>();
   private streamIndex = new Map<number, string>();
+  private readonly searchCalls = new Set<string>();
   private currentMessageId = '';
+  /** Set when the account's usage ran out during this turn; `limitHit` says which window when Claude said. */
+  private rateLimited = false;
+  private limitHit: UsageLimitHit = {};
   private cwd = '';
   private titled = false;
   private titleChecks = 0;
@@ -80,6 +89,7 @@ export class ClaudeAgent implements AgentAdapter {
     // The SDK sends the background task set only on change, never at process start.
     this.liveTasks.clear();
     this.awaited.clear();
+    this.ciTasks.clear();
     this.liveSubagents = 0;
     this.setBackground(false);
     this.inbox = new Inbox();
@@ -113,22 +123,25 @@ export class ClaudeAgent implements AgentAdapter {
       tools: [
         tool(
           'wait_for_tasks',
-          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as in the background instead of idle. Background subagents count by themselves and need no call. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Waiting ends by itself when a task finishes or is stopped.',
-          { taskIds: z.array(z.string()).min(1).describe('Ids of running background tasks, as given when each was started.') },
-          async ({ taskIds }) => this.waitFor(taskIds),
+          'Tell the user you are waiting for these background tasks to finish before you carry on, for example a build, a test run, or a watch on CI checks. Call it before ending a turn that waits on them, so the session shows as in the background instead of idle. Background subagents count by themselves and need no call. Do not call it for tasks you leave running without waiting on them, such as a dev server or an emulator. Set reason to ci for tasks watching CI checks, usually on a pull request. Waiting ends by itself when a task finishes or is stopped.',
+          { taskIds: z.array(z.string()).min(1).describe('Ids of running background tasks, as given when each was started.'), reason: z.enum(['ci']).optional().describe('Set to ci when waiting for CI checks, usually on a pull request.') },
+          async ({ taskIds, reason }) => this.waitFor(taskIds, reason),
         ),
       ],
     });
   }
 
   /** Exposed for tests; the agent reaches it through the `wait_for_tasks` tool. */
-  waitFor(taskIds: string[]) {
+  waitFor(taskIds: string[], reason?: 'ci') {
     const unknown = taskIds.filter((id) => !this.liveTasks.has(id));
     if (unknown.length) {
       const live = [...this.liveTasks].map(([id, d]) => `${id} (${d})`).join(', ') || 'none';
       return { isError: true, content: [{ type: 'text' as const, text: `Not running background tasks: ${unknown.join(', ')}. Running: ${live}.` }] };
     }
-    for (const id of taskIds) this.awaited.add(id);
+    for (const id of taskIds) {
+      this.awaited.add(id);
+      if (reason === 'ci') this.ciTasks.add(id);
+    }
     this.setBackground(true);
     return { content: [{ type: 'text' as const, text: `Waiting on ${taskIds.join(', ')}.` }] };
   }
@@ -174,6 +187,7 @@ export class ClaudeAgent implements AgentAdapter {
   }
 
   async close(): Promise<void> {
+    this.searchCalls.clear();
     this.inbox?.end();
     this.q?.close();
     this.q = null;
@@ -252,10 +266,18 @@ export class ClaudeAgent implements AgentAdapter {
     }
   }
 
+  /** `resetsAt` is in unix seconds, as the SDK gives it. */
+  private noteLimit(type: string | undefined, resetsAt: number | undefined) {
+    this.rateLimited = true;
+    this.limitHit = { ...claudeLimitType(type), ...(resetsAt ? { resetsAt: resetsAt * 1000 } : {}) };
+  }
+
   private setBackground(active: boolean) {
-    if (active === this.background) return;
+    const reason = active && [...this.ciTasks].some((id) => this.awaited.has(id)) ? 'ci' : undefined;
+    if (active === this.background && reason === this.backgroundReason) return;
+    this.backgroundReason = reason;
     this.background = active;
-    this.host.backgroundWork(active);
+    this.host.backgroundWork(active, reason);
   }
 
   private itemFor(map: Map<string, number>, messageId: string, kind: string) {
@@ -286,7 +308,13 @@ export class ClaudeAgent implements AgentAdapter {
         }
         return;
       }
+      case 'rate_limit_event': {
+        const info = m.rate_limit_info;
+        if (info.status === 'rejected') this.noteLimit(info.rateLimitType, info.resetsAt);
+        return;
+      }
       case 'assistant': {
+        if (m.error === 'rate_limit') this.rateLimited = true;
         const msg = m.message as any;
         for (const block of msg.content as any[]) {
           if (block.type === 'text') {
@@ -305,16 +333,18 @@ export class ClaudeAgent implements AgentAdapter {
         for (const block of content) {
           if (block.type !== 'tool_result') continue;
           const output = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c: any) => c.text ?? '').join('') : '';
-          this.host.emit({ type: 'toolResult', itemId: block.tool_use_id, output: output.slice(0, 20000), ...(block.is_error ? { isError: true } : {}) });
+          const search = this.searchCalls.delete(block.tool_use_id) ? parseSearchResults(output) : null;
+          this.host.emit({ type: 'toolResult', itemId: block.tool_use_id, output: search ? search.summary : output.slice(0, 20000), ...(search ? { searchResults: search.results } : {}), ...(block.is_error ? { isError: true } : {}) });
         }
         return;
       }
       case 'system': {
+        if (m.subtype === 'api_retry' && m.usage_limit) this.noteLimit(m.usage_limit.rate_limit_type, m.usage_limit.resets_at);
         if (m.subtype === 'background_tasks_changed') {
           const live = m.tasks.filter((t) => !t.ambient);
           this.liveTasks = new Map(live.map((t) => [t.task_id, t.description]));
           this.liveSubagents = live.filter((t) => t.task_type === 'local_agent').length;
-          for (const id of this.awaited) if (!this.liveTasks.has(id)) this.awaited.delete(id);
+          for (const id of this.awaited) if (!this.liveTasks.has(id)) { this.awaited.delete(id); this.ciTasks.delete(id); }
           this.setBackground(this.awaited.size > 0 || this.liveSubagents > 0);
         }
         return;
@@ -323,8 +353,18 @@ export class ClaudeAgent implements AgentAdapter {
         // Not gated on inTurn: Claude also starts turns by itself (a background task finishing),
         // and those must end too. The runtime ignores an end when no turn is active.
         this.inTurn = false;
-        const outcome = this.interrupted ? 'interrupted' : m.subtype === 'success' ? 'completed' : 'failed';
-        this.host.turnEnded(outcome, m.subtype === 'success' || this.interrupted ? undefined : m.subtype);
+        // Claude reports a turn refused for usage as a successful result with is_error set.
+        const limited = !this.interrupted && this.rateLimited && m.is_error;
+        const limit = this.limitHit;
+        this.rateLimited = false;
+        this.limitHit = {};
+        if (limited) {
+          const text = m.subtype === 'success' && m.result.trim() ? m.result.trim() : 'Usage limit reached';
+          this.host.turnEnded('failed', text, limit);
+        } else {
+          const outcome = this.interrupted ? 'interrupted' : m.subtype === 'success' ? 'completed' : 'failed';
+          this.host.turnEnded(outcome, m.subtype === 'success' || this.interrupted ? undefined : m.subtype);
+        }
         this.interrupted = false;
         void this.lookForTitle();
         return;
@@ -335,8 +375,10 @@ export class ClaudeAgent implements AgentAdapter {
   private toolUse(block: { id: string; name: string; input: Record<string, unknown> }, ref: string | undefined) {
     const input = block.input ?? {};
     // These input fields belong to Claude's built-in tools; an MCP tool's card shows its name instead.
-    const title = block.name.startsWith('mcp__') ? '' : block.name === 'Bash' ? String(input.description ?? input.command ?? '') : String(input.file_path ?? input.pattern ?? input.url ?? '');
-    this.host.emit({ type: 'toolCall', itemId: block.id, name: block.name, ...(title ? { title } : {}), input }, ref);
+    const title = block.name.startsWith('mcp__') ? '' : block.name === 'Bash' ? String(input.description ?? input.command ?? '') : block.name === 'WebSearch' ? String(input.query ?? '') : String(input.file_path ?? input.pattern ?? input.url ?? '');
+    if (block.name === 'WebSearch') this.searchCalls.add(block.id);
+    const searchMode = typeof input.mode === 'string' ? input.mode : Array.isArray(input.allowed_domains) ? `Only ${input.allowed_domains.join(', ')}` : Array.isArray(input.blocked_domains) ? `Excluding ${input.blocked_domains.join(', ')}` : 'Web';
+    this.host.emit({ type: 'toolCall', itemId: block.id, name: block.name, ...(title ? { title } : {}), ...(block.name === 'WebSearch' ? { searchMode: searchMode.slice(0, 200) } : {}), input }, ref);
     if (['Edit', 'Write', 'MultiEdit'].includes(block.name) && typeof input.file_path === 'string') {
       const diff = block.name === 'Edit' ? `-${String(input.old_string ?? '')}\n+${String(input.new_string ?? '')}` : undefined;
       this.host.emit({ type: 'fileChange', itemId: `${block.id}:files`, changes: [{ path: input.file_path, kind: block.name === 'Write' ? 'add' : 'update', ...(diff ? { diff } : {}) }] });
@@ -352,14 +394,22 @@ export class ClaudeAgent implements AgentAdapter {
 }
 
 export const claudeFactory: AgentFactory = {
-  info: async (): Promise<AgentInfo> => ({
-    id: 'claude',
-    name: 'Claude',
-    available: true,
-    models: claudeModels,
-    efforts,
-    canSteer: true,
-    canFork: true,
+  info: cachedAgentInfo(async (): Promise<AgentInfo> => {
+    const base: AgentInfo = { id: 'claude', name: 'Claude', available: true, models: claudeModels, efforts, canSteer: true, canFork: true };
+    const inbox = new Inbox();
+    const q = query({ prompt: inbox, options: { settingSources: ['user'], persistSession: false } });
+    const timer = setTimeout(() => q.close(), 15000);
+    try {
+      const models = await q.supportedModels();
+      const defaultModel = models.find((m) => m.value === 'default')?.resolvedModel;
+      const result = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }).catch(() => null);
+      const limits = result?.rate_limits_available ? result.rate_limits : null;
+      const listed = models.filter((m) => m.value !== 'default').map((m) => ({ id: m.resolvedModel ?? m.value, name: m.displayName }));
+      return { ...base, models: listed,
+        ...(defaultModel ? { defaultModel } : {}),
+        ...(limits ? { usage: agentUsage(claudeWindows(limits), listed.map((m) => m.id), Date.now()) } : {}) };
+    } catch { return base; }
+    finally { clearTimeout(timer); inbox.end(); q.close(); }
   }),
   create: (host) => new ClaudeAgent(host),
 };

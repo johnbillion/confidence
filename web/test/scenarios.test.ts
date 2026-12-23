@@ -275,10 +275,14 @@ class Runner {
               else if (f === 'status') assert.equal(s.status, fv, this.where(`session ${sid} status`));
               else if (f === 'model') assert.equal(s.config.model ?? null, fv, this.where(`session ${sid} model`));
               else if (f === 'nextModel') assert.equal(s.nextConfig?.model ?? null, fv, this.where(`session ${sid} nextModel`));
+              else if (f === 'pinned') assert.equal(!!s.pinned, fv, this.where(`session ${sid} pinned`));
               else if (f === 'runAt') assert.equal(s.schedule?.runAt ?? null, fv, this.where(`session ${sid} runAt`));
               else throw new Error(this.where(`unknown session field ${f}`));
             }
           }
+          break;
+        case 'workflowWatches':
+          for (const [id, state] of Object.entries(obj(v))) assert.equal(this.server.workflowWatches.get(id)?.state, state, this.where(`workflow watch ${id}`));
           break;
         case 'activeSessions':
           assert.deepEqual([...this.server.sessions.values()].filter((s) => s.trashedAt === undefined).map((s) => s.id), v, this.where(key));

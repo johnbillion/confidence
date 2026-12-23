@@ -1,0 +1,1 @@
+{"SessionsPinInput":[{"sessionId":"s-1","pinned":true}],"SessionsPinOutput":[{"session":{"id":"s-1","title":"Pinned","status":"idle","config":{"agent":"claude"},"createdAt":1,"lastActivityAt":2,"lastSequence":3,"pinned":true}}]}

@@ -1,0 +1,96 @@
+{
+  "WorkflowWatch": [
+    {
+      "id": "ww-1",
+      "sessionId": "s-1",
+      "repo": "example/repo",
+      "pullRequest": 1,
+      "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": "watching",
+      "detail": "Waiting for checks",
+      "createdAt": 1
+    }
+  ],
+  "WorkflowsWatchInput": [
+    {
+      "repo": "example/repo",
+      "pullRequest": 1,
+      "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "WorkflowsWatchOutput": [
+    {
+      "watch": {
+        "id": "ww-1",
+        "sessionId": "s-1",
+        "repo": "example/repo",
+        "pullRequest": 1,
+        "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "state": "watching",
+        "detail": "Waiting for checks",
+        "createdAt": 1
+      }
+    }
+  ],
+  "WorkflowsListInput": [
+    {}
+  ],
+  "WorkflowsListOutput": [
+    {
+      "watches": [
+        {
+          "id": "ww-1",
+          "sessionId": "s-1",
+          "repo": "example/repo",
+          "pullRequest": 1,
+          "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": "watching",
+          "detail": "Waiting for checks",
+          "createdAt": 1
+        }
+      ]
+    }
+  ],
+  "WorkflowsCancelInput": [
+    {
+      "watchId": "ww-1"
+    }
+  ],
+  "WorkflowsCancelOutput": [
+    {
+      "watch": {
+        "id": "ww-1",
+        "sessionId": "s-1",
+        "repo": "example/repo",
+        "pullRequest": 1,
+        "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "state": "cancelled",
+        "detail": "Waiting for checks",
+        "createdAt": 1
+      }
+    }
+  ],
+  "WorkflowWatchState": [
+    "watching",
+    "failed"
+  ],
+  "WorkflowsResumeInput": [
+    {
+      "watchId": "ww-1"
+    }
+  ],
+  "WorkflowsResumeOutput": [
+    {
+      "watch": {
+        "id": "ww-1",
+        "sessionId": "s-1",
+        "repo": "example/repo",
+        "pullRequest": 1,
+        "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "state": "watching",
+        "detail": "Waiting for checks",
+        "createdAt": 1
+      }
+    }
+  ]
+}

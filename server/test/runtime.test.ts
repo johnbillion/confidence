@@ -101,6 +101,44 @@ test('a message sent during a turn with queue set is queued even when the agent 
   assert.equal(types(id).filter((t) => t === 'turnStarted').length, 2);
 });
 
+test('a failed turn leaves the session in error until the next message starts a turn', async () => {
+  const id = await create(script([{ fail: 'You hit your spend cap' }]));
+  await waitForEvent(server.app, id, turnEnded);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'error');
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'try again' });
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: try again');
+  await waitUntil(() => types(id).filter((t) => t === 'turnEnded').length === 2);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'idle');
+});
+
+test('a turn that fails on a usage limit records which window ran out', async () => {
+  const usageLimit = { period: 'weekly' as const, resetsAt: 1766534400000 };
+  const id = await create(script([{ fail: "You've hit your limit", usageLimit }]));
+  const ended = await waitForEvent(server.app, id, turnEnded);
+  assert.deepEqual(ended.body, { type: 'turnEnded', turnId: (ended.body as { turnId: string }).turnId, outcome: 'failed', error: "You've hit your limit", usageLimit });
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'error');
+});
+
+test('a tool result that arrives after its turn ended does not start a turn', async () => {
+  const id = await create(script([{ fail: 'spend cap' }, { later: [{ toolResult: 'tool-old', output: 'server stopped' }], afterMs: 20 }]), { agent: 'fake-steer' });
+  await waitForEvent(server.app, id, (b) => b.type === 'toolResult' && b.itemId === 'tool-old');
+  assert.equal(types(id).filter((t) => t === 'turnStarted').length, 1);
+  assert.equal(server.app.runtime.isTurnActive(id), false);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'error');
+  const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'carry on' });
+  assert.equal(r.delivery, 'started');
+});
+
+test('a message the agent refuses to steer shows an error and is queued for the next turn', async () => {
+  const id = await create(script([{ refuseSteer: 'no active turn to steer' }, { sleep: 150 }, { text: 'first done' }]), { agent: 'fake-steer' });
+  await waitUntil(() => server.app.runtime.isTurnActive(id));
+  const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'carry on' });
+  assert.equal(r.delivery, 'queued');
+  assert.ok(bodies(id).some((b) => b.type === 'notice' && b.level === 'error' && b.text.includes('no active turn to steer')));
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: carry on');
+  assert.equal(types(id).filter((t) => t === 'turnStarted').length, 2);
+});
+
 test('stop interrupts the turn', async () => {
   const id = await create(script([{ hang: true }]));
   await waitUntil(() => server.app.runtime.isTurnActive(id));
@@ -383,4 +421,12 @@ test("the agent's title never replaces one the user set", async () => {
   await waitUntil(() => bodies(id).filter((b) => b.type === 'turnEnded').length === 2);
   assert.equal((await phone.run('sessions.get', { sessionId: id })).session.title, 'Mine');
   assert.deepEqual(bodies(id).filter((b) => b.type === 'titleChanged').map((b) => (b as { title: string }).title), ['Mine']);
+});
+
+test('a session with CI work rests as ci, then idle when the work ends', async () => {
+  const id = await create(script([{ background: true, reason: 'ci' }, { text: 'watching checks' }, { later: [{ background: false }, { text: 'checks passed' }], afterMs: 50 }]), { agent: 'fake-steer' });
+  await waitForEvent(server.app, id, turnEnded);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'ci');
+  await waitUntil(() => types(id).filter((t) => t === 'turnEnded').length === 2);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'idle');
 });

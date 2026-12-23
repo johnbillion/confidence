@@ -2,7 +2,7 @@
 //
 // Send a prompt that starts with `script:` followed by a JSON list of steps to control exactly what
 // it emits. Any other prompt gets a short streamed echo.
-import type { AgentConfig, AgentInfo, FileChange, PlanEntry, Question } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, AgentUsage, FileChange, PlanEntry, Question, UsageLimitHit } from '../generated/protocol.ts';
 import { newId, sleep } from '../util.ts';
 import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 
@@ -10,6 +10,10 @@ export type FakeStep =
   | { text: string; chunks?: number }
   | { reasoning: string }
   | { tool: string; input?: unknown; output?: string; isError?: boolean }
+  /** A result for a tool call with this item id, for example one from an earlier turn. */
+  | { toolResult: string; output?: string }
+  /** Steering fails with this message from now on. */
+  | { refuseSteer: string }
   | { fileChange: FileChange[] }
   | { plan: PlanEntry[] }
   | { approval: string }
@@ -17,11 +21,12 @@ export type FakeStep =
   /** Several questions in one request. */
   | { questions: Question[] }
   | { sleep: number }
-  | { fail: string }
+  /** With `usageLimit`, fail as an agent does when its account has run out of usage. */
+  | { fail: string; usageLimit?: UsageLimitHit }
   /** Wait until interrupted. With `ignoreInterrupt` it never ends by itself, to test force stop. */
   | { hang: true; ignoreInterrupt?: boolean }
   /** Report whether background work is running, as Claude does for background shells and watchers. */
-  | { background: boolean }
+  | { background: boolean; reason?: 'ci' }
   /** Name the session, as Claude and ACP agents do. */
   | { title: string }
   /** After this turn ends, wait `afterMs` and run `steps` as a turn the agent starts by itself. */
@@ -39,6 +44,20 @@ export interface FakeOptions {
   chunkDelayMs?: number;
   /** Has no session id until its first turn starts, as with Claude. */
   lateId?: boolean;
+  /** Reports made-up account usage and a default model, as Claude and Codex do. */
+  reportsUsage?: boolean;
+}
+
+function fakeUsage(now: number): AgentUsage {
+  const hour = 3_600_000;
+  return {
+    readAt: now,
+    windows: [
+      { period: 'periodic', percent: 42, resetsAt: now + 2 * hour },
+      { period: 'weekly', percent: 18, resetsAt: now + 80 * hour },
+      { period: 'weekly', percent: 91, resetsAt: now + 80 * hour, label: 'Large', models: ['fake-large', 'fake-large-2-0'] },
+    ],
+  };
 }
 
 export function parseScript(prompt: string): FakeStep[] {
@@ -56,6 +75,7 @@ export class FakeAgent implements AgentAdapter {
   private abort: AbortController | null = null;
   private ignoreInterrupt = false;
   private readonly steered: string[] = [];
+  private steerError: string | undefined;
 
   constructor(host: AgentHost, options: FakeOptions) {
     this.host = host;
@@ -79,6 +99,7 @@ export class FakeAgent implements AgentAdapter {
   }
 
   async steer(text: string): Promise<void> {
+    if (this.steerError) throw new Error(this.steerError);
     fakeAgentLog.push({ sessionNativeId: this.id!, prompt: text, config: this.config, steered: true });
     this.steered.push(text);
   }
@@ -106,6 +127,10 @@ export class FakeAgent implements AgentAdapter {
           this.host.emit({ type: 'toolCall', itemId, name: step.tool, ...(step.input !== undefined ? { input: step.input } : {}) });
           await sleep(delay);
           this.host.emit({ type: 'toolResult', itemId, ...(step.output !== undefined ? { output: step.output } : {}), ...(step.isError ? { isError: true } : {}) });
+        } else if ('toolResult' in step) {
+          this.host.emit({ type: 'toolResult', itemId: step.toolResult, ...(step.output !== undefined ? { output: step.output } : {}) });
+        } else if ('refuseSteer' in step) {
+          this.steerError = step.refuseSteer;
         } else if ('fileChange' in step) {
           this.host.emit({ type: 'fileChange', itemId: newId('fc-'), changes: step.fileChange });
         } else if ('plan' in step) {
@@ -130,10 +155,10 @@ export class FakeAgent implements AgentAdapter {
         } else if ('sleep' in step) {
           await abortableSleep(step.sleep, signal);
         } else if ('fail' in step) {
-          this.host.turnEnded('failed', step.fail);
+          this.host.turnEnded('failed', step.fail, step.usageLimit);
           return;
         } else if ('background' in step) {
-          this.host.backgroundWork(step.background);
+          this.host.backgroundWork(step.background, step.reason);
         } else if ('title' in step) {
           this.host.titled(step.title);
         } else if ('hang' in step) {
@@ -214,6 +239,7 @@ export function fakeFactory(options: FakeOptions): AgentFactory {
         { id: 'fake-small', name: 'Fake small 2.1', tier: 'fast' },
         { id: 'fake-preview', name: 'Fake preview 3.0' },
       ],
+      ...(options.reportsUsage ? { defaultModel: 'fake-medium', usage: fakeUsage(Date.now()) } : {}),
       efforts: ['low', 'high'],
       canSteer: options.canSteer,
       canFork: options.canFork,

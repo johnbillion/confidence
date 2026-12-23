@@ -1,4 +1,4 @@
-import type { AgentConfig, AgentInfo, ApprovalKind, ApprovalOption, EventBody, Question, TurnOutcome } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, ApprovalKind, ApprovalOption, EventBody, Question, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
 
 export interface ApprovalRequest {
   kind: ApprovalKind;
@@ -21,10 +21,10 @@ export interface AgentHost {
   emit(body: EventBody, nativeRef?: string): void;
   /** Ask the user. Resolves with their answer; rejects if the turn is stopped. */
   requestApproval(request: ApprovalRequest): Promise<ApprovalAnswer>;
-  /** The current turn ended. */
-  turnEnded(outcome: TurnOutcome, error?: string): void;
+  /** The current turn ended. `usageLimit` is set when it failed because the account ran out of usage. */
+  turnEnded(outcome: TurnOutcome, error?: string, usageLimit?: UsageLimitHit): void;
   /** Whether the agent has background work that may start a turn by itself. Send on every change. */
-  backgroundWork(active: boolean): void;
+  backgroundWork(active: boolean, reason?: 'ci'): void;
   /** The agent named the session. Replaces a title made from the prompt, never one the user set. */
   titled(title: string): void;
   /** The agent process went away by itself. */
@@ -46,7 +46,7 @@ export interface AgentStartOptions {
   /** Extra environment: PATH with the confidence CLI, CONFIDENCE_TOKEN, CONFIDENCE_URL. */
   env: Record<string, string>;
   mcp: McpLaunch;
-  /** Instructions to add, for agents that do not read AGENTS.md themselves. */
+  /** App-wide instructions, plus home folder guidance for agents that do not read AGENTS.md. */
   instructions?: string;
   /** Where files attached to messages are saved, outside the working folder. */
   attachmentsDir?: string;

@@ -431,6 +431,12 @@ export class Hub {
     });
   }
 
+  refreshAgents(key: string) {
+    this.engines.get(key)?.request('agents.list', {}, (r) => {
+      if (r.ok && r.output) this.setPref(`agents:${key}`, JSON.stringify(r.output));
+    });
+  }
+
   private welcomed(key: string, welcome: WelcomeMessage) {
     const row = this.rows.get(key);
     if (row && welcome.serverName !== row.name) {
@@ -440,9 +446,7 @@ export class Hub {
     }
     this.setPrefNow(`deviceId:${key}`, welcome.deviceId);
     // Agents are cached so a session can be configured while offline.
-    this.engines.get(key)?.request('agents.list', {}, (r) => {
-      if (r.ok && r.output) this.setPref(`agents:${key}`, JSON.stringify(r.output));
-    });
+    this.refreshAgents(key);
     this.refreshSettingsNow(key);
     this.reportDevice(key);
     void this.o.pushToken?.().then((push) => {
@@ -480,7 +484,8 @@ export class Hub {
   private publishNow() {
     const servers: ServerState[] = [...this.engines.values()].map((e) => {
       const items = this.outbox.all(e.serverKey);
-      const sessions = this.cache.sessions(e.serverKey);
+      const pins = new Map(items.filter(i => i.op === 'sessions.pin' && (i.status === 'queued' || i.status === 'sending')).map(i => [i.input.sessionId, i.input.pinned === true]));
+      const sessions = this.cache.sessions(e.serverKey).map(s => pins.has(s.id) ? { ...s, pinned: pins.get(s.id)! } : s);
       const known = new Set(sessions.map((s) => s.id));
       const drafts = items
         .filter((i) => i.op === 'sessions.create' && i.status !== 'sent')

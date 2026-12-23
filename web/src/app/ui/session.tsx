@@ -19,6 +19,7 @@ import { DraftAttachmentRow, FileIcon, useAttachmentPicker } from './attachments
 import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameDialog, statusLabel, ToolName, TopBar, useSettleConfirm } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
+import { SearchResults } from './search-results.tsx';
 import { Markdown } from './markdown.tsx';
 import { usePlatform } from './platform.ts';
 import { sessionStatusPhrase, statusTone } from './home.tsx';
@@ -29,12 +30,15 @@ import {
   defaultChoice,
   describeChoice,
   restoredChoice,
+  RESUME_PROMPT,
   ScheduleCard,
   ScheduleDialog,
   settleCandidates,
   settleTarget,
+  UsageLimitCard,
   type ScheduleChoice,
 } from './schedule.tsx';
+import { resumePeriod } from '../../core/usage.ts';
 
 /** Typed text is saved this long after the last keystroke, and again when the screen closes. */
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -150,7 +154,7 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
             </button>
           )}
         />
-        <AgentMenu config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
+        <AgentMenu onOpen={() => hub.refreshAgents(server.key)} config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
         <button type="button" class="pill" data-testid="schedule-picker" onClick={() => setScheduling(true)}>
           <Icon name="schedule" size={18} />
           {schedule ? describeChoice(schedule, schedule.afterSettled !== undefined ? settleTarget(server.sessions, schedule.afterSettled) : 'gone') : 'Start now'}
@@ -410,6 +414,8 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     ? null
     : isSettled
       ? ['Settled. Send a message to reopen it.', 'settled-note']
+      : session.status === 'ci'
+        ? ['Waiting for CI checks to complete. The agent will continue when they finish.', 'ci-note']
       : session.status === 'background'
         ? ['Waiting on background work. The agent will continue when it finishes.', 'background-note']
       : view.agentStopped
@@ -502,6 +508,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   };
 
   const pending = session.status === 'scheduled';
+  const limitAgent = cachedAgents(state, server.key).find((a) => a.id === session.config.agent);
 
   const scheduleMessage = () => {
     if (files.length) return actions.tell('Files can only be scheduled when starting a new session.');
@@ -562,7 +569,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         back
         subtitle={
           <span class={`top-bar-subtitle tone-${statusTone(session, draft)}`} data-testid="session-subtitle">
-            {session.status === 'background' ? <Icon name="hourglass" size={16} /> : '●'} {sessionStatusPhrase(session, draft)}
+            {session.status === 'ci' ? <Icon name="checks" size={16} /> : session.status === 'background' ? <Icon name="hourglass" size={16} /> : '●'} {sessionStatusPhrase(session, draft)}
           </span>
         }
       >
@@ -570,6 +577,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       </TopBar>
       <div class="pills">
         <AgentMenu
+          onOpen={() => hub.refreshAgents(server.key)}
           config={session.nextConfig ?? session.config}
           pending={!!session.nextConfig}
           agents={cachedAgents(state, server.key)}
@@ -625,6 +633,22 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
               actions.run('sessions.schedule', { sessionId }, 'Schedule stopped', server.key);
             }
           }}
+        />
+      )}
+      {/* Only for agents that report usage: without it the server can't read when the limit resets. */}
+      {!session.schedule && !view.turnRunning && view.usageLimit && limitAgent?.usage && (
+        <UsageLimitCard
+          limit={view.usageLimit}
+          agentName={limitAgent.name}
+          resuming={server.outbox.some((o) => o.op === 'sessions.schedule' && o.input.sessionId === sessionId && (o.status === 'queued' || o.status === 'sending'))}
+          onResume={() =>
+            actions.run(
+              'sessions.schedule',
+              { sessionId, schedule: { afterUsageReset: resumePeriod(view.usageLimit!, limitAgent), repeat: 'sameSession' }, prompt: RESUME_PROMPT },
+              'Resumes when usage resets',
+              server.key,
+            )
+          }
         />
       )}
       {/* A session that hasn't started takes no messages; its schedule card says what it will send. */}
@@ -701,7 +725,6 @@ function CopyButton({ text }: { text: string }) {
 
 function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: string; server: ServerState }) {
   const hub = useHub();
-  const [open, setOpen] = useState(false);
   switch (item.kind) {
     case 'user': {
       const outboxItem = server.outbox.find((o) => o.lane === sessionId && o.input.messageId === item.key.slice(2));
@@ -754,23 +777,30 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
       );
     case 'reasoning':
       return (
-        <button type="button" class="row reasoning" data-key={item.key} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? item.text : 'Thinking…'}
-        </button>
+        <details class="row reasoning" data-key={item.key}>
+          <summary>Thinking…</summary>
+          {item.text}
+        </details>
       );
     case 'tool':
+      if (item.searchResults !== undefined) return <div class="row" data-key={item.key}>
+        <details class={`tool search-card${item.isError ? ' tool-error' : ''}`} data-testid="tool">
+          <summary class="tool-head"><span class="ellipsis"><ToolName name={item.name} title={item.title} /></span></summary>
+          <SearchResults results={item.searchResults} summary={item.output ?? ''} mode={item.searchMode} />
+        </details>
+      </div>;
       return (
         <div class="row" data-key={item.key}>
-          <button type="button" class={`tool${open ? ' open' : ''}${item.isError ? ' tool-error' : ''}`} data-testid="tool" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span class="tool-head">
+          <details class={`tool${item.isError ? ' tool-error' : ''}`} data-testid="tool">
+            <summary class="tool-head">
               {/* A fixed-size slot, so the row keeps its height and the title stays put when the tool finishes. */}
-              <span class="tool-state">{!item.done ? <span class="spinner" /> : item.isError ? <Icon name="error" size={16} /> : <span class="tool-dot" />}</span>
+              <span class="tool-state">{!item.done ? (item.name === 'WebSearch' || item.name === 'webSearch' ? <Icon name="search" size={16} class="search-waiting" /> : <span class="spinner" />) : item.isError ? <Icon name="error" size={16} /> : <span class="tool-dot" />}</span>
               <span class="ellipsis">
                 <ToolName name={item.name} title={item.title} />
               </span>
-            </span>
-            {open && item.output !== undefined && <pre class="tool-output">{item.output.slice(0, 4000)}</pre>}
-          </button>
+            </summary>
+            {item.output !== undefined && <pre class="tool-output">{item.output.slice(0, 4000)}</pre>}
+          </details>
         </div>
       );
     case 'files':

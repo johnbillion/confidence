@@ -4,7 +4,8 @@
   ],
   "TurnEndedEvent": [
     {"type": "turnEnded", "turnId": "turn-1", "outcome": "completed"},
-    {"type": "turnEnded", "turnId": "turn-2", "outcome": "failed", "error": "The agent exited"}
+    {"type": "turnEnded", "turnId": "turn-2", "outcome": "failed", "error": "The agent exited"},
+    {"type": "turnEnded", "turnId": "turn-3", "outcome": "failed", "error": "You've hit your limit", "usageLimit": {"period": "periodic", "resetsAt": 1766199600000}}
   ],
   "UserMessageEvent": [
     {"type": "userMessage", "messageId": "c-1", "text": "Fix the flaky upload test", "delivery": "started"},

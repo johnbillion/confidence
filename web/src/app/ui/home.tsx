@@ -6,9 +6,10 @@ import { ago, ConnectionBanner, copyText, Dialog, IconButton, Menu, opLabel, Ren
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
+import { UsageBar } from './usage-bar.tsx';
 
 /** Stable ordering: agent output never moves a session above the user's last interaction. */
-export const interactionOrder = (a: Session, b: Session) => (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+export const interactionOrder = (a: Session, b: Session) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
 
 /** Sessions that need attention, ordered by user interaction. */
 export const activeSessions = (server: ServerState) =>
@@ -21,7 +22,7 @@ export const settledSessions = (server: ServerState) =>
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
   if (unsent) return 'Draft';
   if (draft) return 'Not sent';
-  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background work', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
+  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: 'Background work', ci: 'Waiting for CI', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
 }
 
 /** The phrase under a session's title. */
@@ -32,6 +33,7 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
     running: 'Running',
     waiting: 'Waiting for you',
     background: 'Waiting on background work',
+    ci: 'Waiting for CI checks',
     settled: 'Settled',
     error: 'Error',
     scheduled: 'Scheduled to start',
@@ -41,13 +43,13 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
 /** The colour tone for a status, from the design spec. Drafts and settled sessions are neutral. */
 export function statusTone(s: Session, draft: boolean, unsent = false): string {
   if (draft || unsent) return 'neutral';
-  return { idle: 'unsettled', running: 'running', waiting: 'waiting', background: 'background', settled: 'neutral', error: 'error', scheduled: 'scheduled' }[s.status];
+  return { idle: 'unsettled', running: 'running', waiting: 'waiting', background: 'background', ci: 'ci', settled: 'neutral', error: 'error', scheduled: 'scheduled' }[s.status];
 }
 
 function statusIcon(s: Session, draft: boolean, unsent: boolean): IconName {
   if (unsent) return 'editNote';
   if (draft) return 'cloudUpload';
-  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
+  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', ci: 'checks', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
 }
 
 /** The status icon in its shape. The shape differs by status, so it reads without colour. */
@@ -221,6 +223,7 @@ export function Sidebar() {
           ))}
         </div>
       </div>
+      <UsageBar server={server} />
       {renaming && (
         <RenameDialog
           current={renaming.name}
@@ -278,6 +281,7 @@ export function HomeScreen() {
             );
           })}
         </div>
+        <UsageBar server={server} />
       </main>
       <button type="button" class="fab" data-testid="new-session" onClick={() => nav.go({ name: 'newSession' })}>
         <Icon name="add" />
@@ -350,6 +354,7 @@ function rowMenu(
       collapses ? actions.runAfterCollapse(s.id, 'sessions.settle', { sessionId: s.id }, 'Settled') : actions.run('sessions.settle', { sessionId: s.id }, 'Settled', server.key),
     );
   if (known) {
+    items.push({ label: s.pinned ? 'Unpin' : 'Pin', testid: 'row-pin', onClick: () => actions.run('sessions.pin', { sessionId: s.id, pinned: !s.pinned }, s.pinned ? 'Unpinned' : 'Pinned', server.key) });
     if (s.status === 'settled') items.push({ label: 'Unsettle', testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) });
     else if (s.status !== 'scheduled') items.push({ label: 'Settle', testid: 'row-settle', onClick: settle });
     items.push({ label: 'Delete', testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) });
@@ -407,7 +412,7 @@ export function SessionRow({
       <button type="button" class="session-row-main" onClick={open}>
         <StatusBlob s={s} draft={draft} unsent={!!unsent} />
         <span class="list-item-text">
-          <span class="card-title session-title">{s.title}</span>
+          <span class="card-title session-title">{s.pinned && <Icon name="pushPin" label="Pinned" size={14} />} {s.title}</span>
           <small class="meta session-sub">
             {showProject && <ProjectIcon project={p} size={14} fallback={false} />}
             {showProject ? `${p?.name ?? 'No project'} · ${rowTime}` : rowTime}
@@ -417,7 +422,8 @@ export function SessionRow({
             <span class="ellipsis muted" title={s.activity ?? sessionStatusPhrase(s, draft)}>{s.activity ?? sessionStatusPhrase(s, draft)}</span>
           </span>
         </span>
-        <span class="status-tag">{sessionStatusLabel(s, draft, !!unsent)}</span>
+        {/* Unsettled is the common case and the green check already says it, so its tag is for screen readers only. */}
+        <span class={!draft && !unsent && s.status === 'idle' ? 'sr-only' : 'status-tag'}>{sessionStatusLabel(s, draft, !!unsent)}</span>
       </button>
       <Menu items={items()} trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />} />
       {context.menu}

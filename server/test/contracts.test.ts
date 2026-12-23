@@ -59,6 +59,21 @@ const ctx = (): Ctx => ({
 });
 
 const contracts: Contracts = {
+  'workflows.watch': [
+    { name: 'persists a check watch', input: async c => ({ sessionId: await c.session(), repo: 'example/repo', pullRequest: 1, headSha: 'a'.repeat(40) }), expect: o => assert.equal(o.watch.state, 'watching') },
+    { name: 'requires a session for local callers', input: () => ({ repo: 'example/repo', pullRequest: 1, headSha: 'a'.repeat(40) }), error: 'invalid_input' },
+    { name: 'rejects a repo containing shell options', input: async c => ({ sessionId: await c.session(), repo: '--help', pullRequest: 1, headSha: 'a'.repeat(40) }), error: 'invalid_input' },
+  ],
+  'workflows.list': [{ name: 'lists this session watches', input: async c => ({ sessionId: await c.session() }), expect: o => assert.deepEqual(o.watches, []) }],
+  'workflows.cancel': [{ name: 'cancels a pending watch with Undo', input: async c => {
+    const { watch } = await c.run('workflows.watch', { sessionId: await c.session(), repo: 'example/repo', pullRequest: 2, headSha: 'b'.repeat(40) });
+    return { watchId: watch.id };
+  }, expect: o => assert.equal(o.watch.state, 'cancelled') }],
+  'workflows.resume': [{ name: 'restores a cancelled watch', input: async c => {
+    const { watch } = await c.run('workflows.watch', { sessionId: await c.session(), repo: 'example/repo', pullRequest: 3, headSha: 'c'.repeat(40) });
+    await c.run('workflows.cancel', { watchId: watch.id });
+    return { watchId: watch.id };
+  }, expect: o => assert.equal(o.watch.state, 'watching') }],
   'server.info': [{ name: 'describes the server', input: () => ({}), expect: (o) => assert.equal(o.user, 'me@example.com') }],
   'server.pair': [
     {
@@ -405,6 +420,7 @@ const contracts: Contracts = {
     { name: "refuses to wait for the session's own settling", input: async (c) => { const sessionId = await c.session(); return { sessionId, prompt: 'x', schedule: { afterSettled: sessionId } }; }, error: 'invalid_input' },
     { name: 'refuses a repeat that waits for a session', input: async (c) => ({ sessionId: await c.session(), prompt: 'x', schedule: { afterSettled: await c.session(), recurrence: { every: 1, unit: 'day', timeZone: 'UTC' } } }), error: 'invalid_input' },
   ],
+  'sessions.pin': [{ name: 'pins a session and returns synced state', input: async c => ({ sessionId: await c.session(), pinned: true }), expect: o => assert.equal(o.session.pinned, true) }],
   'sessions.settle': [
     { name: 'settles and keeps history', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => { assert.equal(o.session.status, 'settled'); assert.ok(o.session.lastSequence > 0); } },
     {

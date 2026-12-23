@@ -1,4 +1,4 @@
-import type { ApprovalOption, FileChange, NoticeLevel, PlanEntry, Question, StoredEvent } from './protocol.ts';
+import type { SearchResult, ApprovalOption, FileChange, NoticeLevel, PlanEntry, Question, StoredEvent, UsageLimitHit } from './protocol.ts';
 import type { OutboxItem, OutboxStatus } from './stores.ts';
 
 /** A file shown on a message. `size` is unknown for a message still in the outbox. */
@@ -13,7 +13,7 @@ export type ChatItem =
   | { kind: 'user'; key: string; sequence: number | null; text: string; status: OutboxStatus; delivery?: string; attachments: AttachedFile[]; error?: string }
   | { kind: 'assistant'; key: string; sequence: number; text: string; streaming: boolean }
   | { kind: 'reasoning'; key: string; sequence: number; text: string }
-  | { kind: 'tool'; key: string; sequence: number; name: string; title?: string; output?: string; isError: boolean; done: boolean }
+  | { kind: 'tool'; key: string; sequence: number; name: string; title?: string; output?: string; searchMode?: string; searchResults?: SearchResult[]; isError: boolean; done: boolean }
   | { kind: 'files'; key: string; sequence: number; changes: FileChange[] }
   | { kind: 'plan'; key: string; sequence: number; entries: PlanEntry[] }
   | {
@@ -37,6 +37,8 @@ export interface SessionView {
   waitingForYou: boolean;
   settled: boolean;
   title: string | null;
+  /** Set while the latest turn is one that failed because the agent's account ran out of usage. */
+  usageLimit?: UsageLimitHit;
 }
 
 const str = (o: Record<string, unknown>, k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
@@ -62,6 +64,7 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
   let stopped = false;
   let settled = false;
   let title: string | null = null;
+  let usageLimit: UsageLimitHit | undefined;
   const pendingApprovals = new Set<string>();
   const seenMessages = new Set<string>();
   // (event time, item count after it): where a failed message goes back in the chat.
@@ -95,7 +98,7 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
         upsert({ kind: 'reasoning', key: `r:${b.itemId}`, text: b.text, sequence: seq });
         break;
       case 'toolCall':
-        upsert({ kind: 'tool', key: `t:${b.itemId}`, name: b.name, ...(b.title ? { title: b.title } : {}), isError: false, done: false, sequence: seq });
+        upsert({ kind: 'tool', key: `t:${b.itemId}`, name: b.name, ...(b.title ? { title: b.title } : {}), ...(b.searchMode ? { searchMode: b.searchMode } : {}), isError: false, done: false, sequence: seq });
         break;
       case 'toolResult': {
         const prev = find(`t:${b.itemId}`, 'tool');
@@ -104,6 +107,8 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
           key: `t:${b.itemId}`,
           name: prev?.name ?? 'tool',
           ...(prev?.title ? { title: prev.title } : {}),
+          ...(prev?.searchMode ? { searchMode: prev.searchMode } : {}),
+          ...(b.searchResults !== undefined ? { searchResults: b.searchResults } : {}),
           ...(b.output !== undefined ? { output: b.output } : {}),
           isError: b.isError === true,
           done: true,
@@ -139,9 +144,11 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
       case 'turnStarted':
         running = true;
         stopped = false;
+        usageLimit = undefined;
         break;
       case 'turnEnded':
         running = false;
+        usageLimit = b.outcome === 'failed' ? b.usageLimit : undefined;
         if (b.outcome === 'failed') upsert({ kind: 'notice', key: `n:${seq}`, text: `Turn failed${b.error ? `: ${b.error}` : ''}`, level: 'error', sequence: seq });
         if (b.outcome === 'interrupted') upsert({ kind: 'notice', key: `n:${seq}`, text: 'Stopped', level: 'info', sequence: seq });
         break;
@@ -199,5 +206,5 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
     .sort((a, b) => b.f[0] - a.f[0] || b.i - a.i)
     .forEach(({ f }) => items.splice(f[0], 0, f[1]));
 
-  return { items, turnRunning: running, agentStopped: stopped && !running, waitingForYou: pendingApprovals.size > 0, settled, title };
+  return { items, turnRunning: running, agentStopped: stopped && !running, waitingForYou: pendingApprovals.size > 0, settled, title, ...(usageLimit ? { usageLimit } : {}) };
 }

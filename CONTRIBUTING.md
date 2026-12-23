@@ -13,6 +13,30 @@ feature is built and tested once, in `web/`. There is no parity between platform
 CI runs the server tests, the web app's build and tests (shared scenarios and screens), and builds
 the Tauri app for Android and the Mac.
 
+## Browser support
+
+Support the latest stable Chrome, Edge, Firefox and Safari, including their Android and iOS
+versions where available. Older releases, ESR releases and embedded browsers outside the
+supported app platforms are not compatibility targets. The Tauri apps target the latest
+supported macOS and Android releases described in [the plan](docs/plan.md); keep the OS and
+Android System WebView current.
+
+Prefer native web platform controls and CSS. Features marked [Baseline Newly available or
+Widely available](https://web.dev/baseline/) may be required directly after checking support in
+the target browsers and app WebViews. Baseline does not replace checking the app's embedded
+engines or testing behavior. Features with limited availability need an explicit support
+decision before becoming required.
+
+Do not add user-agent sniffing, runtime feature probes, polyfills or legacy rendering paths for
+required platform features. Optional capabilities such as camera access, notifications and
+native-shell integrations may still be detected and handle unavailable or denied access.
+
+Test platform behavior in a real browser. When happy-dom lacks a required API, add a small
+test-only shim for screen tests and cover the actual behavior in browser tests; do not change
+production behavior to accommodate the test DOM. CI runs Chromium browser tests. Changes to
+required platform features also need checks in current Firefox and Safari/WebKit and the
+supported app WebViews; record any checks that could not be run.
+
 ## Repository layout
 
 - `server/`: Node and TypeScript server, CLI and MCP server.
@@ -149,6 +173,11 @@ in `server/src/agents/fake.ts`.
 Every client runs the web app, so new client features are built here. It uses Preact, compiled by
 the repo's TypeScript with no bundler.
 
+Prefer native web platform controls, elements and components over custom implementations when
+they provide the required functionality. Use their built-in interaction, keyboard and
+accessibility behavior to simplify client code; keep custom code only where it adds behavior
+the platform does not provide.
+
 - `web/src/core`: the sync core, with no DOM use. Protocol types come straight from
   `server/src/generated/protocol.ts`.
 - `web/src/app`: the app. `hub.ts` ties the sync core to the screens, `persist.ts` keeps everything
@@ -167,7 +196,7 @@ npm run build -w web       # builds web/dist, which the server serves at /
 npm run typecheck -w web
 npm test -w web            # sync core, shared scenarios and the screens
 npx playwright install chromium
-npm run test:indexeddb -w web  # persistence against Chromium’s real IndexedDB
+npm run test:browser -w web  # real Chromium IndexedDB and popover menu checks
 ```
 
 The server serves `web/dist`. Rebuild after a change and reload the page. Every request has the

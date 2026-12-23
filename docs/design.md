@@ -39,7 +39,8 @@ code.
 | `errorContainer` | `#FFDAD6` | `#93000A` |
 | `onErrorContainer` | `#410002` | `#FFDAD6` |
 
-Every client follows the system light or dark setting. There is no in-app theme switch.
+Every client follows the system light or dark setting. CSS uses `color-scheme` and `light-dark()`
+for the base palette. There is no in-app theme switch.
 
 ### Status tones
 
@@ -191,10 +192,14 @@ min height). They sit in one row under the session title:
 On the new session screen the same row has the project picker first, then the agent options. The
 agent options are never inside or attached to the message box.
 
-In the agent options dropdown, Model lists Default, then the models under tier headings: Most
-capable, Balanced, Fast and cheap and Other, in that order, leaving out empty ones. A tier heading
-is label size (SemiBold, `onSurfaceVariant`), smaller than the section headings and lined up with
-the choices' text. A model's tags follow its name as tag badges.
+In the agent options dropdown, Model lists every available agent's models under an agent heading,
+in the order supplied by that agent. Selecting a model selects its agent too. Each group starts
+with Default (resolved model name); the toolbar also shows that name when the default is selected.
+Account usage appears once in the agent heading as “42% session · 18% week”, when reported.
+A model with a limit of its own, such as Claude's Opus weekly limit, shows that percentage as a
+badge ("23% week") alongside any specialty tags.
+Effort follows the model list and applies to the selected agent. Agents without a model list still
+have a Default choice. Unknown defaults are labelled Default until the agent reports a name.
 
 ### Tag badge
 
@@ -214,10 +219,12 @@ title, joined with " · ".
   monospace. The chip's label is the tool's title, else its name. An MCP tool
   (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
   word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
+  Tool output uses a native disclosure; its summary toggles it with a tap, Enter or Space.
 - **File changes:** a `medium` card with "Changed n files" and one monospace line per file.
 - **Plan:** a `large` card with "Plan" and "done of total", a progress bar, then the entries. The
   entry in progress is SemiBold and finished entries are dimmed.
-- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`.
+- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`. Reasoning uses a
+  native disclosure labelled "Thinking…", with the text below it when expanded.
 - **Status notes** ("Waiting for you.", fork notes): a `medium` block in `surfaceContainerHigh`,
   with text in `onSurfaceVariant`.
 
@@ -250,6 +257,37 @@ Schedule only.
 Connection and version banners run full width under the top bar, as today:
 `secondaryContainer` for connection states, `errorContainer` for the version warning.
 
+### Usage bar
+
+One small disclosure per agent shows its SemiBold name and one 44 px circular usage ring per
+reported account window (Session, then Week). A 3 px arc starts at twelve o'clock and fills
+clockwise with the percentage used, clamped to 0–100 for drawing. The percentage remains
+visible inside in 12 px tabular figures, with an 11 px window label below. If only model
+windows are reported, show the fullest window with its label.
+
+The Claude brand role is rusty orange (#C15F3C light, #E49B7E dark); the Codex role is black
+(#000000 light, #FFFFFF dark). Other agents use primary. Tracks use outlineVariant. These
+brand roles remain fixed when Android supplies dynamic base colours. Entries use extraSmall
+shape, surfaceContainerHigh and onSurfaceVariant text. Tapping or keyboard activation opens
+every window with reset times, including model windows; hovering shows the same tooltip.
+At 90% the entry uses the waiting container tone, and at 100% errorContainer and
+onErrorContainer, preserving brand arcs. Agents without usage have no entry. With none, the
+bar is gone.
+
+In the wide layout the bar sits at the bottom of the sidebar, above a 1 `outlineVariant` line.
+On narrow screens, including the phone app, it is the last thing in the home screen's list,
+under the projects, since the bottom edge belongs to the New session button.
+
+### Usage limit card
+
+When a session's latest turn failed because the agent's account ran out of usage, a card like
+the schedule card sits above the composer: "Claude reached its session limit", the reset time
+when the agent gave one, and a "Resume when usage resets" text button. A limit that belongs to
+some models only also suggests picking another model. Resuming schedules "Continue." in the
+same session for that reset, so the schedule card takes its place; stopping that schedule brings
+the usage limit card back. The card only shows for agents that report usage, since the server
+can't read a reset time for the others.
+
 ## Interaction
 
 - Every clickable element has a visible hover state, where the platform has a pointer. Every
@@ -262,10 +300,11 @@ Connection and version banners run full width under the top bar, as today:
 
 | Status | Short label (tags) | Phrase (session subtitle) |
 | --- | --- | --- |
-| Idle | Unsettled | Done, not settled |
+| Idle | Unsettled (screen readers only, no visible tag) | Done, not settled |
 | Running | Running | Running |
 | Waiting | Waiting | Waiting for you |
 | Background | Background | Waiting on background work |
+| CI | Waiting for CI | Waiting for CI checks |
 | Settled | Settled | Settled |
 | Error | Error | Error |
 | Scheduled | Scheduled | Scheduled to start |
@@ -274,7 +313,7 @@ Connection and version banners run full width under the top bar, as today:
 
 ## Platform notes
 
-- **Web:** CSS custom properties on `:root`, with a `prefers-color-scheme: dark` block. Name them
+- **Web:** CSS custom properties on `:root`, using `light-dark()` color pairs. Name them
   after the roles in kebab case (`--primary`, `--on-primary`, `--surface-container-high`,
   `--status-waiting-accent`, `--status-waiting-container` and so on) and the radii `--radius-sm`
   (12), `--radius-md` (16), `--radius-lg` (24) and `--radius-xl` (28). A `tone-<name>` class
@@ -302,6 +341,24 @@ Settings offers Disconnect for paired servers, including the last native server.
 
 Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. Running retains its circular shape.
 
+Browser menus use native popovers in the top layer, anchored to their trigger with CSS anchor positioning. Pointer context menus keep their clamped screen position. Escape, outside click and selection dismiss menus; macOS retains native application menus. Screen tests use a test-only popover shim; real top-layer rendering and dismissal are covered in Chromium.
 Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.
 
 Session rows reserve two compact lines beneath the project/date: the latest prompt and a short activity summary. Each line truncates with an ellipsis and exposes its full compact text on hover. The height never changes as agents work. Activity updates are coalesced server-side to at most once per second; raw tool output, diffs and reasoning are excluded. Waiting, finished, settled, failed, scheduled and background states use explicit phrases. The same two-line structure fits narrow screens and the sidebar.
+
+Pinned sessions appear first in each session list with a small pin beside the title. Pin and Unpin live in the row menu, sync across devices, work offline and offer Undo. Within each group, user-interaction ordering stays stable.
+
+WebSearch chips use the query as their title. While Claude or Codex web search runs, a 16px magnifying glass pans gently 2px left and right over 1.6 seconds. It stays still when reduced motion is enabled. Expanded results show the search mode, linked page titles with their site names, and the summary as Markdown. Links stay outside the disclosure summary so they can be selected and opened independently.
+
+Settings with a fixed set of values use native selects. The schedule session picker uses native
+radio inputs with clickable row labels and browser-provided arrow-key navigation.
+
+CI waits use a blue tone (light accent #005AC1, container #D8E2FF; dark accent #ADC6FF, container #004494), a checks icon in a badge with alternating 4px and 12px corners, and “Waiting for CI”. The subtitle and chat note explain that checks are pending and the agent continues when they finish.
+
+
+Server-side workflow watches use the same CI badge, label and session note as native CI waits,
+for every agent provider. An active turn or a request for the user's input takes precedence.
+At rest, any pending workflow watch keeps the session in CI; finishing or cancelling the last
+one restores other native background work or idle. Pending watches restore CI after a restart
+even when no agent process survived. A completed watch can start its follow-up turn from CI;
+it waits for native background tasks rather than treating its own CI badge as a blocker.
