@@ -315,7 +315,7 @@ export function ScheduleDialog(props: {
  * What a session's schedule will send and when, with its actions. `target` is the session an
  * `afterSettled` schedule waits for; its title opens it with `onOpenTarget`.
  */
-export function ScheduleCard(props: { schedule: Schedule; started: boolean; target?: SettleTarget; onOpenTarget?: () => void; onEdit: () => void; onStop: () => void }) {
+export function ScheduleCard(props: { schedule: Schedule; started: boolean; target?: SettleTarget; onOpenTarget?: () => void; onEdit: () => void; onStop: () => void; onRunNow?: () => void; runningNow?: boolean }) {
   const s = props.schedule;
   const target = props.target ?? 'gone';
   return (
@@ -343,6 +343,7 @@ export function ScheduleCard(props: { schedule: Schedule; started: boolean; targ
       {!!s.prompt.trim() && <p class="schedule-prompt">{s.prompt}</p>}
       {!!s.attachments?.length && <small class="muted">{s.attachments.map((a) => a.name).join(', ')}</small>}
       <div class="button-row">
+        {props.onRunNow && <button type="button" class="text-button" data-testid="schedule-run-now" disabled={props.runningNow} onClick={props.onRunNow}>Run now</button>}
         <button type="button" class="text-button" data-testid="schedule-edit" onClick={props.onEdit}>
           Edit
         </button>
