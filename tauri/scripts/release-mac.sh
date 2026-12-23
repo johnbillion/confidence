@@ -4,7 +4,7 @@
 #
 #   tauri/scripts/release-mac.sh
 #
-# Needs, once per Mac (the same as the Swift app's macos/scripts/release.sh):
+# Needs, once per Mac:
 #   - A "Developer ID Application" certificate in the login keychain.
 #   - Notary credentials saved under the profile name below:
 #       xcrun notarytool store-credentials confidence-notary --apple-id <apple id> --team-id <team id>
