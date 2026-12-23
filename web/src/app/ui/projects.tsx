@@ -35,9 +35,11 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
         {!isHome && (
           <Menu
             items={[
-              { label: 'Rename', testid: 'rename-project', onClick: () => setRenaming(true) },
+              { label: 'Rename', icon: <Icon name="edit" size={20} />, testid: 'rename-project', onClick: () => setRenaming(true) },
               {
                 label: 'Remove',
+                icon: <Icon name="delete" size={20} />,
+                danger: true,
                 testid: 'remove-project',
                 onClick: () => {
                   actions.run('projects.remove', { projectId }, `Removed ${project.name}`);

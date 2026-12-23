@@ -1112,16 +1112,28 @@ await run('a wide window shows the sidebar beside the open session', async (t) =
     fireEvent.click(await noProjectRow());
     await eventually(() => gone('project-filter'));
 
-    // Right-clicking a project offers New session here; "No project" has no Rename.
+    // Right-clicking a project offers New session; "No project" has no Rename.
     fireEvent.contextMenu(await noProjectRow());
     await eventually(() => byTestId('context-menu'));
+    byTestId('project-new-session');
     gone('rename-project');
     fireEvent.keyDown(document, { key: 'Escape' });
     await eventually(() => gone('context-menu'));
     fireEvent.contextMenu(website());
-    fireEvent.click(await eventually(() => byTestId('project-new-session')));
+    const menu = await eventually(() => within(byTestId('context-menu')));
+    assert.deepEqual(menu.getAllByRole('menuitem').filter((i) => !i.querySelector('svg')).map((i) => i.textContent), []);
+    assert.ok(menu.getByTestId('remove-project').classList.contains('danger'));
+    fireEvent.click(menu.getByTestId('project-new-session'));
     await eventually(() => assert.match(byTestId('project-picker').textContent ?? '', /Website/));
     gone('context-menu');
+
+    // The row's button opens the same menu.
+    fireEvent.click(await noProjectRow());
+    fireEvent.click(byTestId('new-session'));
+    await eventually(() => assert.doesNotMatch(byTestId('project-picker').textContent ?? '', /Website/));
+    fireEvent.click(screen.getByLabelText('Website actions'));
+    fireEvent.click(await eventually(() => byTestId('project-new-session')));
+    await eventually(() => assert.match(byTestId('project-picker').textContent ?? '', /Website/));
   } finally {
     dom.setViewport({ width: 412, height: 860 });
   }
