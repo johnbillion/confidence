@@ -93,6 +93,74 @@ jobs:
         working-directory: macos
         run: xcodebuild -project Confidence.xcodeproj -scheme Confidence -configuration Debug -derivedDataPath "$RUNNER_TEMP/dd" build-for-testing
 
+  tauri-android:
+    name: Tauri app builds for Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v4.0.4
+      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            tauri/target
+          key: tauri-android-${{ hashFiles('tauri/Cargo.lock') }}
+          restore-keys: tauri-android-
+      # The Tauri CLI comes prebuilt from npm (@tauri-apps/cli), which beats compiling it here.
+      - run: npm ci
+      - name: Build the web app it bundles
+        run: npm run build -w web
+      - run: rustup target add aarch64-linux-android
+      # No google-services.json in CI, so the app builds without push. The runner image's NDK saves
+      # downloading one.
+      - name: Build a debug APK
+        working-directory: tauri
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npx tauri android build --debug --apk --target aarch64
+
+  tauri-macos:
+    name: Tauri app builds for the Mac
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            tauri/target
+          key: tauri-macos-${{ hashFiles('tauri/Cargo.lock') }}
+          restore-keys: tauri-macos-
+      - run: npm ci
+      - name: Build the web app it bundles
+        run: npm run build -w web
+      - name: Build the app
+        working-directory: tauri
+        run: cargo build --locked
+
   parity:
     name: Shared scenarios pass on Android and macOS
     runs-on: ubuntu-latest

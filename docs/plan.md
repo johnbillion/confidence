@@ -76,7 +76,7 @@ A single-user replacement for T3 Code and Orca: coding agents run on an Ubuntu s
 1. [x] Multi-server ready data model (everything keyed by server)
 1. [x] With one server the UI never mentions servers; a second server can be added in settings
 1. [ ] Android: hover (mouse, trackpad, stylus) and focus states (keyboard, D-pad) on everything clickable or focusable, and anything clickable reachable from the keyboard
-1. [ ] Web: hover and `:focus-visible` states on everything clickable or focusable, and anything clickable reachable from the keyboard
+1. [x] Web: hover and `:focus-visible` states on everything clickable or focusable, and anything clickable reachable from the keyboard
 1. [x] macOS: hover and focus states on everything clickable or focusable (PR #25)
 1. [x] Design spec for every client in `docs/design.md`: colour roles and a fixed palette for macOS and web, status tones, shapes, type, spacing, components, status text and platform notes
 1. [x] Android follows the design spec: status colours and shapes in `ui/Theme.kt`; home screen with a collapsing large title, Active and Settled chips, session cards tinted by status with a status shape and tag, and sideways project tiles; session screen with the status under the title, agent options and project as pills under it, filled message bubbles, tool calls as chips, plan cards with progress, approval cards in the waiting colour, and a pill message box that shows focus with an outline
@@ -119,7 +119,7 @@ The client tells these apart and shows each plainly:
 
 **When the app isn’t in front**
 
-- Android: a background job that runs when the network returns flushes the outbox. An FCM push also starts a sync.
+- Android: the outbox flushes while the app's process runs, in front or behind. Once Android has killed it, queued messages wait until the app is opened, and an FCM push only shows its notification. (The Kotlin app also flushed from a background job and synced on a push.)
 - macOS: the outbox flushes when the app is running and the network or Tailscale comes back, including after sleep.
 
 **Same behaviour on both clients**
@@ -150,7 +150,7 @@ The client tells these apart and shows each plainly:
 1. [x] Clients catch up from `afterSequence`; snapshot when the gap is too big (server)
 1. [x] Local cache readable offline
 1. [x] App: settings and the server's agent list are cached on the device, so settings show and a session's agent options can be changed while offline
-1. [x] WorkManager job with a network constraint flushes the outbox in the background
+1. [x] WorkManager job with a network constraint flushes the outbox in the background. Kotlin app only: the Tauri app sends the outbox only while its process runs (see Tauri apps)
 1. [x] Android: `SyncEngine.onForeground` skips the ping and second socket while one from an earlier foreground is still running, so a quick background and foreground doesn't open a third socket and lose track of the second (fixed on the web in #40)
 1. [ ] macOS: the same guard in `SyncEngine.onForeground` in `ConfidenceCore` (fixed on the web in #40 and Android in #42)
 1. [ ] Close the WebSocket shortly after the app goes to the background, and rely on FCM pushes to wake it. Now the socket stays open, with the app's ping every 20 s and the server's every 15 s keeping the radio awake. Real FCM push is now built
@@ -260,7 +260,7 @@ The event log (highlighted) is what lets clients recover: every client resumes f
 
 - **Server:** Node, run as a systemd user service. `tailscale serve` gives it an HTTPS address on the tailnet and forwards to Node on localhost.
 - **Wire:** one WebSocket per client per server, JSON messages defined in one JSON Schema.
-- **Push:** the server sends FCM data messages through the owner’s Firebase project. Android wakes, syncs, then shows the notification. Clients report presence, and a notification goes only to the client you are using, or to every client after 30 s when you are using none.
+- **Push:** the server sends FCM data messages through the owner’s Firebase project. Android shows the notification, even with the app's process dead. Clients report presence, and a notification goes only to the client you are using, or to every client after 30 s when you are using none.
 - **Several servers:** each client keeps a list of servers, each with its own connection, cursors and cache. Session and project IDs are only unique within one server, so clients key everything by server.
 
 **Status**
@@ -531,7 +531,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 
 1. [x] Push sender behind an interface, with a fake FCM sender
 1. [x] Android push token registration as a stub behind the same interface
-1. [x] Real FCM push. The server sends high priority data messages with the FCM HTTP v1 API, signed in with the service account key at `~/.confidence/firebase-service-account.json` (no Firebase SDK on the server). It sends to every registered device even while devices are connected, since Android keeps its socket in the background, and drops a token Firebase reports as `UNREGISTERED` or `SENDER_ID_MISMATCH`. Android registers its token on each connect and when Firebase changes it; a push starts the app's sync and shows a notification per session that opens it, unless the app is on screen. The owner's `google-services.json` stays out of git, and a build without it has push off. Setup steps are in the README
+1. [x] Real FCM push. The server sends high priority data messages with the FCM HTTP v1 API, signed in with the service account key at `~/.confidence/firebase-service-account.json` (no Firebase SDK on the server). It sends to every registered device even while devices are connected, since Android keeps its socket in the background, and drops a token Firebase reports as `UNREGISTERED` or `SENDER_ID_MISMATCH`. Android registers its token on each connect and when Firebase changes it; a push starts the app's sync (Kotlin app only; the Tauri app doesn't sync on a push) and shows a notification per session that opens it, unless the app is on screen. The owner's `google-services.json` stays out of git, and a build without it has push off. Setup steps are in the README
 1. [x] Two notification settings: `push.enabled` turns notifications on or off, and `push.onlyNeedsYou` limits them to sessions that need you (an approval, a question or a failed turn), leaving out finished turns. Both apply to FCM pushes and to the macOS and web apps' own notifications
 1. [x] Presence and delayed delivery: notifications go only to the client you are using. Each client sends a `presence` message (active, and the session on screen) when it changes and every minute while active: Android while in front, the web app while the tab is visible and focused with input in the last 5 minutes, the Mac app while it is the active app with input in the last 5 minutes. The server picks the active, connected device that became active last, and skips the session on screen. With no active device it waits 30 s, then notifies every device; coming back to a client in that time shows what waited there instead, and an approval answered or a session opened meanwhile isn't notified. A device with a push token gets FCM; any other gets a `notify` message on its socket. The web and Mac apps show notifications only from `notify`, no longer from session status changes. Pending notices are lost if the server restarts
 1. [x] A question asked in plain text needs you too. When a turn completes, the server reads the agent's last message: if its last paragraph ends with "?", or it ends with a list of choices right after a paragraph that does, the notification has kind `question`, its text is the question, and it goes out even with `push.onlyNeedsYou` on. Code blocks and questions earlier in the reply don't count
@@ -669,6 +669,7 @@ The macOS app has the same features and behaviour as the Android app. This secti
 1. [x] Release script: Developer ID signing, notarization and stapling (`macos/scripts/release.sh`)
 1. [ ] First notarized release: needs notary credentials saved on the Mac by the owner
 1. [ ] Self-update from GitHub releases: check for a newer signed release, download, verify and install it
+1. [x] Spike: a Tauri app in `desktop/` that bundles the web app, to judge whether it can replace the Swift app. It connects as the native device (no `client=web`), pairs from a pasted link or a `confidence://pair` link instead of pairing with itself, opens `confidence://session` links, and shows notifications through Tauri. The server accepts the `tauri://localhost` origin. Checked on Linux (WebKitGTK, under Xvfb) against a fake-agent server on the tailnet: pairing from a link, the connection as the native device, reconnecting after a restart with the pairing kept in IndexedDB, opening a session from a link, and answering an approval. Not yet tried on a Mac. Gaps found: clicking a notification doesn't open its session (the plugin has no click events on desktop), and the CSP needs `:*` on `*.ts.net` to reach a server on a port other than 443
 
 ## Web app
 
@@ -732,6 +733,39 @@ The web app has the same features and behaviour as the Android app. This section
 1. [x] Native HTML elements where one exists: every dialog is a `<dialog>` opened with `showModal()`, and the plan card's progress bar is a `<progress>`
 1. [ ] Menus as native popovers (`popover` with CSS anchor positioning), once the screen tests can run them
 1. [ ] Checked by hand in Chrome, Firefox and Safari over `tailscale serve`, including the three items above that only a real browser can show (IndexedDB, flushing on `online` and visibility, notifications)
+
+## Tauri apps
+
+The Android and Mac apps are replaced by one Tauri app in `tauri/` that bundles the web app, so every client runs the same code. The Kotlin and Swift apps stay in `android/` and `macos/` for reference until the Tauri apps have everything they had. The Tauri app connects as the device's native app (no `client=web`), pairs from a link or QR code instead of with its own server, and adds what a browser can't do through a `device` plugin: Kotlin on Android, Rust on the Mac, with the same commands.
+
+One Android feature doesn't carry over, by the owner's decision: the outbox lives in the WebView's IndexedDB, so it is sent only while the app's process runs. Once Android kills the process, a queued message waits until the app is opened, and a push shows its notification without syncing.
+
+**Status**
+
+1. [x] Spike: Firebase push in a Tauri Android build. A Kotlin plugin got a Firebase installation ID, a push from the server's `FcmSender` reached the app with its process dead and showed a notification, and its `confidence://session` link opened the session in the web app. Checked on a phone
+1. [x] The Tauri app moves from `desktop/src-tauri` to `tauri/`, with the id `com.johnbillion.confidence`, and builds for Android from `tauri/gen/android` (checked in), with minSdk and targetSdk 37
+1. [x] Web app: one native bridge (`web/src/app/native.ts`) for the Android and Mac apps, used only inside Tauri. The hub takes the native parts as options (device state, push token, name resolution, the session on screen, shortcuts, device settings to apply), and the screens read a `Platform` context, so the browser and the tests leave them out. `ui-native.test.tsx` covers them with a fake platform
+1. [x] Android: Firebase token registered with each server on connect and when Firebase changes it; a push shows a notification per session that opens it, unless that session is on screen. Tapping one opens its session even after Android killed the process (the activity takes the link as its intent, so the deep-link plugin reads it when it loads)
+1. [x] Android: device settings report the notification permission, the Sessions channel's importance and battery optimisation, with Open Android settings; the app asks for the notification permission
+1. [x] Android: Tailscale down is told apart from no network and server down (no VPN, or the server's name doesn't resolve), with an Open Tailscale button that opens the app, or its store page (in the Play Store, else the browser)
+1. [ ] Mac: Tailscale down is told apart from no network and server down (no tunnel, or the server's name doesn't resolve), with an Open Tailscale button
+1. [x] Android: launcher shortcuts (New session, then the sessions waiting for you and working)
+1. [x] Android: base colours from the wallpaper (dynamic colour)
+1. [x] Android: the splash screen stays up until local data has loaded; content sits clear of the system bars and the keyboard
+1. [x] Pairing and connection text names the device ("on this phone", "on this Mac") instead of always "this computer"
+1. [x] A debug build on the emulator can take the VPN as on (`adb shell setprop debug.confidence.vpn 1`), so it connects to a test server; CONTRIBUTING covers building and running the Tauri app
+1. [x] Pairing in the Tauri apps: an opened `confidence://pair` link asks "Pair with <name>?" first; on Android, scan the QR code with the camera (asked only on Scan) and pick a QR image from photos; typing an address is a hidden fallback in a menu. Checked on the emulator: the link, the camera preview and a picked QR image; the camera decodes frames with the same code as a picked image
+1. [x] Android: attachments from the file picker and by pasting. Inserting an image from the keyboard is dropped (owner's decision): the WebView's text box doesn't take images from the keyboard, so Gboard greys out its GIF and sticker buttons
+1. [ ] Mac: closing the window keeps the app running in the Dock, so the outbox flushes and notifications show; clicking the Dock icon opens it again
+1. [ ] Mac: notifications through `UNUserNotificationCenter`; clicking one opens its session; the alert style is reported as `notifications.alertStyle`
+1. [ ] Mac: launch at login (`SMAppService`) applied from the wanted value and reported back
+1. [ ] Mac: Dock menu with New Session and the sessions waiting for you or working
+1. [ ] Mac: menu bar and keys: Cmd-N new session, Cmd-, settings, Return sends and Shift-Return adds a line, Shift-Cmd-Return queues, Cmd-. stops the turn
+1. [x] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link) and on project rows (New session here, Rename, Remove), with a mouse only. The Mac app shows them as native menus; the browser draws its own
+1. [x] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
+1. [ ] Mac: built and checked on a Mac; App Sandbox with network client and user-selected file access; a release script for Developer ID signing, notarization and stapling
+1. [x] CI builds the Android and Mac Tauri apps
+1. [x] README and CONTRIBUTING: install, build and test the Tauri apps
 
 ## Delivery
 

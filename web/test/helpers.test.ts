@@ -67,9 +67,9 @@ test("an MCP tool's name splits into the server's first word and the rest, with 
   assert.equal(mcpToolLabel('mcp__broken'), null);
 });
 
-test('the build points bare preact imports at the served files', () => {
+test('the build points bare preact and uqr imports at the served files', () => {
   assert.equal(
-    rewriteImports(`import { h } from "preact";\nimport{useState as u}from"preact/hooks";\nimport { jsx } from 'preact/jsx-runtime';\nimport x from "./preact.js";\nconst s = "from preact";`),
-    `import { h } from "/vendor/preact.mjs";\nimport{useState as u}from"/vendor/preact-hooks.mjs";\nimport { jsx } from '/vendor/preact-jsx-runtime.mjs';\nimport x from "./preact.js";\nconst s = "from preact";`,
+    rewriteImports(`import { h } from "preact";\nimport{useState as u}from"preact/hooks";\nimport { jsx } from 'preact/jsx-runtime';\nimport { encode } from "uqr";\nimport x from "./preact.js";\nconst s = "from preact";`),
+    `import { h } from "/vendor/preact.mjs";\nimport{useState as u}from"/vendor/preact-hooks.mjs";\nimport { jsx } from '/vendor/preact-jsx-runtime.mjs';\nimport { encode } from "/vendor/uqr.mjs";\nimport x from "./preact.js";\nconst s = "from preact";`,
   );
 });

@@ -1,11 +1,12 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { SessionStatus } from '../../core/protocol.ts';
 import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
 import { UNDO_TOAST_MS, useActionsState, useHub, useLayout, useNav } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
+import { tailscaleDeviceName, usePlatform, type MenuAnchor, type Platform } from './platform.ts';
 
 export function IconButton(props: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; testid?: string; disabled?: boolean; class?: string; size?: number }) {
   return (
@@ -67,17 +68,14 @@ export interface MenuItem {
   icon?: ComponentChildren;
 }
 
-/** A button that opens a small menu. Clicking outside or pressing Escape closes it. */
-export function Menu(props: { trigger: (open: () => void) => ComponentChildren; items: (MenuItem | 'divider')[]; align?: 'left' | 'right'; up?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+function useDismiss(open: boolean, ref: { current: HTMLElement | null }, close: () => void) {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: Event) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') close();
     };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
@@ -86,47 +84,121 @@ export function Menu(props: { trigger: (open: () => void) => ComponentChildren; 
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+}
+
+function MenuItems(props: { items: (MenuItem | 'divider')[]; close: () => void }) {
+  return (
+    <>
+      {props.items.map((item, i) =>
+        item === 'divider' ? (
+          <hr key={i} />
+        ) : item.header || item.subheader ? (
+          <div key={i} class={item.subheader ? 'menu-subheader' : 'menu-header'}>
+            {item.label}
+          </div>
+        ) : (
+          <button
+            key={i}
+            type="button"
+            role="menuitem"
+            class="menu-item"
+            data-testid={item.testid}
+            disabled={item.disabled}
+            // Keeps focus in the message box, so the keyboard stays up and the layout doesn't jump.
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => {
+              props.close();
+              item.onClick();
+            }}
+          >
+            <span class="menu-check">{item.selected ? <Icon name="check" size={18} label="Selected" /> : item.icon}</span>
+            {item.label}
+            {item.badges?.map((b) => (
+              <span key={b} class="tag-badge">
+                {b}
+              </span>
+            ))}
+          </button>
+        ),
+      )}
+    </>
+  );
+}
+
+/** Shows the items as a native menu and runs the one picked. */
+function showNative(platform: Platform, items: (MenuItem | 'divider')[], anchor?: MenuAnchor) {
+  const entries = items.map((i) =>
+    i === 'divider'
+      ? {}
+      : { title: [i.label, ...(i.badges ?? [])].join(' · '), enabled: !i.disabled, checked: !!i.selected, header: !!(i.header || i.subheader) },
+  );
+  void platform.contextMenu?.(entries, anchor).then((n) => {
+    const picked = n === null ? undefined : items[n];
+    if (picked && picked !== 'divider' && !picked.header && !picked.subheader) picked.onClick();
+  });
+}
+
+/**
+ * A button that opens a small menu. Clicking outside or pressing Escape closes it. The Mac app
+ * shows a native menu instead.
+ */
+export function Menu(props: { trigger: (open: () => void) => ComponentChildren; items: (MenuItem | 'divider')[]; align?: 'left' | 'right'; up?: boolean }) {
+  const platform = usePlatform();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(open, ref, () => setOpen(false));
+  const toggle = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (platform.contextMenu && r) showNative(platform, props.items, { x: r.left, top: r.top, bottom: r.bottom, ...(props.up ? { up: true } : {}) });
+    else setOpen((o) => !o);
+  };
   return (
     <div class="menu-anchor" ref={ref}>
-      {props.trigger(() => setOpen((o) => !o))}
+      {props.trigger(toggle)}
       {open && (
         <div class={`menu ${props.align === 'left' ? 'menu-left' : 'menu-right'}${props.up ? ' menu-up' : ''}`} role="menu">
-          {props.items.map((item, i) =>
-            item === 'divider' ? (
-              <hr key={i} />
-            ) : item.header || item.subheader ? (
-              <div key={i} class={item.subheader ? 'menu-subheader' : 'menu-header'}>
-                {item.label}
-              </div>
-            ) : (
-              <button
-                key={i}
-                type="button"
-                role="menuitem"
-                class="menu-item"
-                data-testid={item.testid}
-                disabled={item.disabled}
-                // Keeps focus in the message box, so the keyboard stays up and the layout doesn't jump.
-                onPointerDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setOpen(false);
-                  item.onClick();
-                }}
-              >
-                <span class="menu-check">{item.selected ? <Icon name="check" size={18} label="Selected" /> : item.icon}</span>
-                {item.label}
-                {item.badges?.map((b) => (
-                  <span key={b} class="tag-badge">
-                    {b}
-                  </span>
-                ))}
-              </button>
-            ),
-          )}
+          <MenuItems items={props.items} close={() => setOpen(false)} />
         </div>
       )}
     </div>
   );
+}
+
+/**
+ * A right-click menu: `onContextMenu` goes on the element, and `menu` is rendered beside it. The
+ * Mac app shows a native menu instead. Only with a mouse, since a long press on a touch screen is
+ * left to the row's own gestures.
+ */
+export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
+  const platform = usePlatform();
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(at !== null, ref, () => setAt(null));
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!at || !el) return;
+    const r = el.getBoundingClientRect();
+    const x = Math.max(4, Math.min(at.x, window.innerWidth - r.width - 4));
+    const y = Math.max(4, Math.min(at.y, window.innerHeight - r.height - 4));
+    if (x !== at.x || y !== at.y) setAt({ x, y });
+  }, [at]);
+  const onContextMenu = (e: MouseEvent) => {
+    // Chrome sends a PointerEvent, so a long press shows up as touch; WebKit sends a MouseEvent.
+    const type = (e as Partial<PointerEvent>).pointerType;
+    if (type === 'touch' || type === 'pen') return;
+    e.preventDefault();
+    if (platform.contextMenu) {
+      showNative(platform, items());
+      return;
+    }
+    setAt({ x: e.clientX, y: e.clientY });
+  };
+  const menu = at && (
+    <div class="menu menu-at" role="menu" ref={ref} style={{ left: `${at.x}px`, top: `${at.y}px` }} data-testid="context-menu">
+      <MenuItems items={items()} close={() => setAt(null)} />
+    </div>
+  );
+  return { onContextMenu, menu };
 }
 
 export function Dialog(props: { title: ComponentChildren; children?: ComponentChildren; actions: ComponentChildren; onDismiss: () => void; testid?: string }) {
@@ -290,6 +362,7 @@ export function useConnectionBannerDue(server: ServerState | undefined): boolean
 export function ConnectionBanner({ server }: { server: ServerState | undefined }) {
   const due = useContext(BannerDueContext);
   const c = server?.connection;
+  const platform = usePlatform();
   let text: string | null = null;
   switch (c?.status) {
     case 'noNetwork':
@@ -302,22 +375,27 @@ export function ConnectionBanner({ server }: { server: ServerState | undefined }
       text = 'Connecting…';
       break;
     case 'serverUnreachable':
-      text = "Can't reach the server. It may be down, not running, or Tailscale may be off on this computer. Trying again.";
+      text = `Can't reach the server. It may be down, not running, or Tailscale may be off on ${tailscaleDeviceName(platform.kind)}. Trying again.`;
       break;
   }
-  const last = useRef<string | null>(null);
-  if (text) last.current = text;
+  const last = useRef<{ text: string; tailscale: boolean } | null>(null);
+  if (text) last.current = { text, tailscale: c?.status === 'tailscaleDown' };
   const shown = !!text && due;
   return (
     <>
       {server?.serverNewer && (
         <div class="banner banner-error" data-testid="version-banner">
-          This server runs a newer version of Confidence than this app, so some things may not work. Reload the page to update it.
+          This server runs a newer version of Confidence than this app, so some things may not work. {platform.kind === 'browser' ? 'Reload the page to update it.' : 'Update the app.'}
         </div>
       )}
       <div class={`banner-slide${shown ? ' open' : ''}`} aria-hidden={!shown}>
         <div class="banner" data-testid={shown ? 'connection-banner' : undefined} role={shown ? 'status' : undefined}>
-          {last.current}
+          {last.current?.text}
+          {last.current?.tailscale && platform.openTailscale && (
+            <button type="button" class="text-button banner-action" data-testid="open-tailscale" tabIndex={shown ? 0 : -1} onClick={() => platform.openTailscale?.()}>
+              Open Tailscale
+            </button>
+          )}
         </div>
       </div>
     </>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">"Confidence"</string>
+    <string name="main_activity_title">"Confidence"</string>
+    <string name="shortcut_new_session">New session</string>
+</resources>

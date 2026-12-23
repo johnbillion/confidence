@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { sessionLinkText } from '../../core/links.ts';
 import type { Project, Session } from '../../core/protocol.ts';
 import { currentServer, type ServerState } from '../hub.ts';
-import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useSettleConfirm } from './common.tsx';
+import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useContextMenu, useSettleConfirm } from './common.tsx';
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
@@ -92,6 +92,41 @@ const inProject = (s: Session, p: Project) => (p.kind === 'home' ? !s.projectId 
  * Home for a wide window: sessions and projects in a column beside the open screen. Active and
  * Settled switch in place, and clicking a project filters the sessions to it.
  */
+function ProjectRow(props: { p: Project; server: ServerState; on: boolean; onToggle: () => void; onRename: () => void }) {
+  const { p, on } = props;
+  const nav = useNav();
+  const actions = useActions();
+  // "No project" can't be renamed or removed.
+  const edits =
+    p.kind === 'home'
+      ? []
+      : [
+          { label: 'Rename', testid: 'rename-project', onClick: props.onRename },
+          { label: 'Remove', testid: 'remove-project', onClick: () => actions.run('projects.remove', { projectId: p.id }, `Removed ${p.name}`) },
+        ];
+  const context = useContextMenu(() => [{ label: 'New session here', testid: 'project-new-session', onClick: () => nav.show({ name: 'newSession', projectId: p.id }) }, ...edits]);
+  return (
+    <div class={`project-row${on ? ' selected' : ''}`} onContextMenu={context.onContextMenu}>
+      <button
+        type="button"
+        class="project-row-main"
+        data-testid="project-row"
+        aria-pressed={on}
+        title={p.kind === 'home' ? `Sessions without a project, in ${p.path}` : p.path}
+        onClick={props.onToggle}
+      >
+        <ProjectBadge project={p} size={28} />
+        <span class="ellipsis">{p.name}</span>
+        <span class="meta">{projectSessionCount(props.server, p)}</span>
+      </button>
+      {edits.length > 0 && (
+        <Menu items={edits} trigger={(open) => <IconButton icon="moreVert" label={`${p.name} actions`} testid="project-menu" size={20} class="row-menu" onClick={open} />} />
+      )}
+      {context.menu}
+    </div>
+  );
+}
+
 export function Sidebar() {
   const state = useAppState();
   const nav = useNav();
@@ -169,35 +204,16 @@ export function Sidebar() {
           </button>
         </div>
         <div class="list project-rows">
-          {projects.map((p) => {
-            const on = filter?.id === p.id;
-            return (
-              <div key={p.id} class={`project-row${on ? ' selected' : ''}`}>
-                <button
-                  type="button"
-                  class="project-row-main"
-                  data-testid="project-row"
-                  aria-pressed={on}
-                  title={p.kind === 'home' ? `Sessions without a project, in ${p.path}` : p.path}
-                  onClick={() => setFilterId(on ? null : p.id)}
-                >
-                  <ProjectBadge project={p} size={28} />
-                  <span class="ellipsis">{p.name}</span>
-                  <span class="meta">{projectSessionCount(server, p)}</span>
-                </button>
-                {/* "No project" can't be renamed or removed. */}
-                {p.kind !== 'home' && (
-                  <Menu
-                    items={[
-                      { label: 'Rename', testid: 'rename-project', onClick: () => setRenaming(p) },
-                      { label: 'Remove', testid: 'remove-project', onClick: () => actions.run('projects.remove', { projectId: p.id }, `Removed ${p.name}`) },
-                    ]}
-                    trigger={(open) => <IconButton icon="moreVert" label={`${p.name} actions`} testid="project-menu" size={20} class="row-menu" onClick={open} />}
-                  />
-                )}
-              </div>
-            );
-          })}
+          {projects.map((p) => (
+            <ProjectRow
+              key={p.id}
+              p={p}
+              server={server}
+              on={filter?.id === p.id}
+              onToggle={() => setFilterId(filter?.id === p.id ? null : p.id)}
+              onRename={() => setRenaming(p)}
+            />
+          ))}
         </div>
       </div>
       {renaming && (
@@ -367,8 +383,15 @@ export function SessionRow({
   const unsent = server.sessionDrafts.get(s.id);
   const known = s.trashedAt === undefined && !draft && !unsent;
   const open = () => nav.go(unsent ? { name: 'newSession', draftId: unsent.id, ...(unsent.projectId ? { projectId: unsent.projectId } : {}) } : { name: 'session', sessionId: s.id });
+  const items = () => rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask);
+  const context = useContextMenu(items);
   return (
-    <div class={`session-row tone-${statusTone(s, draft, !!unsent)}${selected ? ' selected' : ''}`} data-testid="session-row" aria-current={selected ? 'page' : undefined}>
+    <div
+      class={`session-row tone-${statusTone(s, draft, !!unsent)}${selected ? ' selected' : ''}`}
+      data-testid="session-row"
+      aria-current={selected ? 'page' : undefined}
+      onContextMenu={context.onContextMenu}
+    >
       <button type="button" class="session-row-main" onClick={open}>
         <StatusBlob s={s} draft={draft} unsent={!!unsent} />
         <span class="list-item-text">
@@ -380,10 +403,8 @@ export function SessionRow({
         </span>
         <span class="status-tag">{sessionStatusLabel(s, draft, !!unsent)}</span>
       </button>
-      <Menu
-        items={rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask)}
-        trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />}
-      />
+      <Menu items={items()} trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />} />
+      {context.menu}
       {settleConfirm.dialog}
     </div>
   );

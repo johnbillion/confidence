@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-on-screen"
+description = "Enables the on_screen command without any pre-configured scope."
+commands.allow = ["on_screen"]
+
+[[permission]]
+identifier = "deny-on-screen"
+description = "Denies the on_screen command without any pre-configured scope."
+commands.deny = ["on_screen"]

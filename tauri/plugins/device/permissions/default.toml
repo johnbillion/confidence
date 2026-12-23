@@ -1,0 +1,20 @@
+[default]
+description = "Every command: the plugin only serves the app's own bundled web app."
+permissions = [
+  "allow-token",
+  "allow-state",
+  "allow-network",
+  "allow-resolve",
+  "allow-on-screen",
+  "allow-ready",
+  "allow-request-notifications",
+  "allow-open-screen",
+  "allow-open-tailscale",
+  "allow-shortcuts",
+  "allow-colors",
+  "allow-register-listener",
+  "allow-remove-listener",
+  "allow-notify",
+  "allow-set-launch-at-login",
+  "allow-context-menu",
+]

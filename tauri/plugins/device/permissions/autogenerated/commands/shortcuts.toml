@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-shortcuts"
+description = "Enables the shortcuts command without any pre-configured scope."
+commands.allow = ["shortcuts"]
+
+[[permission]]
+identifier = "deny-shortcuts"
+description = "Denies the shortcuts command without any pre-configured scope."
+commands.deny = ["shortcuts"]

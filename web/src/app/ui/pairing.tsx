@@ -1,8 +1,9 @@
 import { createContext } from 'preact';
-import { useContext, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { parseSessionLink } from '../../core/links.ts';
-import { TopBar } from './common.tsx';
+import { Dialog, IconButton, Menu, TopBar } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
+import { tailscaleDeviceName, usePlatform } from './platform.ts';
 
 /** Reads the QR code in an image. Tests swap it for a fake. */
 export interface QrDecoder {
@@ -48,10 +49,174 @@ export const browserQrDecoder: QrDecoder = {
 
 export const QrDecoderContext = createContext<QrDecoder>(browserQrDecoder);
 
+/** "Pair with <name>?" for a pairing link opened from outside the app. */
+export function PairOfferDialog() {
+  const state = useAppState();
+  const hub = useHub();
+  const actions = useActions();
+  const offer = state.pairOffer;
+  if (!offer) return null;
+  return (
+    <Dialog
+      title={`Pair with ${offer.name}?`}
+      testid="pair-offer"
+      onDismiss={() => hub.answerPairOffer(false)}
+      actions={
+        <>
+          <button type="button" class="text-button" data-testid="pair-offer-cancel" onClick={() => hub.answerPairOffer(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="text-button"
+            data-testid="pair-offer-yes"
+            onClick={() => {
+              hub.answerPairOffer(true);
+              actions.tell(`Paired with ${offer.name}`);
+            }}
+          >
+            Pair
+          </button>
+        </>
+      }
+    >
+      {offer.url}
+    </Dialog>
+  );
+}
+
+/**
+ * Scans a QR code with the camera, for the Android app. Frames from `getUserMedia` go through jsQR
+ * a few times a second until one holds a code. The camera permission is asked for only here.
+ */
+function CameraScanDialog({ onFound, onDismiss }: { onFound: (text: string) => void; onDismiss: () => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let stopped = false;
+    const canvas = document.createElement('canvas');
+    void (async () => {
+      try {
+        const [jsQR, s] = await Promise.all([loadJsQr(), navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })]);
+        stream = s;
+        if (stopped) return s.getTracks().forEach((t) => t.stop());
+        const v = video.current!;
+        v.srcObject = s;
+        await v.play();
+        timer = setInterval(() => {
+          if (!v.videoWidth) return;
+          canvas.width = v.videoWidth;
+          canvas.height = v.videoHeight;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return;
+          ctx.drawImage(v, 0, 0);
+          const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const found = jsQR(pixels.data, pixels.width, pixels.height)?.data;
+          if (found) onFound(found);
+        }, 250);
+      } catch {
+        setError("Can't use the camera. Allow camera access for Confidence in Android's settings, or paste the link instead.");
+      }
+    })();
+    return () => {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+  return (
+    <Dialog
+      title="Scan the QR code"
+      testid="camera-scan"
+      onDismiss={onDismiss}
+      actions={
+        <button type="button" class="text-button" onClick={onDismiss}>
+          Cancel
+        </button>
+      }
+    >
+      {error ? <p class="error-text">{error}</p> : <video ref={video} class="camera-preview" muted playsInline />}
+    </Dialog>
+  );
+}
+
+/** Typing the server's address, the fallback when there is no link or QR code to hand. */
+function AddressDialog({ onDismiss }: { onDismiss: () => void }) {
+  const hub = useHub();
+  const [address, setAddress] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const connect = () => {
+    setBusy(true);
+    setError(null);
+    void hub.pairWithAddress(address).then((e) => {
+      setBusy(false);
+      if (e) setError(e);
+      else onDismiss();
+    });
+  };
+  return (
+    <Dialog
+      title="Enter the server's address"
+      testid="address-dialog"
+      onDismiss={onDismiss}
+      actions={
+        <>
+          <button type="button" class="text-button" onClick={onDismiss}>
+            Cancel
+          </button>
+          <button type="button" class="text-button" data-testid="address-connect" disabled={!address.trim() || busy} onClick={connect}>
+            Connect
+          </button>
+        </>
+      }
+    >
+      <form
+        class="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (address.trim() && !busy) connect();
+        }}
+      >
+        <label class="field">
+          <span>Address</span>
+          <input class="text-field" data-testid="address-input" placeholder="https://box.tail1234.ts.net" value={address} onInput={(e) => setAddress(e.currentTarget.value)} />
+        </label>
+        {busy && (
+          <p>
+            <span class="spinner" /> Connecting…
+          </p>
+        )}
+        {error && (
+          <p class="error-text" data-testid="address-error">
+            {error}
+          </p>
+        )}
+      </form>
+    </Dialog>
+  );
+}
+
 /** First start: the app pairs itself with the server that served it. A pairing link works too. */
 export function FirstRunScreen() {
   const state = useAppState();
+  const hub = useHub();
+  const platform = usePlatform();
   const error = state.pairingSelf?.error ?? null;
+  if (!hub.pairsWithSelf) {
+    return (
+      <div class="screen">
+        <TopBar title="Confidence" />
+        <main class="content form" data-testid="first-run">
+          <h2>Pair with a server</h2>
+          <p>On the server, run confidence pair. It shows a QR code and a link. Open the link, or paste it or the QR code here. Tailscale must be on, on {tailscaleDeviceName(platform.kind)} and on the server.</p>
+          <PairForm />
+        </main>
+      </div>
+    );
+  }
   return (
     <div class="screen">
       <TopBar title="Confidence" />
@@ -76,12 +241,13 @@ export function FirstRunScreen() {
 
 /** "Add another server" in settings. */
 export function AddServerScreen() {
+  const platform = usePlatform();
   return (
     <div class="screen">
       <TopBar title="Add a server" back />
       <main class="content form">
         <h2>Pair with a server</h2>
-        <p>On the server, run confidence pair. It shows a QR code and a link. Tailscale must be on, on this computer and on the server.</p>
+        <p>On the server, run confidence pair. It shows a QR code and a link. Tailscale must be on, on {tailscaleDeviceName(platform.kind)} and on the server.</p>
         <PairForm done />
       </main>
     </div>
@@ -94,8 +260,11 @@ function PairForm({ done = false }: { done?: boolean }) {
   const actions = useActions();
   const nav = useNav();
   const qr = useContext(QrDecoderContext);
+  const platform = usePlatform();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [typingAddress, setTypingAddress] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const tryLink = (value: string | null): boolean => {
@@ -165,12 +334,33 @@ function PairForm({ done = false }: { done?: boolean }) {
           <button type="submit" class="filled-button" data-testid="pair" disabled={!text.trim()}>
             Pair
           </button>
+          {platform.kind === 'android' && (
+            <button type="button" class="outlined-button" data-testid="scan" onClick={() => setScanning(true)}>
+              Scan the QR code
+            </button>
+          )}
           <button type="button" class="outlined-button" data-testid="choose-image" onClick={() => fileInput.current?.click()}>
             Choose a QR code image
           </button>
+          {platform.kind !== 'browser' && (
+            <Menu
+              items={[{ label: 'Enter an address', testid: 'enter-address', onClick: () => setTypingAddress(true) }]}
+              trigger={(open) => <IconButton icon="moreVert" label="More ways to pair" testid="pair-more" onClick={open} />}
+            />
+          )}
         </div>
         <small class="muted">You can also paste an image of the QR code here.</small>
       </form>
+      {scanning && (
+        <CameraScanDialog
+          onDismiss={() => setScanning(false)}
+          onFound={(found) => {
+            setScanning(false);
+            if (!tryLink(found)) setError("That QR code isn't a Confidence pairing code.");
+          }}
+        />
+      )}
+      {typingAddress && <AddressDialog onDismiss={() => setTypingAddress(false)} />}
       <input
         ref={fileInput}
         type="file"

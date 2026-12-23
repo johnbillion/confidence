@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The web app opens confidence://new on the start screen. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_session"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new"
+        android:shortcutShortLabel="@string/shortcut_new_session">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="confidence://new"
+            android:targetPackage="com.johnbillion.confidence"
+            android:targetClass="com.johnbillion.confidence.MainActivity" />
+    </shortcut>
+</shortcuts>
