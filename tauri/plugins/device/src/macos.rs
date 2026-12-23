@@ -11,8 +11,8 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, ClassType, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSApplication, NSEvent, NSMenu, NSMenuItem, NSWorkspace};
-use objc2_foundation::{NSBundle, NSError, NSString, NSURL};
+use objc2_app_kit::{NSApplication, NSControlStateValueOn, NSEvent, NSMenu, NSMenuItem, NSWorkspace};
+use objc2_foundation::{NSBundle, NSError, NSPoint, NSString, NSURL};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use objc2_user_notifications::{
     UNAlertStyle, UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use crate::desktop::{ContextItem, Shortcut};
+use crate::desktop::{ContextItem, MenuAnchor, Shortcut};
 
 /// Opens a `confidence://` link in the web app and brings the window back. Set once at setup.
 static OPEN_LINK: OnceLock<Box<dyn Fn(String) + Send + Sync>> = OnceLock::new();
@@ -310,8 +310,8 @@ define_class!(
     }
 );
 
-/// Pops up a menu at the pointer and waits until it closes. Runs on the main thread.
-pub fn context_menu(items: &[ContextItem]) -> Option<usize> {
+/// Pops up a menu and waits until it closes. Runs on the main thread.
+pub fn context_menu(items: &[ContextItem], anchor: Option<&MenuAnchor>) -> Option<usize> {
     let mtm = MainThreadMarker::new()?;
     let target: Retained<ContextMenuTarget> = unsafe { msg_send![ContextMenuTarget::alloc(mtm), init] };
     let menu = NSMenu::new(mtm);
@@ -321,17 +321,40 @@ pub fn context_menu(items: &[ContextItem]) -> Option<usize> {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
             continue;
         };
+        if entry.header {
+            menu.addItem(&NSMenuItem::sectionHeaderWithTitle(&NSString::from_str(title), mtm));
+            continue;
+        }
         let item = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(title), Some(sel!(choose:)), &NSString::new())
         };
         unsafe { item.setTarget(Some(&target)) };
         item.setTag(i as isize);
         item.setEnabled(entry.enabled);
+        if entry.checked {
+            item.setState(NSControlStateValueOn);
+        }
         menu.addItem(&item);
     }
     CHOSEN.with(|c| c.set(None));
     // The menu runs its own event loop, so this returns once it closes, after any action has run.
-    menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
+    match anchor.and_then(|a| Some((a, NSApplication::sharedApplication(mtm).keyWindow()?.contentView()?))) {
+        Some((a, view)) => {
+            let height = view.frame().size.height;
+            let menu_height = menu.size().height;
+            // Page y grows downwards; the menu's top-left corner goes at the point.
+            let y = match (view.isFlipped(), a.up) {
+                (true, false) => a.bottom,
+                (true, true) => a.top - menu_height,
+                (false, false) => height - a.bottom,
+                (false, true) => height - a.top + menu_height,
+            };
+            menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(a.x, y), Some(&view));
+        }
+        None => {
+            menu.popUpMenuPositioningItem_atLocation_inView(None, NSEvent::mouseLocation(), None);
+        }
+    }
     CHOSEN.with(|c| c.take())
 }
 

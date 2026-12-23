@@ -155,34 +155,51 @@ pub fn shortcuts<R: Runtime>(app: AppHandle<R>, items: Vec<Shortcut>) -> Value {
     json!({ "ok": true })
 }
 
-/// A right-click menu entry; no title makes a separator.
+/// A menu entry; no title makes a separator.
 #[derive(Deserialize)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct ContextItem {
     pub title: Option<String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default)]
+    pub checked: bool,
+    #[serde(default)]
+    pub header: bool,
 }
 
 fn default_true() -> bool {
     true
 }
 
-/// Shows a native menu at the pointer and answers the index of the item picked, if any. Mac only.
+/// Where a menu opened from a button goes, in the page's CSS pixels: below the button's left
+/// edge, or above it when `up`.
+#[derive(Deserialize)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct MenuAnchor {
+    pub x: f64,
+    pub top: f64,
+    pub bottom: f64,
+    #[serde(default)]
+    pub up: bool,
+}
+
+/// Shows a native menu, at the anchor or else at the pointer, and answers the index of the item
+/// picked, if any. Mac only.
 #[tauri::command]
-pub async fn context_menu<R: Runtime>(app: AppHandle<R>, items: Vec<ContextItem>) -> Option<usize> {
+pub async fn context_menu<R: Runtime>(app: AppHandle<R>, items: Vec<ContextItem>, anchor: Option<MenuAnchor>) -> Option<usize> {
     #[cfg(target_os = "macos")]
     {
         let (tx, rx) = std::sync::mpsc::channel();
         app.run_on_main_thread(move || {
-            let _ = tx.send(crate::macos::context_menu(&items));
+            let _ = tx.send(crate::macos::context_menu(&items, anchor.as_ref()));
         })
         .ok()?;
         tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten()).await.ok().flatten()
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, items);
+        let _ = (app, items, anchor);
         None
     }
 }

@@ -5,6 +5,7 @@ import { parsePairingLink, parseSessionLink, sessionLinkText } from '../core/lin
 import { Network, type NetworkState } from '../core/platform.ts';
 import type { ShortcutItem } from '../core/shortcuts.ts';
 import { browserNotifier } from './browser.ts';
+import type { MenuAnchor, NativeMenuItem } from './ui/platform.ts';
 import type { NetworkSource, Notifier } from './hub.ts';
 
 interface TauriGlobal {
@@ -111,8 +112,8 @@ export class NativeApp {
     void this.call('open_tailscale').catch(() => {});
   }
 
-  async contextMenu(items: { title?: string; enabled?: boolean }[]): Promise<number | null> {
-    return this.call<number | null>('context_menu', { items }).catch(() => null);
+  async contextMenu(items: NativeMenuItem[], anchor?: MenuAnchor): Promise<number | null> {
+    return this.call<number | null>('context_menu', { items, anchor: anchor ?? null }).catch(() => null);
   }
 
   /** The session on screen while the app is in front, so a push for it isn't shown. Android only. */

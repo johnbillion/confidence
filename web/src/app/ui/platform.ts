@@ -12,8 +12,25 @@ export interface Platform {
   openTailscale?(): void;
   /** Asks the OS for permission to notify. Native apps only; the browser asks through its own API. */
   requestNotifications?(): Promise<boolean>;
-  /** Shows a native menu at the pointer and answers the index picked. Mac app only; no title is a separator. */
-  contextMenu?(items: { title?: string; enabled?: boolean }[]): Promise<number | null>;
+  /**
+   * Shows a native menu, under or over the anchor (page pixels) or else at the pointer, and answers
+   * the index picked. Mac app only; an item with no title is a separator.
+   */
+  contextMenu?(items: NativeMenuItem[], anchor?: MenuAnchor): Promise<number | null>;
+}
+
+export interface NativeMenuItem {
+  title?: string;
+  enabled?: boolean;
+  checked?: boolean;
+  header?: boolean;
+}
+
+export interface MenuAnchor {
+  x: number;
+  top: number;
+  bottom: number;
+  up?: boolean;
 }
 
 export const browserPlatform: Platform = { kind: 'browser' };

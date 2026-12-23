@@ -6,7 +6,7 @@ import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
 import { UNDO_TOAST_MS, useActionsState, useHub, useLayout, useNav } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
-import { tailscaleDeviceName, usePlatform } from './platform.ts';
+import { tailscaleDeviceName, usePlatform, type MenuAnchor, type Platform } from './platform.ts';
 
 export function IconButton(props: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; testid?: string; disabled?: boolean; class?: string; size?: number }) {
   return (
@@ -117,14 +117,32 @@ function MenuItems(props: { items: (MenuItem | 'divider')[]; close: () => void }
   );
 }
 
-/** A button that opens a small menu. Clicking outside or pressing Escape closes it. */
+/** Shows the items as a native menu and runs the one picked. */
+function showNative(platform: Platform, items: (MenuItem | 'divider')[], anchor?: MenuAnchor) {
+  const entries = items.map((i) => (i === 'divider' ? {} : { title: i.label, enabled: !i.disabled, checked: !!i.selected, header: !!i.header }));
+  void platform.contextMenu?.(entries, anchor).then((n) => {
+    const picked = n === null ? undefined : items[n];
+    if (picked && picked !== 'divider' && !picked.header) picked.onClick();
+  });
+}
+
+/**
+ * A button that opens a small menu. Clicking outside or pressing Escape closes it. The Mac app
+ * shows a native menu instead.
+ */
 export function Menu(props: { trigger: (open: () => void) => ComponentChildren; items: (MenuItem | 'divider')[]; align?: 'left' | 'right'; up?: boolean }) {
+  const platform = usePlatform();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(open, ref, () => setOpen(false));
+  const toggle = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (platform.contextMenu && r) showNative(platform, props.items, { x: r.left, top: r.top, bottom: r.bottom, ...(props.up ? { up: true } : {}) });
+    else setOpen((o) => !o);
+  };
   return (
     <div class="menu-anchor" ref={ref}>
-      {props.trigger(() => setOpen((o) => !o))}
+      {props.trigger(toggle)}
       {open && (
         <div class={`menu ${props.align === 'left' ? 'menu-left' : 'menu-right'}${props.up ? ' menu-up' : ''}`} role="menu">
           <MenuItems items={props.items} close={() => setOpen(false)} />
@@ -158,12 +176,7 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
     if (type === 'touch' || type === 'pen') return;
     e.preventDefault();
     if (platform.contextMenu) {
-      const list = items();
-      const entries = list.map((i) => (i === 'divider' ? {} : { title: i.label, enabled: !i.disabled && !i.header }));
-      void platform.contextMenu(entries).then((n) => {
-        const picked = n === null ? undefined : list[n];
-        if (picked && picked !== 'divider') picked.onClick();
-      });
+      showNative(platform, items());
       return;
     }
     setAt({ x: e.clientX, y: e.clientY });

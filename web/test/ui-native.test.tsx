@@ -19,15 +19,18 @@ class FakePlatform implements Platform {
   tailscaleOpened = 0;
   notificationRequests = 0;
   readonly menus: string[][] = [];
+  /** Whether each native menu was placed by its button rather than at the pointer. */
+  readonly anchored: boolean[] = [];
   /** The title the next native menu picks. */
   pick: string | null = null;
   contextMenu?: Platform['contextMenu'];
   constructor(kind: Platform['kind']) {
     this.kind = kind;
     if (kind === 'macos') {
-      this.contextMenu = async (items) => {
+      this.contextMenu = async (items, anchor) => {
         const titles = items.map((i) => i.title ?? '-');
         this.menus.push(titles);
+        this.anchored.push(!!anchor);
         const n = this.pick === null ? -1 : titles.indexOf(this.pick);
         return n < 0 ? null : n;
       };
@@ -141,7 +144,7 @@ await run(
 );
 
 await run(
-  'the Mac app shows a native menu when a session row is right-clicked',
+  'the Mac app shows native menus for a session row, right-clicked or from its button',
   async (t, platform) => {
     await pairWithLink(t);
     fireEvent.click(byTestId('new-session'));
@@ -154,6 +157,10 @@ await run(
     fireEvent.contextMenu(row);
     await eventually(() => assert.deepEqual(platform.menus, [['Settle', 'Delete', 'New session', 'Copy link']]));
     gone('context-menu');
+    fireEvent.click(byTestId('row-menu'));
+    await eventually(() => assert.equal(platform.menus.length, 2));
+    assert.deepEqual(platform.anchored, [false, true]);
+    gone('row-settle');
     platform.pick = 'Delete';
     fireEvent.contextMenu(row);
     await eventually(() => assert.ok([...t.server.sessions.values()][0]!.trashedAt));
