@@ -24,3 +24,20 @@ test('each code block copies only its own code and reports clipboard failure', a
     else Reflect.deleteProperty(navigator, 'clipboard');
   }
 });
+
+test('maximising a table opens only that table in a dismissible modal', async () => {
+  try {
+    render(<Markdown text={'Name | Status\n--- | ---\nFirst | **Ready**\n\nOther | Value\n--- | ---\nSecond | 2'} />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Maximise table' })[1]!);
+    const dialog = await screen.findByTestId('expanded-table');
+    assert.ok(dialog.hasAttribute('open'));
+    assert.ok(dialog.textContent?.includes('Second'));
+    assert.ok(!dialog.textContent?.includes('First'));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => assert.equal(screen.queryAllByTestId('expanded-table').length, 0));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Maximise table' })[0]!);
+    const reopened = await screen.findByTestId('expanded-table');
+    fireEvent(reopened, new Event('cancel', { bubbles: false, cancelable: true }));
+    await waitFor(() => assert.equal(screen.queryAllByTestId('expanded-table').length, 0));
+  } finally { cleanup(); }
+});
