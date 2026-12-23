@@ -191,10 +191,13 @@ min height). They sit in one row under the session title:
 On the new session screen the same row has the project picker first, then the agent options. The
 agent options are never inside or attached to the message box.
 
-In the agent options dropdown, Model lists Default, then the models under tier headings: Most
-capable, Balanced, Fast and cheap and Other, in that order, leaving out empty ones. A tier heading
-is label size (SemiBold, `onSurfaceVariant`), smaller than the section headings and lined up with
-the choices' text. A model's tags follow its name as tag badges.
+In the agent options dropdown, Model lists every available agent's models under an agent heading,
+in the order supplied by that agent. Selecting a model selects its agent too. Each group starts
+with Default (resolved model name); the toolbar also shows that name when the default is selected.
+Account usage appears once in the agent heading as “42% session · 18% week”, when reported.
+A model with its own weekly limit shows that percentage as a badge alongside any specialty tags.
+Effort follows the model list and applies to the selected agent. Agents without a model list still
+have a Default choice. Unknown defaults are labelled Default until the agent reports a name.
 
 ### Tag badge
 

@@ -1007,43 +1007,21 @@ await run('a wide window shows the sidebar beside the open session', async (t) =
   }
 });
 
-await run('the model list is grouped by tier, with tags as badges', async (t) => {
+await run('models select their agent, show named defaults and account usage once', async (t) => {
   await home(t);
   fireEvent.click(byTestId('new-session'));
-  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude/));
+  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
   fireEvent.click(byTestId('agent-menu'));
-  const rows = () =>
-    [...document.querySelectorAll('.menu-header, .menu-subheader, .menu-item')].map((el) => {
-      const label = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('');
-      const badges = [...el.querySelectorAll('.tag-badge')].map((b) => ` [${b.textContent}]`).join('');
-      return `${el.className.replace('menu-', '')}: ${label}${badges}`;
-    });
-  const models = () => {
-    const all = rows();
-    return all.slice(all.indexOf('header: Model'), all.indexOf('header: Effort'));
-  };
-  await eventually(() => assert.ok(rows().includes('header: Model')));
-  assert.deepEqual(models(), [
-    'header: Model',
-    'item: Default',
-    'subheader: Most capable',
-    'item: Fable 5.2',
-    'item: Opus 5.6 [Security]',
-    'item: Opus 5.5',
-    'subheader: Balanced',
-    'item: Sonnet 5.6',
-    'subheader: Fast and cheap',
-    'item: Haiku 5.5',
-  ]);
-
-  // Codex's model has no tier, so it is under Other.
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Codex' }));
-  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Codex/));
-  fireEvent.click(byTestId('agent-menu'));
-  await eventually(() => assert.deepEqual(models(), ['header: Model', 'item: Default', 'subheader: Other', 'item: GPT-5']));
-
+  const headings = [...document.querySelectorAll('.menu-subheader')].map((el) => el.textContent);
+  assert.deepEqual(headings, ['Claude · 42% session · 18% week', 'Codex']);
+  assert.ok(screen.getByRole('menuitem', { name: /Default \(Sonnet 5.6\)/ }));
+  assert.ok(screen.getByRole('menuitem', { name: /Opus 5.6.*Security.*23% week/ }));
+  assert.ok(!screen.queryByRole('menuitem', { name: 'Claude' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'GPT-5' }));
   await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Codex · GPT-5/));
+  fireEvent.click(byTestId('agent-menu'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Default (Sonnet 5.6)' }));
+  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude · Sonnet 5.6/));
 });
 
 await run('no notification for the session on screen', async (t) => {

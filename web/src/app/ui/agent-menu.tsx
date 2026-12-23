@@ -1,11 +1,11 @@
-import { modelGroups } from '../../core/model-groups.ts';
 import type { AgentConfig, AgentConfigPatch, AgentInfo } from '../../core/protocol.ts';
 import { Menu, type MenuItem } from './common.tsx';
 import { Icon } from './icons.tsx';
 
 export function configSummary(c: AgentConfig, agents: AgentInfo[]): string {
   const a = agents.find((x) => x.id === c.agent);
-  const model = c.model ? (a?.models.find((m) => m.id === c.model)?.name ?? c.model) : undefined;
+  const id = c.model || a?.defaultModel;
+  const model = id ? (a?.models.find((m) => m.id === id)?.name ?? id) : 'Default';
   return [a?.name ?? (c.agent || 'Default agent'), model, c.effort].filter(Boolean).join(' · ');
 }
 
@@ -13,20 +13,23 @@ export function configSummary(c: AgentConfig, agents: AgentInfo[]): string {
  * The one small dropdown for agent, model and effort. It lives in the toolbar, never
  * in the message box. Each pick is sent as a patch; for a running session it applies from the next turn.
  */
-export function AgentMenu(props: { config: AgentConfig; pending: boolean; agents: AgentInfo[]; onPatch: (p: AgentConfigPatch) => void }) {
+export function AgentMenu(props: { config: AgentConfig; pending: boolean; onOpen?: () => void; agents: AgentInfo[]; onPatch: (p: AgentConfigPatch) => void }) {
   const { config, agents, onPatch } = props;
   const current = agents.find((a) => a.id === config.agent);
-  const items: (MenuItem | 'divider')[] = [{ label: 'Agent', header: true, onClick: () => {} }];
-  const agentChoices = agents.filter((a) => a.available);
-  for (const a of agentChoices.length ? agentChoices : current ? [current] : []) {
-    items.push({ label: a.name, selected: a.id === config.agent, onClick: () => onPatch({ agent: a.id }) });
-  }
-  if (current && current.models.length) {
-    items.push('divider', { label: 'Model', header: true, onClick: () => {} });
-    items.push({ label: 'Default', selected: !config.model, onClick: () => onPatch({ model: '' }) });
-    for (const g of modelGroups(current.models)) {
-      items.push({ label: g.label, subheader: true, onClick: () => {} });
-      for (const m of g.models) items.push({ label: m.name, badges: m.tags, selected: m.id === config.model, onClick: () => onPatch({ model: m.id }) });
+  const items: (MenuItem | 'divider')[] = [{ label: 'Model', header: true, onClick: () => {} }];
+  const choices = agents.filter((a) => a.available || a.id === config.agent);
+  for (const a of choices) {
+    const usage = [a.usage?.session === undefined ? '' : `${Math.round(a.usage.session)}% session`,
+      a.usage?.week === undefined ? '' : `${Math.round(a.usage.week)}% week`].filter(Boolean);
+    items.push({ label: [a.name, ...usage].join(' · '), subheader: true, onClick: () => {} });
+    const name = a.models.find((m) => m.id === a.defaultModel)?.name ?? a.defaultModel;
+    items.push({ label: name ? `Default (${name})` : 'Default', selected: a.id === config.agent && !config.model,
+      onClick: () => onPatch({ agent: a.id, model: '' }) });
+    for (const m of a.models) {
+      const week = a.usage?.models?.[m.id];
+      items.push({ label: m.name, badges: [...(m.tags ?? []), ...(week === undefined ? [] : [`${Math.round(week)}% week`])],
+        selected: a.id === config.agent && m.id === config.model,
+        onClick: () => onPatch({ agent: a.id, model: m.id }) });
     }
   }
   if (current && current.efforts.length) {
@@ -39,7 +42,7 @@ export function AgentMenu(props: { config: AgentConfig; pending: boolean; agents
       align="left"
       items={items}
       trigger={(open) => (
-        <button type="button" class="pill agent-menu" data-testid="agent-menu" onClick={open}>
+        <button type="button" class="pill agent-menu" data-testid="agent-menu" onClick={() => { props.onOpen?.(); open(); }}>
           <span>{configSummary(config, agents) + (props.pending ? ' (next turn)' : '')}</span>
           <Icon name="dropDown" size={20} />
         </button>

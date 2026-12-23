@@ -4,6 +4,7 @@ import type { AgentConfig, AgentInfo, FileChange, PlanEntry } from '../generated
 import { JsonRpcProcess } from './jsonrpc.ts';
 import { allowDenyOptions, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { SERVER_VERSION } from '../config.ts';
+import { cachedAgentInfo } from './info-cache.ts';
 import { withCodexTiers } from './model-tiers.ts';
 
 const approvalPolicy = 'never';
@@ -323,27 +324,34 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-let cachedInfo: Promise<AgentInfo> | null = null;
-
 export const codexFactory: AgentFactory = {
-  info: () => {
-    cachedInfo ??= (async (): Promise<AgentInfo> => {
-      const base: AgentInfo = { id: 'codex', name: 'Codex', available: false, models: [], efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], canSteer: true, canFork: true };
+  info: cachedAgentInfo(async (): Promise<AgentInfo> => {
+    const base: AgentInfo = { id: 'codex', name: 'Codex', available: false, models: [], efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], canSteer: true, canFork: true };
+    try {
+      const rpc = await startAppServer(process.cwd(), {});
       try {
-        const rpc = await startAppServer(process.cwd(), {});
-        try {
-          const res = await rpc.request('model/list', {}, 15000);
-          const models = (res.data as { model: string; displayName: string; hidden: boolean; supportedReasoningEfforts: { reasoningEffort: string }[] }[]).filter((m) => !m.hidden);
-          const efforts = [...new Set(models.flatMap((m) => m.supportedReasoningEfforts.map((e) => e.reasoningEffort)))];
-          return { ...base, available: true, models: withCodexTiers(models.map((m) => ({ id: m.model, name: m.displayName }))), efforts: efforts.length ? efforts : base.efforts };
-        } finally {
-          rpc.kill();
-        }
-      } catch {
-        return base;
+        type Model = { model: string; displayName: string; hidden: boolean; isDefault?: boolean; supportedReasoningEfforts: { reasoningEffort: string }[] };
+        const models: Model[] = [];
+        let cursor: string | null = null;
+        do {
+          const res: { data: Model[]; nextCursor?: string | null } = await rpc.request('model/list', { cursor }, 15000);
+          models.push(...res.data.filter((m) => !m.hidden));
+          cursor = res.nextCursor ?? null;
+        } while (cursor);
+        const efforts = [...new Set(models.flatMap((m) => m.supportedReasoningEfforts.map((e) => e.reasoningEffort)))];
+        const config = await rpc.request('config/read', {}, 5000).catch(() => null);
+        const limits = await rpc.request('account/rateLimits/read', {}, 5000).catch(() => null);
+        const usage = limits?.rateLimits;
+        const defaultModel = config?.config?.model ?? models.find((m) => m.isDefault)?.model;
+        return { ...base, ...(defaultModel ? { defaultModel } : {}),
+          ...(usage ? { usage: { ...(usage.primary?.usedPercent == null ? {} : { session: usage.primary.usedPercent }),
+            ...(usage.secondary?.usedPercent == null ? {} : { week: usage.secondary.usedPercent }) } } : {}), available: true, models: withCodexTiers(models.map((m) => ({ id: m.model, name: m.displayName }))), efforts: efforts.length ? efforts : base.efforts };
+      } finally {
+        rpc.kill();
       }
-    })();
-    return cachedInfo;
-  },
+    } catch {
+      return base;
+    }
+  }),
   create: (host) => new CodexAgent(host),
 };

@@ -4,6 +4,7 @@ import process from 'node:process';
 import { z } from 'zod';
 import type { AgentConfig, AgentInfo, PlanEntry } from '../generated/protocol.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { cachedAgentInfo } from './info-cache.ts';
 import { claudeModels } from './model-tiers.ts';
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -352,14 +353,29 @@ export class ClaudeAgent implements AgentAdapter {
 }
 
 export const claudeFactory: AgentFactory = {
-  info: async (): Promise<AgentInfo> => ({
-    id: 'claude',
-    name: 'Claude',
-    available: true,
-    models: claudeModels,
-    efforts,
-    canSteer: true,
-    canFork: true,
+  info: cachedAgentInfo(async (): Promise<AgentInfo> => {
+    const base: AgentInfo = { id: 'claude', name: 'Claude', available: true, models: claudeModels, efforts, canSteer: true, canFork: true };
+    const inbox = new Inbox();
+    const q = query({ prompt: inbox, options: { settingSources: ['user'], persistSession: false } });
+    const timer = setTimeout(() => q.close(), 15000);
+    try {
+      const models = await q.supportedModels();
+      const defaultModel = models.find((m) => m.value === 'default')?.resolvedModel;
+      const result = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }).catch(() => null);
+      const limits = result?.rate_limits_available ? result.rate_limits : null;
+      const modelUsage: Record<string, number> = {};
+      for (const family of ['opus', 'sonnet'] as const) {
+        const value = limits?.[`seven_day_${family}`]?.utilization;
+        if (value != null) for (const m of models) {
+          if ((m.resolvedModel ?? m.value).includes(family)) modelUsage[m.resolvedModel ?? m.value] = value;
+        }
+      }
+      return { ...base, models: models.filter((m) => m.value !== 'default').map((m) => ({ id: m.resolvedModel ?? m.value, name: m.displayName })),
+        ...(defaultModel ? { defaultModel } : {}),
+        ...(limits ? { usage: { ...(limits.five_hour?.utilization == null ? {} : { session: limits.five_hour.utilization }),
+          ...(limits.seven_day?.utilization == null ? {} : { week: limits.seven_day.utilization }), models: modelUsage } } : {}) };
+    } catch { return base; }
+    finally { clearTimeout(timer); inbox.end(); q.close(); }
   }),
   create: (host) => new ClaudeAgent(host),
 };
