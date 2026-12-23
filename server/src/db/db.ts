@@ -97,6 +97,8 @@ const migrations: string[] = [
   `ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`,
   `CREATE TABLE workflow_watches (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, data TEXT NOT NULL);
    CREATE INDEX workflow_watches_session ON workflow_watches(session_id);`,
+  `ALTER TABLE sessions ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE sessions ADD COLUMN snoozed_until INTEGER;`,
 ];
 
 export type Db = DatabaseSync;

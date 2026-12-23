@@ -403,6 +403,35 @@ test('the client you are using gets a notify message on its socket, and nothing 
   }
 });
 
+test('a turn that ends while no device has the session open leaves it unread, and opening it marks it read', async () => {
+  const s = await startServer();
+  try {
+    const local = await s.local();
+    const mac = await s.device();
+    const away = newId('s-');
+    await local.run('sessions.create', { sessionId: away, prompt: 'hello' });
+    await waitUntil(() => s.app.store.getSession(away)?.unread === true);
+    mac.send({ type: 'presence', active: true, sessionId: away });
+    await waitUntil(() => s.app.store.getSession(away)?.unread === false);
+
+    const watched = newId('s-');
+    mac.send({ type: 'presence', active: true, sessionId: watched });
+    await waitUntil(() => s.app.notifications.viewing(watched));
+    await local.run('sessions.create', { sessionId: watched, prompt: 'hello' });
+    await waitForEvent(s.app, watched, turnEnded);
+    await waitUntil(() => s.app.store.getSession(watched)?.status === 'idle');
+    assert.equal(s.app.store.getSession(watched)!.unread, false);
+
+    // A heartbeat from the device still showing the session doesn't read it again.
+    await local.run('sessions.unread', { sessionId: watched, unread: true });
+    mac.send({ type: 'presence', active: true, sessionId: watched });
+    await mac.run('server.info', {});
+    assert.equal(s.app.store.getSession(watched)!.unread, true);
+  } finally {
+    await s.close();
+  }
+});
+
 test("the agent's title replaces the one made from the prompt", async () => {
   const id = await create(script([{ text: 'Done' }, { title: '  Fix the   login bug ' }]));
   await waitForEvent(server.app, id, turnEnded);

@@ -629,6 +629,14 @@
           "type": "boolean",
           "description": "Pinned sessions stay above unpinned sessions in lists."
         },
+        "unread": {
+          "type": "boolean",
+          "description": "A turn ended since the session was last opened, or it was marked unread."
+        },
+        "snoozedUntil": {
+          "type": "integer",
+          "description": "Set while the session is snoozed. It is out of the active list until then, and comes back unread."
+        },
         "lastSequence": {
           "type": "integer"
         },
@@ -658,7 +666,7 @@
     },
     "SessionView": {
       "type": "string",
-      "description": "`active` lists running, waiting and unsettled sessions across projects, newest user interaction first.",
+      "description": "`active` lists running, waiting and unsettled sessions across projects that aren't snoozed, newest user interaction first.",
       "enum": [
         "active",
         "all",
@@ -2980,6 +2988,70 @@
         "required": [
           "sessionId",
           "pinned"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.unread": {
+      "kind": "reversible",
+      "undo": "sessions.unread",
+      "agent": "allow",
+      "description": "Mark a session read or unread. A session becomes unread when a turn ends while no device has it open, and read when a device opens it. Only marking a session unread offers Undo.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "unread": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sessionId",
+          "unread"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/$defs/Session"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      }
+    },
+    "sessions.snooze": {
+      "kind": "reversible",
+      "undo": "sessions.snooze",
+      "agent": "allow",
+      "description": "Snooze an unsettled session until a time, or wake it now without `until`. A snoozed session leaves the active list and comes back as unread at that time. Sending a message or settling the session ends the snooze.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "until": {
+            "type": "integer",
+            "description": "Milliseconds since the epoch. Must be in the future."
+          }
+        },
+        "required": [
+          "sessionId"
         ]
       },
       "output": {

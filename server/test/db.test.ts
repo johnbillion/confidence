@@ -17,6 +17,8 @@ test('opening an older database drops stored permission modes', () => {
     db.exec('ALTER TABLE sessions DROP COLUMN last_interacted_at');
     db.exec('ALTER TABLE sessions DROP COLUMN pinned');
     db.exec('DROP TABLE workflow_watches');
+    db.exec('ALTER TABLE sessions DROP COLUMN unread');
+    db.exec('ALTER TABLE sessions DROP COLUMN snoozed_until');
     // Migration 4 removes permissions; reconstruct the schema immediately before it.
     db.exec('PRAGMA user_version = 3');
     db.close();

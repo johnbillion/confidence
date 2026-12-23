@@ -10,7 +10,7 @@ import { operations, type OperationMap, type OperationName } from '../src/genera
 import { validate } from '../src/protocol/validate.ts';
 import type { Client } from '../src/client.ts';
 import { newId } from '../src/util.ts';
-import { PHONE_ID, script, startServer, turnEnded, waitForEvent, type TestServer } from './helpers.ts';
+import { PHONE_ID, script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
 
 let server: TestServer;
 let phone: Client;
@@ -474,6 +474,40 @@ const contracts: Contracts = {
     { name: 'refuses a repeat that waits for a session', input: async (c) => ({ sessionId: await c.session(), prompt: 'x', schedule: { afterSettled: await c.session(), recurrence: { every: 1, unit: 'day', timeZone: 'UTC' } } }), error: 'invalid_input' },
   ],
   'sessions.pin': [{ name: 'pins a session and returns synced state', input: async c => ({ sessionId: await c.session(), pinned: true }), expect: o => assert.equal(o.session.pinned, true) }],
+  'sessions.unread': [
+    {
+      name: 'marks a read session unread',
+      input: async (c) => {
+        const sessionId = await c.session();
+        await waitUntil(() => c.server.app.store.getSession(sessionId)!.unread === true);
+        await c.run('sessions.unread', { sessionId, unread: false });
+        return { sessionId, unread: true };
+      },
+      expect: (o) => assert.equal(o.session.unread, true),
+    },
+    {
+      name: 'refuses to mark a settled session unread',
+      input: async (c) => {
+        const sessionId = await c.session();
+        await c.run('sessions.settle', { sessionId });
+        return { sessionId, unread: true };
+      },
+      error: 'invalid_input',
+    },
+  ],
+  'sessions.snooze': [
+    { name: 'snoozes a session out of the active list', input: async (c) => ({ sessionId: await c.session(), until: c.server.app.clock.now() + 3_600_000 }), expect: (o, c) => { assert.ok(o.session.snoozedUntil); assert.ok(!c.server.app.store.listSessions({ view: 'active' }).some((s) => s.id === o.session.id)); } },
+    {
+      name: 'wakes a snoozed session',
+      input: async (c) => {
+        const sessionId = await c.session();
+        await c.run('sessions.snooze', { sessionId, until: c.server.app.clock.now() + 3_600_000 });
+        return { sessionId };
+      },
+      expect: (o) => assert.equal(o.session.snoozedUntil, undefined),
+    },
+    { name: 'refuses a time that has passed', input: async (c) => ({ sessionId: await c.session(), until: c.server.app.clock.now() - 1000 }), error: 'invalid_input' },
+  ],
   'sessions.settle': [
     { name: 'settles and keeps history', input: async (c) => ({ sessionId: await c.session() }), expect: (o) => { assert.equal(o.session.status, 'settled'); assert.ok(o.session.lastSequence > 0); } },
     {

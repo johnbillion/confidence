@@ -1204,6 +1204,49 @@ button.filter-chip:hover {
   white-space: nowrap;
 }
 
+.session-row.unread .session-title {
+  font-weight: 800;
+}
+
+.unread-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: var(--primary);
+  vertical-align: middle;
+}
+
+.snooze-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.snooze-preset {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.snooze-preset:hover {
+  background: color-mix(in srgb, var(--on-surface) 8%, var(--surface-container-high));
+}
+
+.snooze-preset:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .session-sub {
   display: flex;
   align-items: center;

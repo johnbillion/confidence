@@ -192,7 +192,7 @@ export class App {
       else await agent.close();
     }
     // Sessions whose agent did not keep running are idle now.
-    for (const s of this.store.listSessions({ view: 'active' })) {
+    for (const s of this.store.listSessions({ view: 'all' })) {
       if (!this.runtime.hasAgent(s.id) && (s.status === 'running' || s.status === 'waiting' || (s.status === 'background' || s.status === 'ci'))) this.runtime.recover(s.id);
     }
     this.purgeTrash();
@@ -329,10 +329,22 @@ export class App {
   }
 
   private async afterTurn(s: SessionRecord, outcome: string, question?: string) {
+    const latest = this.store.getSession(s.id);
+    if (latest && latest.status !== 'settled' && !latest.unread && !this.notifications.viewing(s.id)) {
+      this.store.updateSession(s.id, { unread: true });
+      this.changed('sessions', s.id);
+    }
     if (!s.projectId) await commitAll(this.homeProjectPath, `After a turn in "${s.title}"`).catch(() => false);
     // A question asked in plain text, not through the agent's question tool, needs you too.
     if (question) await this.notify(s, question, 'question');
     else await this.notify(s, outcome === 'completed' ? 'Finished' : `Turn ${outcome}`, 'turnEnded', { needsYou: outcome === 'failed' });
+  }
+
+  /** A device opened the session. */
+  viewed(sessionId: string): void {
+    if (!this.store.getSession(sessionId)?.unread) return;
+    this.store.updateSession(sessionId, { unread: false });
+    this.changed('sessions', sessionId);
   }
 
   private async notify(s: Session, body: string, kind: NotificationKind, { needsYou = kind !== 'turnEnded', reply }: { needsYou?: boolean; reply?: QuickReply } = {}) {

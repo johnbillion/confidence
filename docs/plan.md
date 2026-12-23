@@ -459,9 +459,9 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] App: a session settled from its menu collapses out of the Active list on the home screen, and one unsettled from its menu grows into it
 1. [x] App: a session's menu has New session, which opens the start screen with that session's project preselected
 1. [x] Deep links to sessions: a `confidence://session?server=<server id>&id=<session id>` link opens a session in the app. `sessions.get` returns the link, so agents can hand it out, and a session's menu has Copy link. A link for a server the phone isn't paired with says so; with only one server paired, any link opens on it, since a server added by address may have a different key
-1. Tracked in [Add unread state, mark unread, and snoozing for unsettled sessions](https://github.com/johnbillion/confidence/issues/81).
-1. Tracked in [Add unread state, mark unread, and snoozing for unsettled sessions](https://github.com/johnbillion/confidence/issues/81).
-1. Tracked in [Add unread state, mark unread, and snoozing for unsettled sessions](https://github.com/johnbillion/confidence/issues/81).
+1. [x] Unsettled sessions show whether they are read or unread ([#81](https://github.com/johnbillion/confidence/issues/81)). The server marks a session `unread` when a turn ends while no device in use has it on screen (from presence), and read when a device starts showing it. Opening a session also sends `sessions.unread` with `unread: false`, so opening it offline counts. Unread rows have a dot before a bolder title
+1. [x] Mark an unsettled session as unread from its menu, with Undo (`sessions.unread`); Mark as read takes its place on an unread one, without Undo
+1. [x] Snooze an unsettled session until a chosen date and time (`sessions.snooze`, reversible): Later today, Tomorrow, Next week or a picked date and time. It leaves the Active list (and the `active` view of `sessions.list`) and comes back unread at that time; the scheduler's timer wakes it, so a restart doesn't lose it. Sending a message or settling ends a snooze, and Unsnooze in the row menu ends it early. Snoozed sessions are listed under a Snoozed chip on the home screen, or a Snoozed tab in the sidebar, while there are any, with "Snoozed until …" in place of the time
 1. Tracked in [Order sessions by the user’s latest interaction](https://github.com/johnbillion/confidence/issues/82).
 
 **Fork a session**

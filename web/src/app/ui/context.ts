@@ -29,6 +29,7 @@ export type Screen =
   | { name: 'newProject' }
   | { name: 'trash' }
   | { name: 'settled' }
+  | { name: 'snoozed' }
   | { name: 'settings' }
   | { name: 'undoHistory' }
   | { name: 'terminal'; sessionId: string }
@@ -59,6 +60,8 @@ export function screenPath(s: Screen): string {
       return '/trash';
     case 'settled':
       return '/settled';
+    case 'snoozed':
+      return '/snoozed';
     case 'settings':
       return '/settings';
     case 'undoHistory':
@@ -102,6 +105,8 @@ export function parsePath(address: string): Screen {
       return { name: 'trash' };
     case 'settled':
       return { name: 'settled' };
+    case 'snoozed':
+      return { name: 'snoozed' };
     case 'settings':
       return { name: 'settings' };
     case 'undo':

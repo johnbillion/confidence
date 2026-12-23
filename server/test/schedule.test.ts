@@ -134,6 +134,33 @@ async function started(s: Awaited<ReturnType<typeof startServer>>, phone: Awaite
   return sessionId;
 }
 
+test('a snoozed session comes back unread at its time, and a message or settling ends a snooze early', () =>
+  withServer(async (s, clock) => {
+    const phone = await s.device();
+    const sessionId = await started(s, phone);
+    await waitUntil(() => s.app.store.getSession(sessionId)?.unread === true);
+    await phone.run('sessions.unread', { sessionId, unread: false });
+    await phone.run('sessions.snooze', { sessionId, until: clock.now() + HOUR });
+    const active = () => s.app.store.listSessions({ view: 'active' }).some((x) => x.id === sessionId);
+    assert.equal(active(), false);
+    clock.advance(HOUR - 1000);
+    assert.ok(s.app.store.getSession(sessionId)!.snoozedUntil);
+    clock.advance(1000);
+    const woken = s.app.store.getSession(sessionId)!;
+    assert.equal(woken.snoozedUntil, undefined);
+    assert.equal(woken.unread, true);
+    assert.equal(active(), true);
+
+    await phone.run('sessions.snooze', { sessionId, until: clock.now() + HOUR });
+    await phone.run('sessions.send', { sessionId, messageId: newId('m-'), text: 'more' });
+    assert.equal(s.app.store.getSession(sessionId)!.snoozedUntil, undefined);
+    await waitUntil(() => s.app.store.getSession(sessionId)?.status === 'idle');
+    await phone.run('sessions.snooze', { sessionId, until: clock.now() + HOUR });
+    await phone.run('sessions.settle', { sessionId });
+    assert.equal(s.app.store.getSession(sessionId)!.snoozedUntil, undefined);
+    await assert.rejects(phone.run('sessions.snooze', { sessionId, until: clock.now() + HOUR }), /unsettled/);
+  }));
+
 const userMessages = (s: Awaited<ReturnType<typeof startServer>>, sessionId: string) => s.app.events.read(sessionId, 0).filter((e) => e.body.type === 'userMessage').length;
 
 test('a session that waits for another to be settled starts when it is, and reopening that one changes nothing', () =>

@@ -345,7 +345,7 @@ export const handlers: Handlers = {
     if (!text.trim() && !files.length) throw invalid('The message is empty');
     const saved = saveAttachments(app.attachmentsPath, sessionId, files);
     const delivery = await app.runtime.send(sessionId, text, messageId, saved, queue ?? false);
-    app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now() });
+    app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now(), snoozedUntil: null });
     app.changed('sessions', sessionId);
     return { output: { delivery } };
   },
@@ -413,9 +413,37 @@ export const handlers: Handlers = {
     return { output, undo: { input: { sessionId, pinned: !!session.pinned }, description: `${pinned ? 'Pinned' : 'Unpinned'} "${session.title}"` } };
   },
 
+  'sessions.unread': ({ sessionId, unread }, { app }) => {
+    const s = requireSession(app, sessionId);
+    if (unread && s.trashedAt) throw invalid('Restore this session before marking it unread.');
+    if (unread && (s.status === 'settled' || s.status === 'scheduled')) throw invalid('Only an unsettled session can be marked unread.');
+    app.store.updateSession(sessionId, { unread });
+    app.changed('sessions', sessionId);
+    const output = { session: app.sessionView(requireSession(app, sessionId)) };
+    // Opening a session marks it read, which shouldn't leave an Undo behind.
+    if (!unread || s.unread) return { output };
+    return { output, undo: { input: { sessionId, unread: false }, description: `Marked "${s.title}" unread` } };
+  },
+
+  'sessions.snooze': ({ sessionId, until }, { app }) => {
+    const s = requireSession(app, sessionId);
+    if (until !== undefined) {
+      if (s.trashedAt) throw invalid('Restore this session before snoozing it.');
+      if (s.status === 'settled' || s.status === 'scheduled') throw invalid('Only an unsettled session can be snoozed.');
+      if (until <= app.clock.now()) throw invalid('Pick a time in the future.');
+    }
+    app.store.updateSession(sessionId, { snoozedUntil: until ?? null });
+    app.changed('sessions', sessionId);
+    const output = { session: app.sessionView(requireSession(app, sessionId)) };
+    if (s.snoozedUntil === until) return { output };
+    const undoInput = s.snoozedUntil !== undefined ? { sessionId, until: s.snoozedUntil } : { sessionId };
+    return { output, undo: { input: undoInput, description: until !== undefined ? `Snoozed "${s.title}"` : `Unsnoozed "${s.title}"` } };
+  },
+
   'sessions.settle': async ({ sessionId }, { app, caller }) => {
     const s = requireSession(app, sessionId);
     if (s.status === 'scheduled') throw invalid(NOT_STARTED);
+    if (s.snoozedUntil !== undefined) app.store.updateSession(sessionId, { snoozedUntil: null });
     await app.runtime.settle(sessionId, caller.kind === 'agent' && caller.sessionId === sessionId);
     const output = { session: app.sessionView(requireSession(app, sessionId)) };
     // Undoing a settle of an already settled session would wrongly reopen it.

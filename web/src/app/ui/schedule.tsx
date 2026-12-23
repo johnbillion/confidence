@@ -145,11 +145,11 @@ export function describeChoice(c: ScheduleChoice, target: SettleTarget = 'gone')
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const dateValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const timeValue = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const dateValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const timeValue = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 /** `date` and `time` from the inputs, in local time. */
-function fromInputs(date: string, time: string): number | null {
+export function fromInputs(date: string, time: string): number | null {
   const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   const tm = /^(\d{2}):(\d{2})/.exec(time);
   if (!dm || !tm) return null;

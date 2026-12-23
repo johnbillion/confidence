@@ -25,6 +25,8 @@ interface SessionRow {
   last_activity_at: number;
   last_interacted_at: number;
   pinned: number;
+  unread: number;
+  snoozed_until: number | null;
   last_sequence: number;
   forked_from: string | null;
   trashed_at: number | null;
@@ -128,7 +130,9 @@ export class Store {
       needsReplay: r.needs_replay === 1,
       titleSource: r.title_source,
       pinned: r.pinned === 1,
+      unread: r.unread === 1,
     };
+    if (r.snoozed_until != null) s.snoozedUntil = r.snoozed_until;
     if (r.project_id) s.projectId = r.project_id;
     if (r.next_config) s.nextConfig = JSON.parse(r.next_config) as AgentConfig;
     if (r.forked_from) s.forkedFrom = JSON.parse(r.forked_from) as ForkInfo;
@@ -147,6 +151,12 @@ export class Store {
     return rows.map((r) => this.session(r));
   }
 
+  /** Sessions outside the trash that are snoozed. */
+  snoozedSessions(): SessionRecord[] {
+    const rows = this.db.prepare('SELECT * FROM sessions WHERE snoozed_until IS NOT NULL AND trashed_at IS NULL').all() as unknown as SessionRow[];
+    return rows.map((r) => this.session(r));
+  }
+
   getSession(id: string): SessionRecord | undefined {
     const r = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined;
     return r && this.session(r);
@@ -157,7 +167,7 @@ export class Store {
     const args: (string | number)[] = [];
     if (filter.view === 'trash') where.push('trashed_at IS NOT NULL');
     else where.push('trashed_at IS NULL');
-    if (filter.view === 'active') where.push("status != 'settled'");
+    if (filter.view === 'active') where.push("status != 'settled' AND snoozed_until IS NULL");
     if (filter.projectId) {
       where.push('project_id = ?');
       args.push(filter.projectId);
@@ -219,6 +229,8 @@ export class Store {
       lastActivityAt?: number;
       lastInteractedAt?: number;
       pinned?: boolean;
+      unread?: boolean;
+      snoozedUntil?: number | null;
       trashedAt?: number | null;
       native?: NativeState | null;
       needsReplay?: boolean;
@@ -233,6 +245,8 @@ export class Store {
       args.push(v);
     };
     if (f.pinned !== undefined) put('pinned', f.pinned ? 1 : 0);
+    if (f.unread !== undefined) put('unread', f.unread ? 1 : 0);
+    if (f.snoozedUntil !== undefined) put('snoozed_until', f.snoozedUntil);
     if (f.title !== undefined) put('title', f.title);
     if (f.titleSource !== undefined) put('title_source', f.titleSource);
     if (f.status !== undefined) put('status', f.status);

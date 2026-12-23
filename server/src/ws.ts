@@ -221,7 +221,9 @@ export class Hub {
         c.send({ type: 'pong', nonce: msg.nonce });
         return;
       case 'presence':
-        if (c.caller.kind === 'device') this.app.notifications.setPresence(c.caller.deviceId, msg.active, msg.sessionId);
+        if (c.caller.kind === 'device') {
+          if (this.app.notifications.setPresence(c.caller.deviceId, msg.active, msg.sessionId)) this.app.viewed(msg.sessionId!);
+        }
         return;
       case 'command': {
         const result = await this.app.dispatcher.dispatch(c.caller, msg.commandId, msg.op, msg.input);

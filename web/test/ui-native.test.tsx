@@ -146,8 +146,12 @@ await run(
     await eventually(() => assert.equal(t.server.sessions.size, 1));
     fireEvent.click(byTestId('back'));
     const row = await eventually(() => byTestId('session-row'));
+    const [id, s] = [...t.server.sessions][0]!;
+    t.server.sessions.set(id, { ...s, unread: false });
+    t.server.announceChanged('sessions');
+    await eventually(() => assert.equal(t.hub.state.servers[0]!.sessions[0]!.unread, false));
     fireEvent.contextMenu(row);
-    await eventually(() => assert.deepEqual(platform.menus, [['Pin', 'Settle', 'Delete', 'New session', 'Copy link']]));
+    await eventually(() => assert.deepEqual(platform.menus, [['Pin', 'Mark as unread', 'Snooze…', 'Settle', 'Delete', 'New session', 'Copy link']]));
     gone('context-menu');
     fireEvent.click(byTestId('row-menu'));
     await eventually(() => assert.equal(platform.menus.length, 2));

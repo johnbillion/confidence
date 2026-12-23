@@ -227,6 +227,10 @@ export type Session = {
   activity?: string;
   /** Pinned sessions stay above unpinned sessions in lists. */
   pinned?: boolean;
+  /** A turn ended since the session was last opened, or it was marked unread. */
+  unread?: boolean;
+  /** Set while the session is snoozed. It is out of the active list until then, and comes back unread. */
+  snoozedUntil?: number;
   lastSequence: number;
   forkedFrom?: ForkInfo;
   /** Set while a scheduled or repeating prompt waits to be sent. Schedules of sessions in the trash wait until the session is restored. */
@@ -235,7 +239,7 @@ export type Session = {
   purgeAt?: number;
 };
 
-/** `active` lists running, waiting and unsettled sessions across projects, newest user interaction first. */
+/** `active` lists running, waiting and unsettled sessions across projects that aren't snoozed, newest user interaction first. */
 export type SessionView = "active" | "all" | "trash";
 
 /** A file sent with a message. At most 10 files and 10 MB in total per message. */
@@ -929,6 +933,25 @@ export type SessionsPinOutput = {
   session: Session;
 };
 
+export type SessionsUnreadInput = {
+  sessionId: string;
+  unread: boolean;
+};
+
+export type SessionsUnreadOutput = {
+  session: Session;
+};
+
+export type SessionsSnoozeInput = {
+  sessionId: string;
+  /** Milliseconds since the epoch. Must be in the future. */
+  until?: number;
+};
+
+export type SessionsSnoozeOutput = {
+  session: Session;
+};
+
 export type SessionsSettleInput = {
   sessionId: string;
 };
@@ -1168,6 +1191,8 @@ export interface OperationMap {
   "sessions.rename": { input: SessionsRenameInput; output: SessionsRenameOutput };
   "sessions.schedule": { input: SessionsScheduleInput; output: SessionsScheduleOutput };
   "sessions.pin": { input: SessionsPinInput; output: SessionsPinOutput };
+  "sessions.unread": { input: SessionsUnreadInput; output: SessionsUnreadOutput };
+  "sessions.snooze": { input: SessionsSnoozeInput; output: SessionsSnoozeOutput };
   "sessions.settle": { input: SessionsSettleInput; output: SessionsSettleOutput };
   "sessions.reopen": { input: SessionsReopenInput; output: SessionsReopenOutput };
   "sessions.delete": { input: SessionsDeleteInput; output: SessionsDeleteOutput };
@@ -1235,6 +1260,8 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.rename": {"name":"sessions.rename","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.rename","description":"Change a session's title.","inputType":"SessionsRenameInput","outputType":"SessionsRenameOutput"},
   "sessions.schedule": {"name":"sessions.schedule","kind":"reversible","agent":"ask","setting":false,"undo":"sessions.schedule","description":"Set, change or clear a session's schedule. Without `schedule` it clears the schedule, which stops a repeat; a session that has not started yet can't lose its schedule, so delete it to cancel it. Without `prompt` the scheduled prompt stays the same. Only a session that has not started yet can start a new session for each run.","inputType":"SessionsScheduleInput","outputType":"SessionsScheduleOutput"},
   "sessions.pin": {"name":"sessions.pin","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.pin","description":"Pin or unpin a session in session lists. Pinning syncs across clients.","inputType":"SessionsPinInput","outputType":"SessionsPinOutput"},
+  "sessions.unread": {"name":"sessions.unread","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.unread","description":"Mark a session read or unread. A session becomes unread when a turn ends while no device has it open, and read when a device opens it. Only marking a session unread offers Undo.","inputType":"SessionsUnreadInput","outputType":"SessionsUnreadOutput"},
+  "sessions.snooze": {"name":"sessions.snooze","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.snooze","description":"Snooze an unsettled session until a time, or wake it now without `until`. A snoozed session leaves the active list and comes back as unread at that time. Sending a message or settling the session ends the snooze.","inputType":"SessionsSnoozeInput","outputType":"SessionsSnoozeOutput"},
   "sessions.settle": {"name":"sessions.settle","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.reopen","description":"Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it. Agents may settle only their own session; the session is settled at once, and the agent stops when its current turn ends.","inputType":"SessionsSettleInput","outputType":"SessionsSettleOutput"},
   "sessions.reopen": {"name":"sessions.reopen","kind":"reversible","agent":"deny","setting":false,"undo":"sessions.settle","description":"Reopen a settled session without sending a message. The agent starts again with the next message; terminals closed by settling stay closed.","inputType":"SessionsReopenInput","outputType":"SessionsReopenOutput"},
   "sessions.delete": {"name":"sessions.delete","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.restore","description":"Move a session to the trash. The trash empties after 30 days.","inputType":"SessionsDeleteInput","outputType":"SessionsDeleteOutput"},
@@ -1887,6 +1914,14 @@ export const schemaTypes: Record<string, unknown> = {
         "type": "boolean",
         "description": "Pinned sessions stay above unpinned sessions in lists."
       },
+      "unread": {
+        "type": "boolean",
+        "description": "A turn ended since the session was last opened, or it was marked unread."
+      },
+      "snoozedUntil": {
+        "type": "integer",
+        "description": "Set while the session is snoozed. It is out of the active list until then, and comes back unread."
+      },
       "lastSequence": {
         "type": "integer"
       },
@@ -1916,7 +1951,7 @@ export const schemaTypes: Record<string, unknown> = {
   },
   "SessionView": {
     "type": "string",
-    "description": "`active` lists running, waiting and unsettled sessions across projects, newest user interaction first.",
+    "description": "`active` lists running, waiting and unsettled sessions across projects that aren't snoozed, newest user interaction first.",
     "enum": [
       "active",
       "all",
@@ -4093,6 +4128,58 @@ export const schemaTypes: Record<string, unknown> = {
     ]
   },
   "SessionsPinOutput": {
+    "type": "object",
+    "properties": {
+      "session": {
+        "$ref": "#/$defs/Session"
+      }
+    },
+    "required": [
+      "session"
+    ]
+  },
+  "SessionsUnreadInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "unread": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "sessionId",
+      "unread"
+    ]
+  },
+  "SessionsUnreadOutput": {
+    "type": "object",
+    "properties": {
+      "session": {
+        "$ref": "#/$defs/Session"
+      }
+    },
+    "required": [
+      "session"
+    ]
+  },
+  "SessionsSnoozeInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "until": {
+        "type": "integer",
+        "description": "Milliseconds since the epoch. Must be in the future."
+      }
+    },
+    "required": [
+      "sessionId"
+    ]
+  },
+  "SessionsSnoozeOutput": {
     "type": "object",
     "properties": {
       "session": {

@@ -23,7 +23,7 @@ import {
   type UndoEntry,
   type WorkflowWatch,
 } from './protocol.ts';
-import type { Clock, Socket, Transport, TransportListener } from './platform.ts';
+import type { Cancellable, Clock, Socket, Transport, TransportListener } from './platform.ts';
 import { sessionLinkText } from './links.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -91,6 +91,7 @@ export class FakeServer implements Transport {
   private readonly receipts = new Map<string, ResultMessage>();
   private readonly undoEntries = new Map<string, { entry: UndoEntry; op: string; input: Input }>();
   private heldResults: [FakeConn, ServerMessage][] = [];
+  private readonly snoozeTimers = new Map<string, Cancellable>();
   private counter = 0;
   private respondFlag = true;
   /** The fake Codex account's weekly usage, which tests change to see the clients refresh it. */
@@ -218,7 +219,13 @@ export class FakeServer implements Transport {
         return;
       case 'presence':
         this.presence.push(m);
+        const opened = m.active && !!m.sessionId && !(c.presence?.active && c.presence.sessionId === m.sessionId);
         c.presence = { active: m.active, sessionId: m.sessionId, since: c.presence?.active && m.active ? c.presence.since : this.clock.now() };
+        const seen = opened ? this.sessions.get(m.sessionId!) : undefined;
+        if (seen?.unread) {
+          this.sessions.set(seen.id, { ...seen, unread: false });
+          this.announceChanged('sessions');
+        }
         return;
       default:
         return;
@@ -340,14 +347,18 @@ export class FakeServer implements Transport {
     if (text.startsWith('limit:')) {
       const usageLimit = { period: 'periodic' as const, resetsAt: this.clock.now() + FAKE_RESET_MS };
       this.emit(sessionId, { type: 'turnEnded', turnId: `turn-${messageId}`, outcome: 'failed', error: "You've hit your usage limit", usageLimit });
-      this.sessions.set(sessionId, { ...this.session(sessionId), status: 'error' });
+      this.sessions.set(sessionId, { ...this.session(sessionId), status: 'error', unread: !this.viewing(sessionId) });
       this.notify(sessionId, 'Failed', 'turnEnded');
       return;
     }
     this.emit(sessionId, { type: 'message', itemId: `m-${messageId}`, text: `You said: ${text}` });
     this.emit(sessionId, { type: 'turnEnded', turnId: `turn-${messageId}`, outcome: 'completed' });
-    this.sessions.set(sessionId, { ...this.session(sessionId), status: 'idle' });
+    this.sessions.set(sessionId, { ...this.session(sessionId), status: 'idle', unread: !this.viewing(sessionId) });
     this.notify(sessionId, 'Finished', 'turnEnded');
+  }
+
+  private viewing(sessionId: string): boolean {
+    return this.connections.some((c) => c.presence?.active && c.presence.sessionId === sessionId);
   }
 
   private toSchedule(i: ScheduleInput, prompt: string, repeat: ScheduleRepeat): Schedule {
@@ -515,7 +526,8 @@ export class FakeServer implements Transport {
       }
       case 'sessions.send': {
         const x = this.session(req('sessionId'));
-        this.sessions.set(x.id, { ...x, status: 'running', lastInteractedAt: now });
+        const { snoozedUntil: _, ...awake } = x;
+        this.sessions.set(x.id, { ...awake, status: 'running', lastInteractedAt: now });
         this.turn(x.id, req('messageId'), req('text'), i);
         this.announceChanged('sessions');
         return [{ delivery: 'started' }, null];
@@ -581,11 +593,46 @@ export class FakeServer implements Transport {
         this.sessions.set(x.id, updated);
         return [{ session: updated }, !!x.pinned === pinned ? null : [{ sessionId: x.id, pinned: !!x.pinned }, pinned ? 'Pinned' : 'Unpinned']];
       }
+      case 'sessions.unread': {
+        const x = this.session(req('sessionId'));
+        const unread = i.unread === true;
+        if (unread && (x.trashedAt !== undefined || x.status === 'settled' || x.status === 'scheduled')) throw new OpFail('invalid_input', 'Only an unsettled session can be marked unread');
+        const updated = { ...x, unread };
+        this.sessions.set(x.id, updated);
+        return [{ session: updated }, !unread || x.unread ? null : [{ sessionId: x.id, unread: false }, `Marked ${x.title} unread`]];
+      }
+      case 'sessions.snooze': {
+        const x = this.session(req('sessionId'));
+        const until = typeof i.until === 'number' ? i.until : undefined;
+        if (until !== undefined) {
+          if (x.trashedAt !== undefined || x.status === 'settled' || x.status === 'scheduled') throw new OpFail('invalid_input', 'Only an unsettled session can be snoozed');
+          if (until <= now) throw new OpFail('invalid_input', 'Pick a time in the future');
+        }
+        // Cancelled when the snooze changes, so a test on the real clock isn't held open by it.
+        this.snoozeTimers.get(x.id)?.cancel();
+        this.snoozeTimers.delete(x.id);
+        if (until !== undefined) {
+          this.snoozeTimers.set(x.id, this.clock.schedule(until - now, () => {
+            this.snoozeTimers.delete(x.id);
+            const s = this.sessions.get(x.id);
+            if (s?.snoozedUntil !== until) return;
+            const { snoozedUntil: _, ...woken } = s;
+            this.sessions.set(x.id, { ...woken, unread: true });
+            this.announceChanged('sessions');
+          }));
+        }
+        const { snoozedUntil: before, ...rest } = x;
+        const updated = until === undefined ? rest : { ...rest, snoozedUntil: until };
+        this.sessions.set(x.id, updated);
+        if (before === until) return [{ session: updated }, null];
+        return [{ session: updated }, [before !== undefined ? { sessionId: x.id, until: before } : { sessionId: x.id }, until !== undefined ? `Snoozed ${x.title}` : `Unsnoozed ${x.title}`]];
+      }
       case 'sessions.settle': {
         const x = this.session(req('sessionId'));
         if (x.status === 'scheduled') throw new OpFail('invalid_input', "This session hasn't started yet");
         if (x.status === 'settled') return [{ session: x }, null];
-        this.sessions.set(x.id, { ...x, status: 'settled' });
+        const { snoozedUntil: _, ...awake } = x;
+        this.sessions.set(x.id, { ...awake, status: 'settled' });
         this.emit(x.id, { type: 'settled' });
         for (const w of [...this.sessions.values()]) if (w.schedule?.afterSettled === x.id) this.runWaiting(w.id);
         return [{ session: this.sessions.get(x.id) }, [{ sessionId: x.id }, `Settled ${x.title}`]];
@@ -665,6 +712,8 @@ export class FakeServer implements Transport {
         this.apply(u.op, u.input);
         const entry = { ...u.entry, undone: true };
         this.undoEntries.set(id, { ...u, entry });
+        // As the real server, whose handlers announce what they change.
+        if (u.op.startsWith('sessions.')) this.announceChanged('sessions');
         return [{ entry }, null];
       }
       case 'server.pair': {

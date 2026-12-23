@@ -510,8 +510,22 @@ export class Hub {
   private publishNow() {
     const servers: ServerState[] = [...this.engines.values()].map((e) => {
       const items = this.outbox.all(e.serverKey);
-      const pins = new Map(items.filter(i => i.op === 'sessions.pin' && (i.status === 'queued' || i.status === 'sending')).map(i => [i.input.sessionId, i.input.pinned === true]));
-      const sessions = this.cache.sessions(e.serverKey).map(s => pins.has(s.id) ? { ...s, pinned: pins.get(s.id)! } : s);
+      // Queued changes show at once, so they work offline.
+      const pending = (op: string) => items.filter((i) => i.op === op && (i.status === 'queued' || i.status === 'sending'));
+      const pins = new Map(pending('sessions.pin').map((i) => [i.input.sessionId, i.input.pinned === true]));
+      const unread = new Map(pending('sessions.unread').map((i) => [i.input.sessionId, i.input.unread === true]));
+      const snoozes = new Map(pending('sessions.snooze').map((i) => [i.input.sessionId, typeof i.input.until === 'number' ? i.input.until : undefined]));
+      const sessions = this.cache.sessions(e.serverKey).map((s) => {
+        let x = s;
+        if (pins.has(s.id)) x = { ...x, pinned: pins.get(s.id)! };
+        if (unread.has(s.id)) x = { ...x, unread: unread.get(s.id)! };
+        if (snoozes.has(s.id)) {
+          const { snoozedUntil: _, ...rest } = x;
+          const until = snoozes.get(s.id);
+          x = until === undefined ? rest : { ...rest, snoozedUntil: until };
+        }
+        return x;
+      });
       const known = new Set(sessions.map((s) => s.id));
       const drafts = items
         .filter((i) => i.op === 'sessions.create' && i.status !== 'sent')
@@ -994,6 +1008,8 @@ export class Hub {
     if (!counts) this.open.set(e.serverKey, (counts = new Map()));
     counts.set(sessionId, (counts.get(sessionId) ?? 0) + 1);
     e.subscribe(sessionId);
+    // Presence marks it read on the server too; the command covers opening it offline.
+    if (this.cache.sessions(e.serverKey).find((s) => s.id === sessionId)?.unread) this.perform('sessions.unread', { sessionId, unread: false }, e.serverKey);
     this.publishNow();
     this.reportPresence();
   }

@@ -6,15 +6,24 @@ import { ago, ConnectionBanner, copyText, Dialog, IconButton, Menu, opLabel, Ren
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
+import { describeTime } from './schedule.tsx';
+import { SnoozeDialog } from './snooze.tsx';
 import { UsageBar } from './usage-bar.tsx';
 import { ViewSwitch } from './view-switch.tsx';
 
 /** Stable ordering: agent output never moves a session above the user's last interaction. */
 export const interactionOrder = (a: Session, b: Session) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
 
-/** Sessions that need attention, ordered by user interaction. */
+/** Sessions that need attention, ordered by user interaction. Snoozed ones are left out until they wake. */
 export const activeSessions = (server: ServerState) =>
-  server.sessions.filter((s) => s.trashedAt === undefined && s.status !== 'settled').sort(interactionOrder);
+  server.sessions.filter((s) => s.trashedAt === undefined && s.status !== 'settled' && s.snoozedUntil === undefined).sort(interactionOrder);
+
+/** Snoozed sessions, the next to wake first. */
+export const snoozedSessions = (server: ServerState) =>
+  server.sessions.filter((s) => s.trashedAt === undefined && s.status !== 'settled' && s.snoozedUntil !== undefined).sort((a, b) => a.snoozedUntil! - b.snoozedUntil! || interactionOrder(a, b));
+
+/** Only unsettled sessions show as unread. */
+export const showsUnread = (s: Session) => !!s.unread && s.status !== 'settled' && s.status !== 'scheduled' && s.trashedAt === undefined;
 
 export const settledSessions = (server: ServerState) =>
   server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'settled').sort(interactionOrder);
@@ -139,8 +148,6 @@ export function Sidebar() {
   const actions = useActions();
   const layout = useLayout();
   const hub = useHub();
-  const showSettled = state.prefs.get('sessionList') === 'settled';
-  const setShowSettled = (settled: boolean) => hub.setPref('sessionList', settled ? 'settled' : 'active');
   const [filterId, setFilterId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<Project | null>(null);
   const server = currentServer(state);
@@ -151,7 +158,13 @@ export function Sidebar() {
   const matches = (s: Session) => !filter || inProject(s, filter);
   const active = activeSessions(server).filter(matches);
   const settled = settledSessions(server).filter(matches);
-  const shown = showSettled ? settled : active;
+  const snoozed = snoozedSessions(server).filter(matches);
+  const pref = state.prefs.get('sessionList');
+  // The Snoozed tab is there only while something is snoozed.
+  const list = pref === 'settled' ? 'settled' : pref === 'snoozed' && snoozed.length > 0 ? 'snoozed' : 'active';
+  const showSettled = list === 'settled';
+  const setList = (l: 'active' | 'settled' | 'snoozed') => hub.setPref('sessionList', l);
+  const shown = list === 'settled' ? settled : list === 'snoozed' ? snoozed : active;
   const top = layout.top;
   const empty = showSettled ? 'No settled sessions.' : 'Nothing running or waiting.';
   return (
@@ -188,10 +201,15 @@ export function Sidebar() {
           </div>
         )}
         <div class="segmented" role="tablist">
-          <button type="button" role="tab" aria-selected={!showSettled} class={showSettled ? '' : 'selected'} data-testid="show-active" onClick={() => setShowSettled(false)}>
+          <button type="button" role="tab" aria-selected={list === 'active'} class={list === 'active' ? 'selected' : ''} data-testid="show-active" onClick={() => setList('active')}>
             Active · {active.length}
           </button>
-          <button type="button" role="tab" aria-selected={showSettled} class={showSettled ? 'selected' : ''} data-testid="open-settled" onClick={() => setShowSettled(true)}>
+          {snoozed.length > 0 && (
+            <button type="button" role="tab" aria-selected={list === 'snoozed'} class={list === 'snoozed' ? 'selected' : ''} data-testid="open-snoozed" onClick={() => setList('snoozed')}>
+              Snoozed · {snoozed.length}
+            </button>
+          )}
+          <button type="button" role="tab" aria-selected={showSettled} class={showSettled ? 'selected' : ''} data-testid="open-settled" onClick={() => setList('settled')}>
             Settled · {settled.length}
           </button>
         </div>
@@ -203,7 +221,7 @@ export function Sidebar() {
               s={s}
               server={server}
               showProject={!filter}
-              playsRowMotion={!showSettled}
+              playsRowMotion={list === 'active'}
               selected={top.name === 'session' && top.sessionId === s.id}
             />
           ))}
@@ -245,6 +263,7 @@ export function HomeScreen() {
   const server = currentServer(state);
   if (!server) return null;
   const active = activeSessions(server);
+  const snoozed = snoozedSessions(server).length;
   const projects = sortedProjects(server);
   return (
     <div class="screen">
@@ -257,6 +276,11 @@ export function HomeScreen() {
         <FailedActions server={server} />
         <div class="filter-chips">
           <span class="filter-chip selected">Active · {active.length}</span>
+          {snoozed > 0 && (
+            <button type="button" class="filter-chip" data-testid="open-snoozed" onClick={() => nav.go({ name: 'snoozed' })}>
+              Snoozed · {snoozed}
+            </button>
+          )}
           <button type="button" class="filter-chip" data-testid="open-settled" onClick={() => nav.go({ name: 'settled' })}>
             Settled · {settledSessions(server).length}
           </button>
@@ -317,6 +341,28 @@ export function SettledScreen() {
   );
 }
 
+/** Snoozed sessions, the next to wake first. */
+export function SnoozedScreen() {
+  const state = useAppState();
+  const server = currentServer(state);
+  if (!server) return null;
+  const snoozed = snoozedSessions(server);
+  return (
+    <div class="screen">
+      <TopBar title="Snoozed" back />
+      <ConnectionBanner server={server} />
+      <main class="content">
+        {snoozed.length === 0 && <p class="empty-card">No snoozed sessions.</p>}
+        <div class="list cards">
+          {snoozed.map((s) => (
+            <SwipeableSessionRow key={s.id} s={s} server={server} />
+          ))}
+        </div>
+      </main>
+    </div>
+  );
+}
+
 /** Actions the server refused (for example adding a folder that is already a project), with Retry and Dismiss. */
 export function FailedActions({ server }: { server: ServerState }) {
   const hub = useHub();
@@ -350,6 +396,8 @@ function rowMenu(
   actions: ReturnType<typeof useActions>,
   nav: ReturnType<typeof useNav>,
   askSettle: ReturnType<typeof useSettleConfirm>['ask'],
+  askSnooze: () => void,
+  markRead: () => void,
   discard?: () => void,
 ) {
   const items = [];
@@ -359,6 +407,12 @@ function rowMenu(
     );
   if (known) {
     items.push({ label: s.pinned ? 'Unpin' : 'Pin', testid: 'row-pin', onClick: () => actions.run('sessions.pin', { sessionId: s.id, pinned: !s.pinned }, s.pinned ? 'Unpinned' : 'Pinned', server.key) });
+    if (s.status !== 'settled' && s.status !== 'scheduled') {
+      if (showsUnread(s)) items.push({ label: 'Mark as read', testid: 'row-mark-read', onClick: markRead });
+      else items.push({ label: 'Mark as unread', testid: 'row-mark-unread', onClick: () => actions.run('sessions.unread', { sessionId: s.id, unread: true }, 'Marked as unread', server.key) });
+      if (s.snoozedUntil !== undefined) items.push({ label: 'Unsnooze', testid: 'row-unsnooze', onClick: () => actions.run('sessions.snooze', { sessionId: s.id }, 'Unsnoozed', server.key) });
+      else items.push({ label: 'Snooze…', testid: 'row-snooze', onClick: askSnooze });
+    }
     if (s.status === 'settled') items.push({ label: 'Unsettle', testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) });
     else if (s.status !== 'scheduled') items.push({ label: 'Settle', testid: 'row-settle', onClick: settle });
     items.push({ label: 'Delete', testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) });
@@ -392,6 +446,7 @@ export function SessionRow({
   const hub = useHub();
   const state = useAppState();
   const [discarding, setDiscarding] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
   const navigation = useNav();
   const inSidebar = useContext(SidebarContext);
   const nav = { ...navigation, go: inSidebar ? navigation.show : navigation.go };
@@ -401,22 +456,32 @@ export function SessionRow({
   const draft = server.draftIds.has(s.id);
   const unsent = server.sessionDrafts.get(s.id);
   const messageDraft = !!state.prefs.get(messageDraftKey(server.key, s.id))?.trim() || decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, s.id))).length > 0;
-  const rowTime = unsent ? 'Draft' : `${ago(s.lastActivityAt)}${messageDraft ? ' · Draft' : ''}`;
   const known = s.trashedAt === undefined && !draft && !unsent;
+  const snoozedTill = known && s.status !== 'settled' && s.snoozedUntil !== undefined ? `Snoozed until ${describeTime(s.snoozedUntil)}` : null;
+  const rowTime = unsent ? 'Draft' : `${snoozedTill ?? ago(s.lastActivityAt)}${messageDraft ? ' · Draft' : ''}`;
+  const unread = known && showsUnread(s);
   const open = () => nav.go(unsent ? { name: 'newSession', draftId: unsent.id, ...(unsent.projectId ? { projectId: unsent.projectId } : {}) } : { name: 'session', sessionId: s.id });
-  const items = () => rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask, unsent ? () => setDiscarding(true) : undefined);
+  // Marking read has no Undo, like opening the session.
+  const markRead = () => hub.perform('sessions.unread', { sessionId: s.id, unread: false }, server.key);
+  const snooze = (until: number) =>
+    collapses ? actions.runAfterCollapse(s.id, 'sessions.snooze', { sessionId: s.id, until }, 'Snoozed') : actions.run('sessions.snooze', { sessionId: s.id, until }, 'Snoozed', server.key);
+  const items = () => rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask, () => setSnoozing(true), markRead, unsent ? () => setDiscarding(true) : undefined);
   const context = useContextMenu(items);
   return (
     <div
-      class={`session-row tone-${statusTone(s, draft, !!unsent)}${selected ? ' selected' : ''}`}
+      class={`session-row tone-${statusTone(s, draft, !!unsent)}${selected ? ' selected' : ''}${unread ? ' unread' : ''}`}
       data-testid="session-row"
+      data-unread={unread ? 'true' : undefined}
       aria-current={selected ? 'page' : undefined}
       onContextMenu={context.onContextMenu}
     >
       <button type="button" class="session-row-main" onClick={open}>
         <StatusBlob s={s} draft={draft} unsent={!!unsent} />
         <span class="list-item-text">
-          <span class="card-title session-title">{s.pinned && <Icon name="pushPin" label="Pinned" size={14} />} {s.title}</span>
+          <span class="card-title session-title">
+            {unread && <span class="unread-dot" data-testid="unread-dot" role="img" aria-label="Unread" />}
+            {s.pinned && <Icon name="pushPin" label="Pinned" size={14} />} {s.title}
+          </span>
           <small class="meta session-sub">
             {showProject && <ProjectIcon project={p} size={14} fallback={false} />}
             {showProject ? `${p?.name ?? 'No project'} · ${rowTime}` : rowTime}
@@ -432,7 +497,8 @@ export function SessionRow({
       <Menu items={items()} trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />} />
       {context.menu}
       {settleConfirm.dialog}
-      {discarding && <Dialog title="Discard draft?" testid="discard-draft-confirm" onDismiss={() => setDiscarding(false)}
+      {snoozing && <SnoozeDialog onDismiss={() => setSnoozing(false)} onSave={snooze} />}
+      {discarding &&<Dialog title="Discard draft?" testid="discard-draft-confirm" onDismiss={() => setDiscarding(false)}
         actions={<><button type="button" class="text-button" onClick={() => setDiscarding(false)}>Cancel</button><button type="button" class="text-button danger" data-testid="confirm-discard-draft" onClick={() => { hub.discardSessionDraft(server.key, s.id); setDiscarding(false); }}>Discard</button></>}>
         <p>The unsent text and attachments in “{s.title}” will be lost.</p>
       </Dialog>}

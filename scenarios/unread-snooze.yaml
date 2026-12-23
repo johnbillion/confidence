@@ -1,0 +1,50 @@
+scenarios:
+  - id: undo.sessions.unread.online
+    title: Marking a session unread syncs and undo marks it read again
+    given: {server: {sessions: [{id: s1, title: Session}]}}
+    steps:
+      - user: {op: sessions.unread, input: {sessionId: s1, unread: true}}
+      - expect: {server: {sessions: {s1: {unread: true}}}, undoOffered: 1}
+      - user: {undo: last}
+      - expect: {server: {sessions: {s1: {unread: false}}}, undoResult: sent}
+  - id: undo.sessions.unread.offline
+    title: Undo cancels a queued mark unread before delivery
+    given: {network: offline, server: {sessions: [{id: s1, title: Session}]}}
+    steps:
+      - user: {op: sessions.unread, input: {sessionId: s1, unread: true}}
+      - expect: {outbox: [{op: sessions.unread, status: queued}]}
+      - user: {undo: last}
+      - network: online
+      - expect: {outbox: [], serverRan: [], server: {sessions: {s1: {unread: false}}}}
+  - id: unread.turn-ends-away
+    title: A turn that ends while the session isn't on screen leaves it unread
+    given: {server: {sessions: [{id: s1, title: Session}]}}
+    steps:
+      - user: {op: sessions.send, input: {sessionId: s1, messageId: m1, text: hi}}
+      - expect: {server: {sessions: {s1: {unread: true}}}}
+  - id: undo.sessions.snooze.online
+    title: Snoozing syncs, and undo wakes the session
+    given: {server: {sessions: [{id: s1, title: Session}]}}
+    steps:
+      - user: {op: sessions.snooze, input: {sessionId: s1, until: 1766192400000}}
+      - expect: {server: {sessions: {s1: {snoozedUntil: 1766192400000}}}, undoOffered: 1}
+      - user: {undo: last}
+      - expect: {server: {sessions: {s1: {snoozedUntil: null}}}, undoResult: sent}
+  - id: undo.sessions.snooze.offline
+    title: Undo cancels a queued snooze before delivery
+    given: {network: offline, server: {sessions: [{id: s1, title: Session}]}}
+    steps:
+      - user: {op: sessions.snooze, input: {sessionId: s1, until: 1766192400000}}
+      - expect: {outbox: [{op: sessions.snooze, status: queued}]}
+      - user: {undo: last}
+      - network: online
+      - expect: {outbox: [], serverRan: [], server: {sessions: {s1: {snoozedUntil: null}}}}
+  - id: snooze.wakes-unread
+    title: A snoozed session comes back unread at its time
+    given: {server: {sessions: [{id: s1, title: Session}]}}
+    steps:
+      - user: {op: sessions.snooze, input: {sessionId: s1, until: 1766192400000}}
+      - clock: {advance: 3599000}
+      - expect: {server: {sessions: {s1: {snoozedUntil: 1766192400000, unread: false}}}}
+      - clock: {advance: 1000}
+      - expect: {server: {sessions: {s1: {snoozedUntil: null, unread: true}}}}
