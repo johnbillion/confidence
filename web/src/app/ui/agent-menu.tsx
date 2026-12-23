@@ -1,3 +1,4 @@
+import { modelGroups } from '../../core/model-groups.ts';
 import type { AgentConfig, AgentConfigPatch, AgentInfo, PermissionMode } from '../../core/protocol.ts';
 import { Menu, type MenuItem } from './common.tsx';
 import { Icon } from './icons.tsx';
@@ -34,7 +35,10 @@ export function AgentMenu(props: { config: AgentConfig; pending: boolean; agents
   if (current && current.models.length) {
     items.push('divider', { label: 'Model', header: true, onClick: () => {} });
     items.push({ label: 'Default', selected: !config.model, onClick: () => onPatch({ model: '' }) });
-    for (const m of current.models) items.push({ label: m.name, selected: m.id === config.model, onClick: () => onPatch({ model: m.id }) });
+    for (const g of modelGroups(current.models)) {
+      items.push({ label: g.label, subheader: true, onClick: () => {} });
+      for (const m of g.models) items.push({ label: m.name, badges: m.tags, selected: m.id === config.model, onClick: () => onPatch({ model: m.id }) });
+    }
   }
   if (current && current.efforts.length) {
     items.push('divider', { label: 'Effort', header: true, onClick: () => {} });

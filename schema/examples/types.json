@@ -12,15 +12,18 @@
     {"agent": "codex", "model": "gpt-6", "effort": "medium", "permissions": "acceptEdits"},
     {}
   ],
+  "ModelTier": ["mostCapable", "balanced", "fast"],
   "AgentModel": [
-    {"id": "claude-opus-5-5", "name": "Opus 5.5"}
+    {"id": "claude-opus-5-5", "name": "Opus 5.5", "tier": "mostCapable"},
+    {"id": "fake-large", "name": "Fake large", "tier": "mostCapable", "tags": ["Security"]},
+    {"id": "gpt-7-preview", "name": "GPT-7 Preview"}
   ],
   "AgentInfo": [
     {
       "id": "claude",
       "name": "Claude",
       "available": true,
-      "models": [{"id": "claude-opus-5-5", "name": "Opus 5.5"}, {"id": "claude-sonnet-5-5", "name": "Sonnet 5.5"}],
+      "models": [{"id": "claude-opus-5-5", "name": "Opus 5.5", "tier": "mostCapable"}, {"id": "claude-sonnet-5-5", "name": "Sonnet 5.5", "tier": "balanced"}],
       "efforts": ["low", "medium", "high", "xhigh", "max"],
       "canSteer": true,
       "canFork": true

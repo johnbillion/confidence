@@ -4,6 +4,7 @@ import type { AgentConfig, AgentInfo, FileChange, PermissionMode, PlanEntry } fr
 import { JsonRpcProcess } from './jsonrpc.ts';
 import { allowDenyOptions, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { SERVER_VERSION } from '../config.ts';
+import { withCodexTiers } from './model-tiers.ts';
 
 const policy: Record<PermissionMode, { approvalPolicy: string; sandbox: string }> = {
   ask: { approvalPolicy: 'untrusted', sandbox: 'workspace-write' },
@@ -327,7 +328,7 @@ export const codexFactory: AgentFactory = {
           const res = await rpc.request('model/list', {}, 15000);
           const models = (res.data as { model: string; displayName: string; hidden: boolean; supportedReasoningEfforts: { reasoningEffort: string }[] }[]).filter((m) => !m.hidden);
           const efforts = [...new Set(models.flatMap((m) => m.supportedReasoningEfforts.map((e) => e.reasoningEffort)))];
-          return { ...base, available: true, models: models.map((m) => ({ id: m.model, name: m.displayName })), efforts: efforts.length ? efforts : base.efforts };
+          return { ...base, available: true, models: withCodexTiers(models.map((m) => ({ id: m.model, name: m.displayName }))), efforts: efforts.length ? efforts : base.efforts };
         } finally {
           rpc.kill();
         }

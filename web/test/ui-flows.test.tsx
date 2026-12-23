@@ -945,6 +945,43 @@ await run('a wide window shows the sidebar beside the open session', async (t) =
   }
 });
 
+await run('the model list is grouped by tier, with tags as badges', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Claude/));
+  fireEvent.click(byTestId('agent-menu'));
+  const rows = () =>
+    [...document.querySelectorAll('.menu-header, .menu-subheader, .menu-item')].map((el) => {
+      const label = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('');
+      const badges = [...el.querySelectorAll('.tag-badge')].map((b) => ` [${b.textContent}]`).join('');
+      return `${el.className.replace('menu-', '')}: ${label}${badges}`;
+    });
+  const models = () => {
+    const all = rows();
+    return all.slice(all.indexOf('header: Model'), all.indexOf('header: Effort'));
+  };
+  await eventually(() => assert.ok(rows().includes('header: Model')));
+  assert.deepEqual(models(), [
+    'header: Model',
+    'item: Default',
+    'subheader: Most capable',
+    'item: Opus [Security]',
+    'subheader: Balanced',
+    'item: Sonnet',
+    'subheader: Fast and cheap',
+    'item: Haiku',
+  ]);
+
+  // Codex's model has no tier, so it is under Other.
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Codex' }));
+  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Codex/));
+  fireEvent.click(byTestId('agent-menu'));
+  await eventually(() => assert.deepEqual(models(), ['header: Model', 'item: Default', 'subheader: Other', 'item: GPT-5']));
+
+  fireEvent.click(screen.getByRole('menuitem', { name: 'GPT-5' }));
+  await eventually(() => assert.match(byTestId('agent-menu').textContent ?? '', /Codex · GPT-5/));
+});
+
 await run('no notification for the session on screen', async (t) => {
   await startSession('approve: deploy');
   await eventually(() => byTestId('option-allow'));

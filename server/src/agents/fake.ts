@@ -206,7 +206,13 @@ export function fakeFactory(options: FakeOptions): AgentFactory {
       id: options.id,
       name: options.name,
       available: true,
-      models: [{ id: 'fake-small', name: 'Fake small' }, { id: 'fake-large', name: 'Fake large' }],
+      // One of each kind, so clients can show every tier, Other and a tag badge.
+      models: [
+        { id: 'fake-large', name: 'Fake large', tier: 'mostCapable', tags: ['Security'] },
+        { id: 'fake-medium', name: 'Fake medium', tier: 'balanced' },
+        { id: 'fake-small', name: 'Fake small', tier: 'fast' },
+        { id: 'fake-preview', name: 'Fake preview' },
+      ],
       efforts: ['low', 'high'],
       canSteer: options.canSteer,
       canFork: options.canFork,

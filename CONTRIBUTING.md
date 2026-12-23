@@ -116,6 +116,7 @@ in `server/src/agents/fake.ts`.
 - `test/claude.test.ts`: the Claude adapter's turn handling and session titles, fed SDK messages
   directly with no Claude process.
 - `test/codex.test.ts`: the Codex adapter's thread titles, with a fake app-server.
+- `test/model-tiers.test.ts`: the tier each Claude and Codex model is listed under.
 - `test/project-icon.test.ts`: finding a project's icon in its folder.
 - `test/schedule.test.ts`: next-run times for repeats (daylight saving changes, short months,
   chosen weekdays, missed runs), and the scheduler with a fake clock: a scheduled start, a new
@@ -298,6 +299,7 @@ Run the Docker command from the repository root. The tests:
   `AutolinkTest`.
 - `ScheduleTextTests`: the schedule picker's choice (what it sends, starting a repeat now, restoring
   it from a draft) and how schedules are described, ported from Android's `ScheduleTextTest`.
+- `ModelGroupsTests`: grouping the model list by tier, ported from Android's `ModelGroupsTest`.
 
 The dependencies are swift-markdown (with swift-cmark), which parses chat messages, and Yams, for
 reading the scenario files in tests. Both are pinned to exact versions in `Package.swift` and

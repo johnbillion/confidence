@@ -474,7 +474,7 @@ public final class FakeServer: Transport {
             return (["received": .array(received), "missing": .array(ids.filter { receipts[$0] == nil }.map { .string($0) })], nil)
         case "agents.list":
             let agents: JSONValue = ["agents": [
-                ["id": "claude", "name": "Claude", "available": true, "models": [["id": "opus", "name": "Opus"], ["id": "sonnet", "name": "Sonnet"]], "efforts": ["low", "medium", "high"], "canSteer": true, "canFork": true],
+                ["id": "claude", "name": "Claude", "available": true, "models": [["id": "opus", "name": "Opus", "tier": "mostCapable", "tags": ["Security"]], ["id": "sonnet", "name": "Sonnet", "tier": "balanced"], ["id": "haiku", "name": "Haiku", "tier": "fast"]], "efforts": ["low", "medium", "high"], "canSteer": true, "canFork": true],
                 ["id": "codex", "name": "Codex", "available": true, "models": [["id": "gpt-5", "name": "GPT-5"]], "efforts": ["low", "medium", "high"], "canSteer": true, "canFork": true],
             ]]
             return (agents, nil)
