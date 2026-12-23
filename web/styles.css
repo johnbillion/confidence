@@ -706,16 +706,24 @@ button.filter-chip:hover {
 .project-row {
   display: flex;
   align-items: center;
+  border-radius: var(--radius-sm);
+}
+
+.project-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
   gap: 12px;
-  width: 100%;
   padding: 7px 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
+  color: inherit;
   text-align: left;
 }
 
-.project-row > .ellipsis {
+.project-row-main > .ellipsis {
   flex: 1;
   min-width: 0;
 }
@@ -727,6 +735,45 @@ button.filter-chip:hover {
 .project-row.selected {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
+}
+
+.project-row .row-menu {
+  width: 32px;
+  height: 32px;
+  margin-right: 4px;
+}
+
+/* Hover-only on a pointer, so the list stays quiet; always there on touch. */
+@media (hover: hover) {
+  .project-row:not(:hover, :focus-within) .row-menu {
+    opacity: 0;
+  }
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 14px 10px;
+  padding: 4px 4px 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.filter-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.filter-clear {
+  width: 28px;
+  height: 28px;
 }
 
 .detail {

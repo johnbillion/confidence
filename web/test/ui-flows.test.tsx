@@ -812,7 +812,7 @@ await run("an MCP tool call's card shows its server in bold and the rest readabl
   assert.equal(bash!.querySelector('.tool-head')?.textContent, 'List files');
 });
 
-await run('a wide window shows the sidebar beside the open session', async () => {
+await run('a wide window shows the sidebar beside the open session', async (t) => {
   const dom = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM;
   dom.setViewport({ width: 1280, height: 800 });
   try {
@@ -832,9 +832,32 @@ await run('a wide window shows the sidebar beside the open session', async () =>
     await said('side by side');
 
     fireEvent.click(byTestId('show-active'));
-    await noProjectRow().then((r) => fireEvent.click(r));
-    await eventually(() => screen.getByText(/Sessions without a project share one folder/));
-    gone('back');
+    await eventually(() => byTestId('session-row'));
+
+    // A project in the sidebar filters the sessions; it doesn't open anything.
+    t.server.projects.set('p-web', { id: 'p-web', name: 'Website', path: '/code/website', kind: 'project', createdAt: 1 });
+    const website = () => screen.getAllByTestId('project-row').find((r) => r.textContent?.includes('Website')) ?? assert.fail('no Website row');
+    fireEvent.click(await eventually(website));
+    await eventually(() => byTestId('project-filter'));
+    assert.equal(website().getAttribute('aria-pressed'), 'true');
+    await eventually(() => gone('session-row'));
+    screen.getByText('Nothing running or waiting in Website.');
+    await said('side by side');
+
+    // New session starts in the filtered project.
+    fireEvent.click(byTestId('new-session'));
+    await eventually(() => assert.match(byTestId('project-picker').textContent ?? '', /Website/));
+
+    fireEvent.click(byTestId('clear-project-filter'));
+    await eventually(() => byTestId('session-row'));
+    gone('project-filter');
+
+    // "No project" filters too, and clicking it again clears the filter.
+    fireEvent.click(await noProjectRow());
+    await eventually(() => byTestId('project-filter'));
+    byTestId('session-row');
+    fireEvent.click(await noProjectRow());
+    await eventually(() => gone('project-filter'));
   } finally {
     dom.setViewport({ width: 412, height: 860 });
   }
