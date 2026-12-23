@@ -273,6 +273,9 @@ $defs:
         type: integer
       lastActivityAt:
         type: integer
+      lastInteractedAt:
+        type: integer
+        description: Latest user interaction, excluding agent activity and automatic scheduled runs.
       lastSequence:
         type: integer
       forkedFrom:
@@ -288,7 +291,7 @@ $defs:
 
   SessionView:
     type: string
-    description: "`active` lists running, waiting and unsettled sessions across projects, newest activity first."
+    description: "`active` lists running, waiting and unsettled sessions across projects, newest user interaction first."
     enum: [active, all, trash]
 
   # ---------------------------------------------------------------- attachments
@@ -1156,7 +1159,7 @@ x-operations:
   sessions.list:
     kind: read
     agent: allow
-    description: List sessions. `active` is running, waiting and unsettled sessions, newest activity first.
+    description: List sessions. `active` is running, waiting and unsettled sessions, newest user interaction first.
     input:
       type: object
       properties:

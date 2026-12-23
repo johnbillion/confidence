@@ -307,6 +307,8 @@ export const handlers: Handlers = {
     if (!text.trim() && !files.length) throw invalid('The message is empty');
     const saved = saveAttachments(app.attachmentsPath, sessionId, files);
     const delivery = await app.runtime.send(sessionId, text, messageId, saved, queue ?? false);
+    app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now() });
+    app.changed('sessions', sessionId);
     return { output: { delivery } };
   },
 
@@ -314,6 +316,7 @@ export const handlers: Handlers = {
     const s = requireSession(app, sessionId);
     if (s.trashedAt) throw invalid('Restore this session before running its schedule.');
     if (!s.schedule) throw invalid('This session has no scheduled message.');
+    app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now() });
     await app.scheduler.runEarly(sessionId);
     return { output: { session: app.sessionView(requireSession(app, sessionId)) } };
   },
@@ -451,7 +454,10 @@ export const handlers: Handlers = {
 
   'approvals.answer': ({ sessionId, requestId, optionId, answers }, { app }) => {
     requireSession(app, sessionId);
-    return { output: { resolved: app.runtime.answer(sessionId, requestId, optionId, answers) } };
+    const resolved = app.runtime.answer(sessionId, requestId, optionId, answers);
+    app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now() });
+    app.changed('sessions', sessionId);
+    return { output: { resolved } };
   },
 
   'terminal.open': ({ sessionId, cols, rows }, { app }) => {
