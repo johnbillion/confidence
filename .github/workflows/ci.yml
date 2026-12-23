@@ -38,10 +38,14 @@ jobs:
         run: npm run typecheck
       - name: Build the web app
         run: npm run build
-      - name: Install Chromium for IndexedDB tests
-        run: npx playwright install --with-deps chromium
+      # The runner image's Chrome saves downloading Playwright's Chromium and its apt packages,
+      # which has taken up to 16 minutes when the mirrors are slow.
       - name: Test real browser persistence and menus
-        run: npm run test:browser -w web
+        run: |
+          google-chrome --version
+          npm run test:browser -w web
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
       - name: Server and web app tests
         run: npm test
 
@@ -72,7 +76,8 @@ jobs:
           key: tauri-android-${{ hashFiles('tauri/Cargo.lock') }}
           restore-keys: tauri-android-
       # The Tauri CLI comes prebuilt from npm (@tauri-apps/cli), which beats compiling it here.
-      - run: npm ci
+      # The app build doesn't need node-pty, the only package with an install script.
+      - run: npm ci --ignore-scripts
       - name: Build the web app it bundles
         run: npm run build -w web
       - run: rustup target add aarch64-linux-android
@@ -119,7 +124,7 @@ jobs:
             tauri/target
           key: tauri-macos-${{ hashFiles('tauri/Cargo.lock') }}
           restore-keys: tauri-macos-
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Build the web app it bundles
         run: npm run build -w web
       - name: Build the app
