@@ -375,10 +375,10 @@ export const handlers: Handlers = {
     return { output, undo: { input: { sessionId, pinned: !!session.pinned }, description: `${pinned ? 'Pinned' : 'Unpinned'} "${session.title}"` } };
   },
 
-  'sessions.settle': async ({ sessionId }, { app }) => {
+  'sessions.settle': async ({ sessionId }, { app, caller }) => {
     const s = requireSession(app, sessionId);
     if (s.status === 'scheduled') throw invalid(NOT_STARTED);
-    await app.runtime.settle(sessionId);
+    await app.runtime.settle(sessionId, caller.kind === 'agent' && caller.sessionId === sessionId);
     const output = { session: app.sessionView(requireSession(app, sessionId)) };
     // Undoing a settle of an already settled session would wrongly reopen it.
     if (s.status === 'settled') return { output };
