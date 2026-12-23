@@ -1,5 +1,5 @@
-// Sends scheduled prompts when they are due. Schedules live on their sessions in the database, and
-// one timer waits for the next one, so nothing is lost when the server restarts.
+// Sends scheduled prompts and wakes snoozed sessions when they are due. Both live on their sessions
+// in the database, and one timer waits for the next one, so nothing is lost when the server restarts.
 import type { App } from './app.ts';
 import type { SessionRecord, StoredSchedule } from './db/store.ts';
 import { copyAttachments } from './attachments.ts';
@@ -36,7 +36,7 @@ export class Scheduler {
     if (!this.unsubscribe) return;
     if (this.timer !== null) this.app.clock.clearTimeout(this.timer);
     this.timer = null;
-    const times = this.timed().map((s) => s.schedule!.runAt);
+    const times = [...this.timed().map((s) => s.schedule!.runAt), ...this.app.store.snoozedSessions().map((s) => s.snoozedUntil!)];
     if (!times.length) return;
     const wait = Math.min(Math.max(0, Math.min(...times) - this.app.clock.now()), MAX_WAIT_MS);
     this.timer = this.app.clock.setTimeout(() => this.tick(), wait);
@@ -49,6 +49,11 @@ export class Scheduler {
       .filter((s) => s.schedule!.runAt <= now)
       .sort((a, b) => a.schedule!.runAt - b.schedule!.runAt);
     for (const s of due) void this.run(s);
+    for (const s of this.app.store.snoozedSessions()) {
+      if (s.snoozedUntil! > now) continue;
+      this.app.store.updateSession(s.id, { snoozedUntil: null, unread: true });
+      this.app.changed('sessions', s.id);
+    }
     this.arm();
   }
 

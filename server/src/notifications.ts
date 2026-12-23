@@ -53,18 +53,21 @@ export class Notifications {
     this.timing = { ...defaultTiming, ...timing };
   }
 
-  setPresence(deviceId: string, active: boolean, sessionId?: string) {
+  /** Returns true when the device has just started showing `sessionId`, so heartbeats don't count as opening it again. */
+  setPresence(deviceId: string, active: boolean, sessionId?: string): boolean {
     const now = this.deps.clock.now();
     const before = this.presence.get(deviceId);
     const wasActive = before ? this.isActive(before, now) : false;
     this.presence.set(deviceId, { active, ...(sessionId ? { sessionId } : {}), since: active && wasActive ? before!.since : now, at: now });
-    if (!active) return;
+    if (!active) return false;
+    const opened = !!sessionId && !(wasActive && before!.sessionId === sessionId);
     if (sessionId) this.cancel(sessionId);
     // You came back: what was waiting for you shows here now.
     if (!wasActive) for (const [id, p] of [...this.pending]) {
       this.cancel(id);
       void this.deliver([deviceId], p.notice);
     }
+    return opened;
   }
 
   disconnected(deviceId: string) {
@@ -81,6 +84,14 @@ export class Notifications {
       if (!best || p.since > best[1].since) best = [id, p];
     }
     return best?.[0];
+  }
+
+  /** Whether a device in use has the session on screen. */
+  viewing(sessionId: string): boolean {
+    const now = this.deps.clock.now();
+    const connected = new Set(this.deps.connected());
+    for (const [id, p] of this.presence) if (connected.has(id) && this.isActive(p, now) && p.sessionId === sessionId) return true;
+    return false;
   }
 
   async notify(notice: Notice): Promise<void> {

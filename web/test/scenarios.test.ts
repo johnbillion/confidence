@@ -276,6 +276,8 @@ class Runner {
               else if (f === 'model') assert.equal(s.config.model ?? null, fv, this.where(`session ${sid} model`));
               else if (f === 'nextModel') assert.equal(s.nextConfig?.model ?? null, fv, this.where(`session ${sid} nextModel`));
               else if (f === 'pinned') assert.equal(!!s.pinned, fv, this.where(`session ${sid} pinned`));
+              else if (f === 'unread') assert.equal(!!s.unread, fv, this.where(`session ${sid} unread`));
+              else if (f === 'snoozedUntil') assert.equal(s.snoozedUntil ?? null, fv, this.where(`session ${sid} snoozedUntil`));
               else if (f === 'runAt') assert.equal(s.schedule?.runAt ?? null, fv, this.where(`session ${sid} runAt`));
               else throw new Error(this.where(`unknown session field ${f}`));
             }

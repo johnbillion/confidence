@@ -1357,6 +1357,56 @@ await run('pinning a session reorders it immediately offline and Undo cancels th
 });
 
 
+await run('a session that finished while away is unread until opened, and can be marked unread again', async (t) => {
+  await startSession('read me later');
+  await said('read me later');
+  back();
+  const id = [...t.server.sessions.keys()][0]!;
+  await eventually(() => byTestId('session-row'));
+  t.server.sessions.set(id, { ...t.server.sessions.get(id)!, unread: true });
+  t.server.announceChanged('sessions');
+  await eventually(() => byTestId('unread-dot'));
+  assert.equal(byTestId('session-row').dataset.unread, 'true');
+
+  fireEvent.click(byTestId('session-row').querySelector('.session-row-main')!);
+  await said('read me later');
+  await eventually(() => assert.equal(t.server.sessions.get(id)!.unread, false));
+  back();
+  await eventually(() => gone('unread-dot'));
+
+  fireEvent.click(byTestId('row-menu'));
+  fireEvent.click(await eventually(() => byTestId('row-mark-unread')));
+  await eventually(() => byTestId('unread-dot'));
+  await eventually(() => assert.equal(t.server.sessions.get(id)!.unread, true));
+  fireEvent.click(byTestId('undo'));
+  await eventually(() => assert.equal(t.server.sessions.get(id)!.unread, false));
+  await eventually(() => gone('unread-dot'));
+});
+
+await run('a snoozed session leaves the Active list until it is unsnoozed', async (t) => {
+  await startSession('snooze me');
+  await said('snooze me');
+  back();
+  const id = [...t.server.sessions.keys()][0]!;
+  await eventually(() => byTestId('session-row'));
+  absent(screen.queryByTestId('open-snoozed'), 'Snoozed chip');
+  fireEvent.click(byTestId('row-menu'));
+  fireEvent.click(await eventually(() => byTestId('row-snooze')));
+  fireEvent.click(await eventually(() => byTestId('snooze-tomorrow')));
+  await eventually(() => assert.ok(t.server.sessions.get(id)!.snoozedUntil! > Date.now()));
+  await eventually(() => gone('session-row'));
+  assert.match(byTestId('open-snoozed').textContent ?? '', /Snoozed · 1/);
+
+  fireEvent.click(byTestId('open-snoozed'));
+  await eventually(() => assert.match(byTestId('session-row').textContent ?? '', /Snoozed until Tomorrow, 09:00/));
+  fireEvent.click(byTestId('row-menu'));
+  fireEvent.click(await eventually(() => byTestId('row-unsnooze')));
+  await eventually(() => assert.equal(t.server.sessions.get(id)!.snoozedUntil, undefined));
+  back();
+  await eventually(() => byTestId('session-row'));
+  absent(screen.queryByTestId('open-snoozed'), 'Snoozed chip');
+});
+
 await run('native chat disclosures keep their open state as content streams', async (t) => {
   await startSession('disclosures');
   await said('disclosures');

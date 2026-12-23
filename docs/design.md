@@ -384,6 +384,10 @@ Session rows reserve two compact lines beneath the project/date: the latest prom
 
 Pinned sessions appear first in each session list with a small pin beside the title. Pin and Unpin live in the row menu, sync across devices, work offline and offer Undo. Within each group, user-interaction ordering stays stable.
 
+Unread sessions (a turn ended since the session was last opened) have an 8px `primary` dot before the title, and the title is extra bold (800). Screen readers hear "Unread". Settled and scheduled sessions never show as unread. The row menu has Mark as unread, with Undo, or Mark as read on an unread row.
+
+Snooze… in the row menu of an unsettled session opens a dialog with Later today (three hours on, on the hour, only while that is still today), Tomorrow (09:00) and Next week (Monday 09:00) as full-width buttons in `surfaceContainerHigh` with the time on the right, then a date and a time field and Snooze. A snoozed session leaves the Active list. While any are snoozed, a "Snoozed · n" chip on the home screen opens the Snoozed list (next to wake first), and the sidebar's segmented control gains a Snoozed segment between Active and Settled. A snoozed row says "Snoozed until Tomorrow, 09:00" in place of its time, and its menu has Unsnooze.
+
 WebSearch chips use the query as their title. While Claude or Codex web search runs, a 16px magnifying glass pans gently 2px left and right over 1.6 seconds. It stays still when reduced motion is enabled. Expanded results show the search mode, linked page titles with their site names, and the summary as Markdown. Links stay outside the disclosure summary so they can be selected and opened independently.
 
 Settings with a fixed set of values use native selects. The schedule session picker uses native
