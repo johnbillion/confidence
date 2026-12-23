@@ -292,4 +292,6 @@ The reference mockups are in `docs/mockups/modern-design.html`, option A.
 
 Each fenced code block has a keyboard-accessible Copy button above its contents. It copies the code without fences or the language label and announces success or failure.
 
+Markdown tables have a Maximise table button. It opens the table in a full-window modal with horizontal and vertical scrolling, a Close button, and Escape and backdrop dismissal.
+
 Unsent session rows show Draft in place of a date and offer Discard with confirmation in their menu. Existing sessions with unsent text or attachments show Draft beside their date, preserving the session’s status tag.

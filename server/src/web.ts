@@ -16,6 +16,38 @@ const TYPES: Record<string, string> = {
   '.map': 'application/json',
 };
 
+const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  // Preact sets `style` props through the CSSOM, which CSP doesn't cover, so no 'unsafe-inline'.
+  "style-src 'self'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob: mediastream:",
+  // Another server's web app port is often not 443.
+  "connect-src 'self' wss://*.ts.net:* https://*.ts.net:*",
+  "manifest-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+  // The only script URL the app makes is jsQR's, through the `confidence` policy in ui/pairing.tsx.
+  "require-trusted-types-for 'script'",
+  'trusted-types confidence',
+].join('; ');
+
+/** Sent with every HTTP response, errors included. */
+export const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': CSP,
+  // Browsers ignore this over plain http, so it only takes effect behind `tailscale serve`.
+  'strict-transport-security': 'max-age=63072000; includeSubDomains',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
+  'origin-agent-cluster': '?1',
+  'permissions-policy': 'camera=(self), clipboard-write=(self), web-share=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), midi=(), display-capture=(), browsing-topics=()',
+};
+
 /**
  * The Tauri app in tauri/: `tauri://localhost` on a Mac and Linux, `https://tauri.localhost` on
  * Android. No web page can have either: the first isn't a web scheme, and only the app's WebView
@@ -83,9 +115,6 @@ export function serveWeb(dir: string, req: IncomingMessage, res: ServerResponse)
     // Files keep their names between builds, so the browser checks each one, and the ETag keeps that cheap.
     'cache-control': 'no-cache',
     etag,
-    'x-content-type-options': 'nosniff',
-    'referrer-policy': 'no-referrer',
-    'content-security-policy': "default-src 'self'; connect-src 'self' wss://*.ts.net https://*.ts.net; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
   };
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(304, headers);

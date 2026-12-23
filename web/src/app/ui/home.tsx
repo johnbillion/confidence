@@ -132,7 +132,9 @@ export function Sidebar() {
   const nav = useNav();
   const actions = useActions();
   const layout = useLayout();
-  const [showSettled, setShowSettled] = useState(false);
+  const hub = useHub();
+  const showSettled = state.prefs.get('sessionList') === 'settled';
+  const setShowSettled = (settled: boolean) => hub.setPref('sessionList', settled ? 'settled' : 'active');
   const [filterId, setFilterId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<Project | null>(null);
   const server = currentServer(state);

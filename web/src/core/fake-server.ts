@@ -434,6 +434,7 @@ export class FakeServer implements Transport {
         const x = this.session(req('sessionId'));
         this.sessions.set(x.id, { ...x, status: 'running' });
         this.turn(x.id, req('messageId'), req('text'), i);
+        this.announceChanged('sessions');
         return [{ delivery: 'started' }, null];
       }
       case 'sessions.stop':

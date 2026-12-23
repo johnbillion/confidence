@@ -14,11 +14,26 @@ type JsQr = (data: Uint8ClampedArray, width: number, height: number) => { data: 
 
 let jsQrLoading: Promise<JsQr> | null = null;
 
+const JSQR_URL = '/vendor/jsQR.js';
+
+interface TrustedTypesFactory {
+  createPolicy(name: string, rules: { createScriptURL(url: string): string }): { createScriptURL(url: string): string };
+}
+
+/** The server's CSP requires Trusted Types for script URLs and allows one policy, named `confidence`. */
+const scriptUrls = (globalThis as { trustedTypes?: TrustedTypesFactory }).trustedTypes?.createPolicy('confidence', {
+  createScriptURL(url) {
+    if (url !== JSQR_URL) throw new TypeError(`Refusing to load ${url}`);
+    return url;
+  },
+});
+
 /** jsQR is only needed here, so its script loads the first time an image is decoded. */
 function loadJsQr(): Promise<JsQr> {
   jsQrLoading ??= new Promise<JsQr>((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = '/vendor/jsQR.js';
+    // A TrustedScriptURL, typed as a string since TypeScript's DOM types don't have Trusted Types.
+    s.src = scriptUrls ? scriptUrls.createScriptURL(JSQR_URL) : JSQR_URL;
     s.onload = () => {
       const f = (globalThis as { jsQR?: JsQr }).jsQR;
       if (f) resolve(f);

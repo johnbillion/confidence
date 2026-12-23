@@ -469,6 +469,10 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       server.key,
     );
     clearMessage();
+    if (isSettled) {
+      hub.setPref('sessionList', 'active');
+      nav.replace({ name: 'session', serverKey: server.key, sessionId, activeOnBack: true });
+    }
   };
 
   /** Forks from the end of the session, sending the message box's contents as the fork's first message. */

@@ -24,7 +24,7 @@ export function useAppState(): AppState {
 export type Screen =
   | { name: 'home' }
   | { name: 'newSession'; projectId?: string; draftId?: string }
-  | { name: 'session'; serverKey?: string; sessionId: string }
+  | { name: 'session'; serverKey?: string; sessionId: string; activeOnBack?: boolean }
   | { name: 'project'; projectId: string }
   | { name: 'newProject' }
   | { name: 'trash' }
