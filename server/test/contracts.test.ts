@@ -75,6 +75,7 @@ const contracts: Contracts = {
     return { watchId: watch.id };
   }, expect: o => assert.equal(o.watch.state, 'watching') }],
   'server.info': [{ name: 'describes the server', input: () => ({}), expect: (o) => assert.equal(o.user, 'me@example.com') }],
+  'server.storage': [{ name: 'reads the temporary folder', input: () => ({}), expect: (o) => assert.ok(o.temp.totalBytes > 0 && o.temp.usedBytes <= o.temp.totalBytes) }],
   'server.pair': [
     {
       name: 'links to the address tailscale serve publishes',

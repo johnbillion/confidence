@@ -25,6 +25,11 @@
   "AgentUsage": [
     {"windows": [{"period": "periodic", "percent": 42, "resetsAt": 1766199600000}, {"period": "weekly", "percent": 18, "resetsAt": 1766534400000}], "readAt": 1766192400000}
   ],
+  "StorageLimit": ["quota", "volume"],
+  "StorageSpace": [
+    {"path": "/tmp", "usedBytes": 6012954214, "totalBytes": 6436368384, "limit": "quota", "readAt": 1766192400000},
+    {"path": "/tmp", "usedBytes": 14065664, "totalBytes": 8045461504, "limit": "volume", "readAt": 1766192400000}
+  ],
   "UsageLimitHit": [
     {"period": "periodic", "resetsAt": 1766199600000},
     {"period": "weekly", "resetsAt": 1766534400000, "label": "Opus"},

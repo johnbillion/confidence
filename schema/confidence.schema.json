@@ -192,6 +192,47 @@
         "readAt"
       ]
     },
+    "StorageLimit": {
+      "type": "string",
+      "description": "`quota` when the server user's disk quota is reached before the volume is full, else `volume`.",
+      "enum": [
+        "quota",
+        "volume"
+      ]
+    },
+    "StorageSpace": {
+      "type": "object",
+      "description": "Space used in a folder on the server, against whichever limit is reached first.",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "usedBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "With a quota, what the server's user has stored on the volume. Otherwise what everyone has."
+        },
+        "totalBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most that `usedBytes` can reach."
+        },
+        "limit": {
+          "$ref": "#/$defs/StorageLimit"
+        },
+        "readAt": {
+          "type": "integer",
+          "description": "When the server read it, in milliseconds since the epoch."
+        }
+      },
+      "required": [
+        "path",
+        "usedBytes",
+        "totalBytes",
+        "limit",
+        "readAt"
+      ]
+    },
     "UsageLimitHit": {
       "type": "object",
       "description": "The turn failed because the agent's account ran out of usage.",
@@ -2035,6 +2076,26 @@
           "version",
           "user",
           "home"
+        ]
+      }
+    },
+    "server.storage": {
+      "kind": "read",
+      "agent": "allow",
+      "description": "Space used in the server's temporary folder, where agents keep command output. A full temporary folder makes every agent command fail.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "temp": {
+            "$ref": "#/$defs/StorageSpace"
+          }
+        },
+        "required": [
+          "temp"
         ]
       }
     },

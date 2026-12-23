@@ -91,6 +91,8 @@ export class FakeServer implements Transport {
   private respondFlag = true;
   /** The fake Codex account's weekly usage, which tests change to see the clients refresh it. */
   codexWeek = 5;
+  /** Bytes used in the temporary folder, against a 6 GiB quota. */
+  tempUsed = 3 * 1024 ** 3;
   /** A newer Codex the hourly check found. Tests end its update with `finishCodexUpdate`. */
   codexUpdate: AgentUpdate | undefined;
   readonly clock: Clock;
@@ -419,6 +421,8 @@ export class FakeServer implements Transport {
       }
       case 'server.info':
         return [{ serverId: 'fake', serverName: 'fake', version: '0', user: 'me@example.com', home: '/home/me' }, null];
+      case 'server.storage':
+        return [{ temp: { path: '/tmp', usedBytes: this.tempUsed, totalBytes: 6 * 1024 ** 3, limit: 'quota', readAt: this.clock.now() } }, null];
       case 'projects.list':
         return [{ projects: [...this.projects.values()].filter((p) => i.includeTrashed === true || !p.trashedAt) }, null];
       case 'projects.create':

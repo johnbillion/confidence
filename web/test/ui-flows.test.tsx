@@ -1136,6 +1136,22 @@ await run('home shows each agent’s usage, with reset times, and reads it again
   assert.ok(allTestIds('usage-entry')[1]!.classList.contains('usage-near'));
 });
 
+await run('home shows space used in the server’s temporary folder, and reads it again when a turn ends', async (t) => {
+  await home(t);
+  const entry = await eventually(() => byTestId('storage-entry'));
+  assert.equal(entry.querySelector('summary')!.textContent, 'Temp50%Quota');
+  const lines = [...entry.querySelectorAll('li')].map((l) => l.textContent);
+  assert.deepEqual(lines, ['/tmp: 3.0 GB of 6.0 GB used', 'Limited by your disk quota']);
+  assert.ok(entry.classList.contains('usage-ok'));
+
+  t.server.tempUsed = 6 * 1024 ** 3;
+  await startSession('fill the disk');
+  await said('fill the disk');
+  back();
+  await eventually(() => assert.equal(byTestId('storage-entry').querySelector('summary')!.textContent, 'Temp100%Quota'));
+  assert.ok(byTestId('storage-entry').classList.contains('usage-full'));
+});
+
 await run('an agent update shows above the usage, installs on request, and says why it failed', async (t) => {
   await home(t);
   await eventually(() => assert.equal(allTestIds('usage-entry').length, 2));

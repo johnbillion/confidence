@@ -13,9 +13,11 @@ import type {
   ResultMessage,
   ScheduleInput,
   ServerMessage,
+  ServerStorageOutput,
   Session,
   SettingEntry,
   SettingsListOutput,
+  StorageSpace,
   StoredEvent,
   WelcomeMessage,
 } from '../core/protocol.ts';
@@ -196,6 +198,10 @@ export function parseJson<T>(raw: string | undefined): T | null {
 
 export function cachedAgents(state: AppState, serverKey: string): AgentInfo[] {
   return parseJson<AgentsListOutput>(state.prefs.get(`agents:${serverKey}`))?.agents ?? [];
+}
+
+export function cachedTempStorage(state: AppState, serverKey: string): StorageSpace | null {
+  return parseJson<StorageSpace>(state.prefs.get(`storage:${serverKey}`));
 }
 
 export function cachedSettings(state: AppState, serverKey: string): SettingEntry[] {
@@ -435,6 +441,12 @@ export class Hub {
   refreshAgents(key: string) {
     this.engines.get(key)?.request('agents.list', {}, (r) => {
       if (r.ok && r.output) this.setPref(`agents:${key}`, JSON.stringify(r.output));
+    });
+  }
+
+  refreshStorage(key: string) {
+    this.engines.get(key)?.request('server.storage', {}, (r) => {
+      if (r.ok && r.output) this.setPref(`storage:${key}`, JSON.stringify((r.output as ServerStorageOutput).temp));
     });
   }
 

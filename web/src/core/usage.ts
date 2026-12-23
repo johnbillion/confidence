@@ -1,4 +1,4 @@
-import type { AgentInfo, AgentUsageWindow, UsageLimitHit, UsagePeriod } from './protocol.ts';
+import type { AgentInfo, AgentUsageWindow, StorageSpace, UsageLimitHit, UsagePeriod } from './protocol.ts';
 
 /** A window close enough to its limit to call out. */
 export const NEAR_LIMIT = 90;
@@ -23,8 +23,26 @@ export function accountUsage(a: AgentInfo): string[] {
 }
 
 export function usageLevel(windows: AgentUsageWindow[]): 'full' | 'near' | 'ok' {
-  const top = Math.max(0, ...windows.map((w) => w.percent));
-  return top >= 100 ? 'full' : top >= NEAR_LIMIT ? 'near' : 'ok';
+  return percentLevel(Math.max(0, ...windows.map((w) => w.percent)));
+}
+
+export function percentLevel(p: number): 'full' | 'near' | 'ok' {
+  return p >= 100 ? 'full' : p >= NEAR_LIMIT ? 'near' : 'ok';
+}
+
+export function storagePercent(s: StorageSpace): number {
+  return s.totalBytes > 0 ? (s.usedBytes / s.totalBytes) * 100 : 100;
+}
+
+/** "5.6 GB", in binary units to match `df -h`. */
+export function bytes(n: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${i === 0 ? n : n.toFixed(1)} ${units[i]}`;
 }
 
 /** "Session", "Week", or "Opus week" for a window of its own for some models. */
