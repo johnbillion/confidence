@@ -300,6 +300,7 @@ Every server and client feature, settings included, is an operation in one regis
 1. [x] CLI output is written in full when piped (it waits for stdout and stderr to drain before exiting)
 1. [x] MCP server generated from the registry
 1. [x] Agent sessions get the MCP server by default
+1. [x] An MCP tool call never waits forever. When the connection to the server closes (for example on a server restart), the MCP server reconnects and resends the command with the same id, so it runs once. After 60 s without a connection, or 15 minutes without an answer (no limit while the user is being asked), the call ends as an error that says the operation may or may not have run
 1. [x] Agent sessions get the CLI on PATH
 1. [x] Reads run freely
 1. [x] Reversible operations run without approval and show Undo

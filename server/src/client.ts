@@ -17,7 +17,7 @@ export class ClientError extends Error {
 export class Client {
   readonly ws: WebSocket;
   welcome!: WelcomeMessage;
-  private readonly waiting = new Map<string, (r: ResultMessage) => void>();
+  private readonly waiting = new Map<string, { resolve: (r: ResultMessage) => void; reject: (e: Error) => void }>();
   readonly messages: ServerMessage[] = [];
   private readonly listeners = new Set<(m: ServerMessage) => void>();
 
@@ -30,11 +30,22 @@ export class Client {
         const w = this.waiting.get(m.commandId);
         if (w) {
           this.waiting.delete(m.commandId);
-          w(m);
+          w.resolve(m);
         }
       }
       for (const l of this.listeners) l(m);
     });
+    // A server restart closes the socket. Commands still waiting would otherwise never get an answer.
+    ws.on('close', () => {
+      for (const w of this.waiting.values()) w.reject(new ClientError('disconnected', 'The connection to the server closed before it answered'));
+      this.waiting.clear();
+    });
+    // 'close' follows every 'error', and an 'error' with no listener would crash the process.
+    ws.on('error', () => {});
+  }
+
+  get open(): boolean {
+    return this.ws.readyState === WebSocket.OPEN;
   }
 
   static connect(url: string, headers: Record<string, string>): Promise<Client> {
@@ -55,6 +66,7 @@ export class Client {
         res.on('end', () => reject(new ClientError('unauthorized', `${res.statusCode}: ${body.trim()}`)));
       });
       ws.once('error', reject);
+      ws.once('close', () => reject(new ClientError('disconnected', 'The server closed the connection before welcoming it')));
     });
   }
 
@@ -80,10 +92,20 @@ export class Client {
     this.ws.send(JSON.stringify(msg));
   }
 
-  /** Sends a command and waits for its result message. */
-  command(op: string, input: unknown, commandId = newId('c-')): Promise<ResultMessage> {
-    return new Promise((resolve) => {
-      this.waiting.set(commandId, resolve);
+  /**
+   * Sends a command and waits for its result message. Rejects with `disconnected` if the connection
+   * is closed or closes first, and with `timeout` after `timeoutMs`.
+   */
+  command(op: string, input: unknown, commandId = newId('c-'), timeoutMs?: number): Promise<ResultMessage> {
+    return new Promise((resolve, reject) => {
+      if (!this.open) return reject(new ClientError('disconnected', 'Not connected to the server'));
+      let timer: NodeJS.Timeout | undefined;
+      const done = () => {
+        clearTimeout(timer);
+        this.waiting.delete(commandId);
+      };
+      this.waiting.set(commandId, { resolve: (r) => (done(), resolve(r)), reject: (e) => (done(), reject(e)) });
+      if (timeoutMs !== undefined) timer = setTimeout(() => (done(), reject(new ClientError('timeout', `No answer from the server after ${Math.round(timeoutMs / 1000)} s`))), timeoutMs);
       this.send({ type: 'command', commandId, op, input });
     });
   }
