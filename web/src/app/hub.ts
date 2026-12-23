@@ -667,6 +667,7 @@ export class Hub {
   /** Saves a new session that hasn't been sent. Blank text with no files removes it. */
   saveSessionDraft(serverKey: string, draft: SessionDraft) {
     const key = sessionDraftPrefix(serverKey) + draft.id;
+    if (this.discardedDrafts.has(key)) return;
     if (!draft.text.trim() && draft.attachments.length === 0) {
       if (this.removePrefNow(key)) this.schedulePublish();
       return;
@@ -678,7 +679,14 @@ export class Hub {
     this.schedulePublish();
   }
 
+  private readonly discardedDrafts = new Set<string>();
+
+  isDraftDiscarded(serverKey: string, id: string): boolean {
+    return this.discardedDrafts.has(sessionDraftPrefix(serverKey) + id);
+  }
+
   discardSessionDraft(serverKey: string, id: string) {
+    this.discardedDrafts.add(sessionDraftPrefix(serverKey) + id);
     if (this.removePrefNow(sessionDraftPrefix(serverKey) + id)) this.schedulePublish();
   }
 

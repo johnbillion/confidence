@@ -1118,3 +1118,28 @@ await run('an existing session row shows unsent text and attachment drafts', asy
   t.hub.saveMessageDraft('fake', id, '');
   await eventually(() => assert.ok(!byTestId('session-row').querySelector('.session-sub')?.textContent?.includes('Draft')));
 });
+
+for (const reopen of [false, true]) {
+  await run(`discarding an open draft cannot be reversed by its editor (${reopen ? 'reopened' : 'new'})`, async () => {
+    const dom = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM;
+    dom.setViewport({ width: 1280, height: 800 });
+    try {
+      await eventually(() => byTestId('new-session'));
+      fireEvent.click(byTestId('new-session'));
+      type('message-input', 'draft with a pending save');
+      await eventually(() => byTestId('session-row'));
+      if (reopen) {
+        fireEvent.click(byTestId('open-settings'));
+        fireEvent.click(byTestId('session-row').querySelector('.session-row-main')!);
+        await eventually(() => byTestId('message-input'));
+      }
+      type('message-input', 'edited just before discarding');
+      fireEvent.click(byTestId('row-menu'));
+      fireEvent.click(await eventually(() => byTestId('row-discard-draft')));
+      fireEvent.click(await eventually(() => byTestId('confirm-discard-draft')));
+      await eventually(() => byTestId('nothing-open'));
+      await settle(600); // Let the editor's pending save and unmount cleanup run.
+      gone('session-row');
+    } finally { dom.setViewport({ width: 412, height: 860 }); }
+  });
+}
