@@ -26,6 +26,10 @@ export class BuildUpdates {
 export function watchBuildUpdates(ready: () => boolean): () => void {
   const current = document.querySelector<HTMLMetaElement>('meta[name="confidence-build"]')?.content;
   if (!current) return () => {};
+  // Drafts save after 400 ms of typing inactivity; leave time for the IDB transaction too.
+  let lastEdit = Date.now();
+  const edited = () => { lastEdit = Date.now(); };
+  document.addEventListener('input', edited, true);
   const monitor = new BuildUpdates({
     current,
     read: async () => {
@@ -34,7 +38,7 @@ export function watchBuildUpdates(ready: () => boolean): () => void {
       const body: unknown = await response.json();
       return body && typeof body === 'object' && 'id' in body && typeof body.id === 'string' ? body.id : null;
     },
-    ready: () => document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && !document.activeElement?.closest('input, textarea, [contenteditable="true"]') && ready(),
+    ready: () => Date.now() - lastEdit >= 1_000 && document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && !document.activeElement?.closest('input, textarea, [contenteditable="true"]') && ready(),
     reload: () => location.reload(),
   });
   const check = () => { void monitor.check(); };
@@ -45,6 +49,7 @@ export function watchBuildUpdates(ready: () => boolean): () => void {
   check();
   return () => {
     monitor.stop();
+    document.removeEventListener('input', edited, true);
     clearInterval(timer);
     removeEventListener('online', check);
     removeEventListener('focus', check);
