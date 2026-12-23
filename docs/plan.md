@@ -797,6 +797,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] README shows screenshots of the session list, a reply and an approval, taken from the Android app on the emulator against the fake server with sample data, in `docs/screenshots`. They were first taken from the web app, which doesn't follow the design spec yet, so they showed an old look
 1. Tracked in [Replace the README approval screenshot with a question](https://github.com/johnbillion/confidence/issues/114).
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
+1. [x] Agent instructions live in CONTRIBUTING; `AGENTS.md` only imports it and `CLAUDE.md` is gone
 1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
 
 ## Browser support
