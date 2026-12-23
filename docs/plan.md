@@ -755,7 +755,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] Android: Firebase token registered with each server on connect and when Firebase changes it; a push shows a notification per session that opens it, unless that session is on screen. Tapping one opens its session even after Android killed the process (the activity takes the link as its intent, so the deep-link plugin reads it when it loads)
 1. [x] Android: device settings report the notification permission, the Sessions channel's importance and battery optimisation, with Open Android settings; the app asks for the notification permission
 1. [x] Android: Tailscale down is told apart from no network and server down (no VPN, or the server's name doesn't resolve), with an Open Tailscale button that opens the app, or its store page (in the Play Store, else the browser)
-1. Tracked in [Mac: detect Tailscale connection failures and offer Open Tailscale](https://github.com/johnbillion/confidence/issues/107).
+1. [x] Mac: Tailscale down is told apart from no network and server down (no tailnet address on any interface, or the server's name doesn't resolve), with an Open Tailscale button that opens the app, or its download page
 1. [x] Android: launcher shortcuts (New session, then the sessions waiting for you and working)
 1. [x] Android: base colours from the wallpaper (dynamic colour)
 1. [x] Android: the splash screen stays up until local data has loaded; content sits clear of the system bars and the keyboard
