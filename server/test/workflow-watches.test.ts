@@ -26,10 +26,11 @@ async function setup() {
 }
 const notifications = (s: TestServer, id: string) => s.app.events.read(id, 0).filter(e => e.body.type === 'userMessage' && e.body.messageId.startsWith('workflow-'));
 
-test('a failed check wakes an idle agent once with a linked result for its commit', async () => {
+test('a failed check wakes a session waiting for CI once with a linked result for its commit', async () => {
   const t = await setup();
   try {
     const { watch } = await t.phone.run('workflows.watch', { ...input, sessionId: t.sessionId });
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'ci');
     t.set(snapshot('failed'));
     await t.server.app.workflows.poll();
     assert.equal(t.server.app.workflows.get(watch.id).state, 'failed');
@@ -41,6 +42,7 @@ test('a failed check wakes an idle agent once with a linked result for its commi
     assert.match(body.text, /actions\/runs\/1/);
     await t.server.app.workflows.poll();
     assert.equal(notifications(t.server, t.sessionId).length, 1);
+    await waitUntil(() => t.server.app.store.getSession(t.sessionId)?.status === 'idle');
   } finally { await t.server.close(); }
 });
 
@@ -51,6 +53,7 @@ test('success waits for all checks and a second stable observation', async () =>
     t.set({ ...snapshot('passed'), checks: [...snapshot('passed').checks, { name: 'Mac', state: 'pending', url: '' }] });
     await t.server.app.workflows.poll();
     assert.equal(t.server.app.workflows.get(w.id).state, 'watching');
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'ci');
     t.set(snapshot('passed'));
     await t.server.app.workflows.poll();
     assert.equal(notifications(t.server, t.sessionId).length, 0);
@@ -87,6 +90,7 @@ test('a watch and an undelivered result survive restart while a turn is busy', a
     current = await startServer({ dir: t.server.dir, clock: t.clock, workflowChecks: t.read });
     await current.app.workflows.stop();
     assert.equal(current.app.workflows.get(w.id).state, 'watching');
+    assert.equal(current.app.store.getSession(t.sessionId)?.status, 'ci', 'restored without an agent process');
     const phone = await current.device();
     await phone.run('sessions.send', { sessionId: t.sessionId, messageId: newId('m-'), text: script([{ hang: true }]) });
     await waitUntil(() => current.app.runtime.isTurnActive(t.sessionId));
@@ -111,8 +115,10 @@ test('cancellation and Undo work, and settled sessions are not reopened', async 
     const w = t.server.app.workflows.watch(t.sessionId, input);
     const cancelled = await t.phone.command('workflows.cancel', { watchId: w.id });
     assert.equal(t.server.app.workflows.get(w.id).state, 'cancelled');
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'idle');
     await t.phone.run('undo.run', { undoId: cancelled.undo!.undoId });
     assert.equal(t.server.app.workflows.get(w.id).state, 'watching');
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'ci');
     await t.phone.run('sessions.settle', { sessionId: t.sessionId });
     t.set(snapshot('failed'));
     await t.server.app.workflows.poll();
@@ -194,5 +200,68 @@ test('purging a session while a GitHub query is in flight does not recreate its 
     release(snapshot('failed'));
     await pending;
     assert.deepEqual(watcher.list(t.sessionId), []);
+  } finally { await t.server.close(); }
+});
+
+
+test('server watches coexist with native background work and do not deliver while it is busy', async () => {
+  const t = await setup();
+  try {
+    const w = t.server.app.workflows.watch(t.sessionId, input);
+    await t.phone.run('sessions.send', { sessionId: t.sessionId, messageId: newId('m-'), text: script([{ background: true }, { text: 'Build continues.' }]) });
+    await waitUntil(() => !t.server.app.runtime.isTurnActive(t.sessionId));
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'ci');
+    t.server.app.workflows.cancel(w.id);
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'background');
+    t.server.app.workflows.resume(w.id);
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'ci');
+    t.set(snapshot('failed'));
+    await t.server.app.workflows.poll();
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'background', 'native work remains after CI finishes');
+    assert.equal(notifications(t.server, t.sessionId).length, 0);
+    await t.phone.run('sessions.send', { sessionId: t.sessionId, messageId: newId('m-'), text: script([{ background: false }, { text: 'Build finished.' }]) });
+    await waitUntil(() => t.server.app.store.getSession(t.sessionId)?.status === 'idle');
+    await t.server.app.workflows.poll();
+    assert.equal(notifications(t.server, t.sessionId).length, 1);
+  } finally { await t.server.close(); }
+});
+
+test('cancelling a server watch preserves a native CI wait', async () => {
+  const t = await setup();
+  try {
+    const w = t.server.app.workflows.watch(t.sessionId, input);
+    await t.phone.run('sessions.send', { sessionId: t.sessionId, messageId: newId('m-'), text: script([{ background: true, reason: 'ci' }, { text: 'Native check watcher continues.' }]) });
+    await waitUntil(() => !t.server.app.runtime.isTurnActive(t.sessionId));
+    t.server.app.workflows.cancel(w.id);
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'ci');
+    await t.phone.run('sessions.send', { sessionId: t.sessionId, messageId: newId('m-'), text: script([{ background: false }, { text: 'Checks finished.' }]) });
+    await waitUntil(() => t.server.app.store.getSession(t.sessionId)?.status === 'idle');
+  } finally { await t.server.close(); }
+});
+
+test('CI watch status does not replace a running turn or an approval wait', async () => {
+  const t = await setup();
+  try {
+    await t.phone.run('sessions.send', { sessionId: t.sessionId, messageId: newId('m-'), text: script([{ hang: true }]) });
+    const w = t.server.app.workflows.watch(t.sessionId, input);
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'running');
+    await t.phone.run('sessions.stop', { sessionId: t.sessionId });
+    await waitUntil(() => t.server.app.store.getSession(t.sessionId)?.status === 'ci');
+    await t.phone.run('sessions.send', { sessionId: t.sessionId, messageId: newId('m-'), text: script([{ approval: 'Proceed?' }]) });
+    await waitUntil(() => t.server.app.store.getSession(t.sessionId)?.status === 'waiting');
+    t.server.app.workflows.cancel(w.id);
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'waiting');
+  } finally { await t.server.close(); }
+});
+
+test('one pending watch keeps CI visible after another watch completes or is cancelled', async () => {
+  const t = await setup();
+  try {
+    const first = t.server.app.workflows.watch(t.sessionId, input);
+    const second = t.server.app.workflows.watch(t.sessionId, { ...input, pullRequest: 2 });
+    t.server.app.workflows.cancel(first.id);
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'ci');
+    t.server.app.workflows.cancel(second.id);
+    assert.equal(t.server.app.store.getSession(t.sessionId)?.status, 'idle');
   } finally { await t.server.close(); }
 });

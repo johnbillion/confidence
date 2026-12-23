@@ -185,6 +185,11 @@ Agents receive Confidence's PR follow-through guidance in every project. After c
 updating a GitHub PR, they use `workflows_watch` to register the repository, PR number and full
 head SHA. The Confidence server polls GitHub every 30 seconds and persists watches and pending
 notifications in SQLite, so monitoring continues after a turn ends or the server restarts.
+While a registered watch is pending and the session is at rest, the app shows **Waiting for CI**,
+including after a server restart and for Codex and ACP sessions. Running turns and requests
+for your input keep their usual status. Cancelling or completing the last watch restores
+the session's remaining background status or idle state.
+
 This requires the GitHub CLI (`gh`) installed and authenticated on the server with access to
 the repository. The first version supports github.com.
 

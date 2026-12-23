@@ -71,6 +71,7 @@ export class FakeServer implements Transport {
   readonly iconData = new Map<string, string>();
   readonly sessions = new Map<string, Session>();
   readonly workflowWatches = new Map<string, WorkflowWatch>();
+  private readonly beforeWorkflowWatch = new Map<string, Session['status']>();
   readonly settings = new Map<string, unknown>([['server:server.name', 'fake']]);
   /** The `actual` values from `devices.report`. */
   readonly deviceActual = new Map<string, unknown>();
@@ -261,6 +262,20 @@ export class FakeServer implements Transport {
     }
   }
 
+  private updateWorkflowStatus(sessionId: string) {
+    const session = this.session(sessionId);
+    if (!['idle', 'background', 'ci'].includes(session.status)) return;
+    const pending = [...this.workflowWatches.values()].some(w => w.sessionId === sessionId && w.state === 'watching');
+    if (pending) {
+      if (!this.beforeWorkflowWatch.has(sessionId)) this.beforeWorkflowWatch.set(sessionId, session.status);
+      this.sessions.set(sessionId, { ...session, status: 'ci' });
+    } else if (this.beforeWorkflowWatch.has(sessionId)) {
+      this.sessions.set(sessionId, { ...session, status: this.beforeWorkflowWatch.get(sessionId)! });
+      this.beforeWorkflowWatch.delete(sessionId);
+    }
+    this.announceChanged('sessions');
+  }
+
   private project(id: string): Project {
     const p = this.projects.get(id);
     if (!p) throw new OpFail('not_found', `No project ${id}`);
@@ -378,6 +393,7 @@ export class FakeServer implements Transport {
         const watch: WorkflowWatch = { id: `ww-${++this.counter}`, sessionId: req('sessionId'), repo: req('repo'),
           pullRequest: i.pullRequest as number, headSha: req('headSha'), state: 'watching', detail: 'Waiting for GitHub checks', createdAt: now };
         this.workflowWatches.set(watch.id, watch);
+        this.updateWorkflowStatus(watch.sessionId);
         return [{ watch }, null];
       }
       case 'workflows.list':
@@ -388,6 +404,7 @@ export class FakeServer implements Transport {
         if (!watch) throw new OpFail('not_found', 'No workflow watch');
         const next: WorkflowWatch = { ...watch, state: op === 'workflows.cancel' ? 'cancelled' : 'watching' };
         this.workflowWatches.set(watch.id, next);
+        this.updateWorkflowStatus(watch.sessionId);
         return [{ watch: next }, op === 'workflows.cancel' ? [{ watchId: watch.id }, 'Cancel workflow watch'] : null];
       }
       case 'server.info':

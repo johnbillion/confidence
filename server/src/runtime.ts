@@ -23,6 +23,8 @@ export interface RuntimeDeps {
   launch(session: SessionRecord, config: AgentConfig): AgentStartOptions;
   sessionChanged(sessionId: string): void;
   closeTerminals(sessionId: string): void;
+  /** Server-side CI watches count even without a live agent process. */
+  workflowPending(sessionId: string): boolean;
   /** `text` is what the notification says: the question when the agent asked one, or else the request's title. */
   onApproval(session: Session, text: string): void;
   /** `question` is the question the agent's reply ended with, when it asked one in plain text. */
@@ -103,6 +105,17 @@ export class Runtime {
     return this.runs.get(sessionId)?.turnActive ?? false;
   }
 
+  /** Native background tasks may start a turn themselves; workflow delivery waits for them. */
+  hasBackgroundWork(sessionId: string): boolean {
+    const run = this.runs.get(sessionId);
+    return !!run?.adapter && run.background;
+  }
+
+  /** Recompute the resting label after a server-side watch changes, without replacing busy states. */
+  refreshWorkflowStatus(sessionId: string): void {
+    if (this.deps.store.getSession(sessionId)) this.updateRestingStatus(sessionId, this.run(sessionId));
+  }
+
   hasAgent(sessionId: string): boolean {
     return !!this.runs.get(sessionId)?.adapter;
   }
@@ -121,7 +134,8 @@ export class Runtime {
   }
 
   /** The status when no turn is running and nothing waits for the user. */
-  private restingStatus(run: Run): Session['status'] {
+  private restingStatus(sessionId: string, run: Run): Session['status'] {
+    if (this.deps.workflowPending(sessionId)) return 'ci';
     return run.adapter && run.background ? run.backgroundReason === 'ci' ? 'ci' : 'background' : 'idle';
   }
 
@@ -137,12 +151,12 @@ export class Runtime {
     return this.session(sessionId).status === 'waiting' && !openTurn(this.deps.events.read(sessionId, 0)) && !!this.questionAsked(sessionId);
   }
 
-  /** Moves between idle and background when the session is at rest. */
+  /** Moves between idle, background and CI when the session is at rest. */
   private updateRestingStatus(sessionId: string, run: Run) {
     if (run.turnActive || run.approvals.size) return;
     const status = this.session(sessionId).status;
     if (status !== 'idle' && status !== 'background' && status !== 'ci') return;
-    const next = this.restingStatus(run);
+    const next = this.restingStatus(sessionId, run);
     if (next !== status) this.setStatus(sessionId, next);
   }
 
@@ -249,7 +263,7 @@ export class Runtime {
     }
     run.approvals.delete(requestId);
     this.emit(sessionId, { type: 'approvalResolved', requestId, optionId, ...(answers ? { answers } : {}), by: 'user' });
-    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.restingStatus(run));
+    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.restingStatus(sessionId, run));
     pending.resolve({ optionId, ...(answers ? { answers } : {}) });
     return true;
   }
@@ -389,7 +403,7 @@ export class Runtime {
     const session = this.session(sessionId);
     // A queued message is the answer already, so the question doesn't wait for one.
     const question = outcome === 'completed' && !run.queue.length ? this.questionAsked(sessionId) : undefined;
-    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : outcome === 'failed' ? 'error' : this.restingStatus(run));
+    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : outcome === 'failed' ? 'error' : this.restingStatus(sessionId, run));
     await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome, question)).catch(() => {});
     if (run.settleAfterTurn) {
       await this.settle(sessionId);
@@ -472,7 +486,7 @@ export class Runtime {
     const pending = run?.settleAfterTurn === true;
     if (run) run.settleAfterTurn = false;
     this.emit(sessionId, { type: 'reopened' });
-    this.setStatus(sessionId, pending && run?.turnActive ? 'running' : 'idle');
+    this.setStatus(sessionId, pending && run?.turnActive ? 'running' : this.restingStatus(sessionId, this.run(sessionId)));
   }
 
   /** Records a config change; it applies when the next turn starts. */
@@ -545,7 +559,7 @@ export class Runtime {
     for (const a of hello.approvals) {
       run.approvals.set(a.id, { request: a.request, resolve: (answer) => agent.answer(a.id, answer), reject: (e) => agent.answer(a.id, undefined, e.message) });
     }
-    const resting = session.status === 'error' ? 'error' : this.restingStatus(run);
+    const resting = session.status === 'error' ? 'error' : this.restingStatus(id, run);
     this.setStatus(id, run.approvals.size || (!run.turnActive && this.stillAsking(id)) ? 'waiting' : run.turnActive ? 'running' : resting);
     const host = this.host(id, run) as AgentHost & { bind(a: AgentAdapter): void };
     host.bind(agent);

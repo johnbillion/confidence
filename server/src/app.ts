@@ -115,6 +115,7 @@ export class App {
       clock: this.clock,
       factory: (id) => this.agents.get(id),
       hosts: this.hosts,
+      workflowPending: (id) => this.workflows.hasPending(id),
       launch: (s, c) => this.launch(s, c),
       sessionChanged: (id) => this.changed('sessions', id),
       closeTerminals: (id) => {
