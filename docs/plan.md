@@ -753,7 +753,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link) and on project rows (New session here, Rename, Remove), with a mouse only. The Mac app shows them as native menus; the browser draws its own
 1. [x] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
 1. [ ] Mac: built and checked on a Mac; App Sandbox with network client and user-selected file access; a release script for Developer ID signing, notarization and stapling
-1. [ ] Mac: first notarized release: needs notary credentials saved on the Mac by the owner
+1. [ ] Mac: first notarized release: needs the release environment's secrets set by the owner (see Delivery)
 1. [ ] Mac: self-update from GitHub releases: check for a newer signed release, download, verify and install it
 1. [x] CI builds the Android and Mac Tauri apps
 1. [x] README and CONTRIBUTING: install, build and test the Tauri apps
@@ -774,6 +774,9 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [ ] Replace the README's approval screenshot (a session waiting for you to allow a command) with a question, since agents no longer ask before running commands
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
 1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
+1. [x] Release workflow: pushing a tag builds the server (x86_64 and aarch64), a signed Android APK and the notarized Mac app from the Tauri project, and attaches them to a draft release. The owner publishes it, since a published release is immutable.
+1. [x] README installs the server, Android app and Mac app from releases; CONTRIBUTING covers running a checkout as the server, making a release, and its secrets
+1. [ ] First release: needs the `release` environment and its signing and notary secrets set by the owner
 
 ## Open questions
 

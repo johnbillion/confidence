@@ -30,6 +30,18 @@ android {
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
+    // The release key, given by the release workflow. Without it a release build is unsigned.
+    val keystore = providers.environmentVariable("CONFIDENCE_KEYSTORE").orNull
+    if (keystore != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = providers.environmentVariable("CONFIDENCE_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("CONFIDENCE_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("CONFIDENCE_KEY_PASSWORD").get()
+            }
+        }
+    }
     buildTypes {
         getByName("debug") {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -44,6 +56,7 @@ android {
             }
         }
         getByName("release") {
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
             optimization {
                enable = true
             }

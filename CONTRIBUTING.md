@@ -73,6 +73,21 @@ CONFIDENCE_TEST_MODE=1 CONFIDENCE_DATA_DIR=/tmp/confidence-dev node server/bin/c
 
 `CONFIDENCE_TEST_MODE=1` adds the scripted fake agents. It is off by default.
 
+To run a git checkout as your real server instead of a release, install it the same way the
+README does, from the checkout:
+
+```sh
+git clone https://github.com/johnbillion/confidence.git
+cd confidence
+npm ci
+npm run build           # builds the web app, which the server serves
+node server/bin/confidence.js install
+```
+
+To update it, run `git pull`, `npm ci` and `npm run build`, then
+`systemctl --user restart confidence`. The server sends the old web app until it's rebuilt, and
+runs the old code until it restarts.
+
 The fake agent streams back what you send. A prompt that starts with `script:` followed by a JSON
 list of steps controls exactly what it does, for example
 `script:[{"text":"Hello","chunks":3},{"approval":"rm -rf build"},{"hang":true}]`. Steps are listed
@@ -217,6 +232,11 @@ adb install -r app/build/outputs/apk/universal/debug/app-universal-debug.apk
 The build uses several GB of memory, so cap it (`systemd-run --user --scope -p MemoryMax=6G …`)
 and stop the Gradle daemon after it.
 
+Without `--debug` it makes a release APK, in `app/build/outputs/apk/universal/release/`. It is
+signed only when `CONFIDENCE_KEYSTORE`, `CONFIDENCE_KEYSTORE_PASSWORD`, `CONFIDENCE_KEY_ALIAS` and
+`CONFIDENCE_KEY_PASSWORD` are set, as the release workflow does. `--config '{"version":"1.2.3"}'`
+sets its version.
+
 Create an API 37 emulator once:
 
 ```sh
@@ -247,7 +267,8 @@ open target/debug/bundle/macos/Confidence.app
 Without `APPLE_SIGNING_IDENTITY` the bundle isn't sandboxed, and its data lives outside the
 container. `tauri/scripts/release-mac.sh` makes a
 Developer ID signed, notarized build (it needs the login keychain unlocked, so run it at the Mac
-rather than over SSH).
+rather than over SSH). The release workflow runs it (see [Releases](#releases)). The comment at
+the top of the script lists the environment variables it reads.
 
 ## Screenshots in pull requests
 
@@ -329,6 +350,64 @@ gh pr create --attach home.png --attach web.png --body '… ![Home](./home.png) 
 To add them to a pull request that is already open, pass the whole description again with
 `gh pr edit <number> --attach … --body …`. Fetch the current one first with
 `gh pr view <number> --json body -q .body`, so nothing in it is lost.
+
+## Releases
+
+Pushing a tag runs `.github/workflows/release.yml`, which builds these and attaches them to a draft
+release for the tag:
+
+- `confidence-server-linux-x86_64.tar.gz` and `confidence-server-linux-aarch64.tar.gz`: the server,
+  the built web app and the production dependencies, packed by `.github/scripts/package-server.sh`.
+  node-pty and the Claude agent SDK's `claude` binary are native, so each is built on its own
+  architecture. They are built on Ubuntu 24.04 and need that or later.
+- `confidence-android.apk`: the Tauri app's release build for arm64, signed with the release key.
+  It has no Firebase project, so it has no push notifications.
+- `confidence-macos.zip`: the Tauri app signed with the Developer ID certificate, notarized and
+  stapled by `tauri/scripts/release-mac.sh`.
+
+Releases are immutable once published, so every file goes on while the release is a draft. The
+workflow doesn't publish it. To make a release:
+
+1. Check that CI passed on the commit you're releasing. The release workflow runs no tests.
+2. Tag it and push the tag: `git tag v1.2.3 && git push origin v1.2.3`. A tag with a suffix, like
+   `v1.2.3-beta.1`, makes a pre-release. Any tag that isn't a version fails.
+3. When the workflow finishes, open the draft on the Releases page, edit the notes generated from
+   the merged pull requests, and publish it.
+
+Re-running the workflow while the release is still a draft replaces its files. A published
+release can't be changed, so fix a bad one with a new tag.
+
+The tag without its `v` is the app's version, in place of the one in `tauri/tauri.conf.json`. The
+Mac allows only numbers in a version, so a pre-release's Mac app shows just `1.2.3`. Android's
+version code and the Mac's build number are major × 1000000 + minor × 1000 + patch.
+
+### Release secrets
+
+The Android and Mac jobs use the `release` environment. Create it in the repository's Settings →
+Environments, limit it to tags matching `v*`, and add these secrets to it:
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | The release keystore, base64 encoded. |
+| `ANDROID_KEYSTORE_PASSWORD` | The keystore's password. |
+| `ANDROID_KEY_ALIAS` | The key's alias in the keystore. |
+| `ANDROID_KEY_PASSWORD` | The key's password. |
+| `MACOS_CERTIFICATE_BASE64` | The Developer ID Application certificate and its private key, exported from Keychain Access as a `.p12` file, base64 encoded. |
+| `MACOS_CERTIFICATE_PASSWORD` | The password set when exporting the `.p12` file. |
+| `APPLE_ID` | The Apple Account that notarizes the app. |
+| `APPLE_TEAM_ID` | The team ID of the Developer ID certificate. |
+| `APPLE_APP_PASSWORD` | An app-specific password for that Apple Account, from account.apple.com. |
+
+Make the Android key once and keep a backup. Android only installs an update signed with the same
+key as the installed app, so losing it means everyone has to uninstall and reinstall.
+
+```sh
+keytool -genkeypair -keystore release.jks -alias confidence -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 release.jks | gh secret set ANDROID_KEYSTORE_BASE64 --env release
+base64 -i certificate.p12 | gh secret set MACOS_CERTIFICATE_BASE64 --env release   # on the Mac
+```
+
+`gh secret set <name> --env release` asks for each of the other values.
 
 ## Changing the protocol
 
