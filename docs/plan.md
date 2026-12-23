@@ -390,6 +390,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] A Claude session with background subagents still running shows `background`, not `idle`, without the agent calling `wait_for_tasks`
 1. [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
 1. [x] App: the Unsettled status icon is a green check
+1. [x] App: session lists show no Unsettled tag, since the green check already says it (screen readers still get it)
 1. [x] App: the Waiting status icon shakes every few seconds
 1. [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
 1. Tracked in [Make sessions waiting on background work more visually distinct](https://github.com/johnbillion/confidence/issues/80).
