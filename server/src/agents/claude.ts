@@ -1,4 +1,5 @@
 import { query, forkSession, getSessionInfo, createSdkMcpServer, tool, type Query, type SDKMessage, type SDKUserMessage, type CanUseTool, type EffortLevel } from '@anthropic-ai/claude-agent-sdk';
+import { parseSearchResults } from './web-search.ts';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { z } from 'zod';
@@ -60,6 +61,7 @@ export class ClaudeAgent implements AgentAdapter {
   private streamCounters = new Map<string, number>();
   private finalCounters = new Map<string, number>();
   private streamIndex = new Map<number, string>();
+  private readonly searchCalls = new Set<string>();
   private currentMessageId = '';
   private cwd = '';
   private titled = false;
@@ -174,6 +176,7 @@ export class ClaudeAgent implements AgentAdapter {
   }
 
   async close(): Promise<void> {
+    this.searchCalls.clear();
     this.inbox?.end();
     this.q?.close();
     this.q = null;
@@ -305,7 +308,8 @@ export class ClaudeAgent implements AgentAdapter {
         for (const block of content) {
           if (block.type !== 'tool_result') continue;
           const output = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c: any) => c.text ?? '').join('') : '';
-          this.host.emit({ type: 'toolResult', itemId: block.tool_use_id, output: output.slice(0, 20000), ...(block.is_error ? { isError: true } : {}) });
+          const search = this.searchCalls.delete(block.tool_use_id) ? parseSearchResults(output) : null;
+          this.host.emit({ type: 'toolResult', itemId: block.tool_use_id, output: search ? search.summary : output.slice(0, 20000), ...(search ? { searchResults: search.results } : {}), ...(block.is_error ? { isError: true } : {}) });
         }
         return;
       }
@@ -335,8 +339,10 @@ export class ClaudeAgent implements AgentAdapter {
   private toolUse(block: { id: string; name: string; input: Record<string, unknown> }, ref: string | undefined) {
     const input = block.input ?? {};
     // These input fields belong to Claude's built-in tools; an MCP tool's card shows its name instead.
-    const title = block.name.startsWith('mcp__') ? '' : block.name === 'Bash' ? String(input.description ?? input.command ?? '') : String(input.file_path ?? input.pattern ?? input.url ?? '');
-    this.host.emit({ type: 'toolCall', itemId: block.id, name: block.name, ...(title ? { title } : {}), input }, ref);
+    const title = block.name.startsWith('mcp__') ? '' : block.name === 'Bash' ? String(input.description ?? input.command ?? '') : block.name === 'WebSearch' ? String(input.query ?? '') : String(input.file_path ?? input.pattern ?? input.url ?? '');
+    if (block.name === 'WebSearch') this.searchCalls.add(block.id);
+    const searchMode = typeof input.mode === 'string' ? input.mode : Array.isArray(input.allowed_domains) ? `Only ${input.allowed_domains.join(', ')}` : Array.isArray(input.blocked_domains) ? `Excluding ${input.blocked_domains.join(', ')}` : 'Web';
+    this.host.emit({ type: 'toolCall', itemId: block.id, name: block.name, ...(title ? { title } : {}), ...(block.name === 'WebSearch' ? { searchMode: searchMode.slice(0, 200) } : {}), input }, ref);
     if (['Edit', 'Write', 'MultiEdit'].includes(block.name) && typeof input.file_path === 'string') {
       const diff = block.name === 'Edit' ? `-${String(input.old_string ?? '')}\n+${String(input.new_string ?? '')}` : undefined;
       this.host.emit({ type: 'fileChange', itemId: `${block.id}:files`, changes: [{ path: input.file_path, kind: block.name === 'Write' ? 'add' : 'update', ...(diff ? { diff } : {}) }] });
