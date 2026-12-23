@@ -149,6 +149,11 @@ in `server/src/agents/fake.ts`.
 Every client runs the web app, so new client features are built here. It uses Preact, compiled by
 the repo's TypeScript with no bundler.
 
+Prefer native web platform controls, elements and components over custom implementations when
+they provide the required functionality. Use their built-in interaction, keyboard and
+accessibility behavior to simplify client code; keep custom code only where it adds behavior
+the platform does not provide.
+
 - `web/src/core`: the sync core, with no DOM use. Protocol types come straight from
   `server/src/generated/protocol.ts`.
 - `web/src/app`: the app. `hub.ts` ties the sync core to the screens, `persist.ts` keeps everything

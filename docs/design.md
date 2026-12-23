@@ -39,7 +39,8 @@ code.
 | `errorContainer` | `#FFDAD6` | `#93000A` |
 | `onErrorContainer` | `#410002` | `#FFDAD6` |
 
-Every client follows the system light or dark setting. There is no in-app theme switch.
+Every client follows the system light or dark setting. CSS uses `color-scheme` and `light-dark()`
+for the base palette. There is no in-app theme switch.
 
 ### Status tones
 
@@ -214,10 +215,12 @@ title, joined with " · ".
   monospace. The chip's label is the tool's title, else its name. An MCP tool
   (`mcp__<server>__<tool>`) shows as "**confidence** session: wait for tasks": the server's first
   word in bold, then the rest of the server, a colon and the tool, with underscores as spaces.
+  Tool output uses a native disclosure; its summary toggles it with a tap, Enter or Space.
 - **File changes:** a `medium` card with "Changed n files" and one monospace line per file.
 - **Plan:** a `large` card with "Plan" and "done of total", a progress bar, then the entries. The
   entry in progress is SemiBold and finished entries are dimmed.
-- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`.
+- **Reasoning and notices:** small italic or label text in `onSurfaceVariant`. Reasoning uses a
+  native disclosure labelled "Thinking…", with the text below it when expanded.
 - **Status notes** ("Waiting for you.", fork notes): a `medium` block in `surfaceContainerHigh`,
   with text in `onSurfaceVariant`.
 
@@ -262,7 +265,7 @@ Connection and version banners run full width under the top bar, as today:
 
 | Status | Short label (tags) | Phrase (session subtitle) |
 | --- | --- | --- |
-| Idle | Unsettled | Done, not settled |
+| Idle | Unsettled (screen readers only, no visible tag) | Done, not settled |
 | Running | Running | Running |
 | Waiting | Waiting | Waiting for you |
 | Background | Background | Waiting on background work |
@@ -274,7 +277,7 @@ Connection and version banners run full width under the top bar, as today:
 
 ## Platform notes
 
-- **Web:** CSS custom properties on `:root`, with a `prefers-color-scheme: dark` block. Name them
+- **Web:** CSS custom properties on `:root`, using `light-dark()` color pairs. Name them
   after the roles in kebab case (`--primary`, `--on-primary`, `--surface-container-high`,
   `--status-waiting-accent`, `--status-waiting-container` and so on) and the radii `--radius-sm`
   (12), `--radius-md` (16), `--radius-lg` (24) and `--radius-xl` (28). A `tone-<name>` class
@@ -302,4 +305,10 @@ Settings offers Disconnect for paired servers, including the last native server.
 
 Background work uses the purple status tone, an hourglass in a rounded square with a dashed inner outline, and the explicit “Background work” tag. The session subtitle shows the hourglass and says “Waiting on background work”; a chat note explains that the agent continues when the process finishes. Running retains its circular shape.
 
-Browser menus use native popovers in the top layer, anchored to their trigger with CSS anchor positioning. Pointer context menus keep their clamped screen position. Escape, outside click and selection dismiss menus; macOS retains native application menus. Screen tests use the existing inline rendering when the DOM has no popover API, with real popovers covered in Chromium.
+Browser menus use native popovers in the top layer, anchored to their trigger with CSS anchor positioning. Pointer context menus keep their clamped screen position. Escape, outside click and selection dismiss menus; macOS retains native application menus. Screen tests use a test-only popover shim; real top-layer rendering and dismissal are covered in Chromium.
+Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.
+
+Pinned sessions appear first in each session list with a small pin beside the title. Pin and Unpin live in the row menu, sync across devices, work offline and offer Undo. Within each group, user-interaction ordering stays stable.
+
+Settings with a fixed set of values use native selects. The schedule session picker uses native
+radio inputs with clickable row labels and browser-provided arrow-key navigation.

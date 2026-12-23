@@ -92,6 +92,9 @@ const migrations: string[] = [
   UPDATE sessions SET config = json_remove(config, '$.permissions'), next_config = json_remove(next_config, '$.permissions');
   DELETE FROM settings WHERE key = 'defaults.permissions';
   `,
+  `ALTER TABLE sessions ADD COLUMN last_interacted_at INTEGER NOT NULL DEFAULT 0;
+   UPDATE sessions SET last_interacted_at = max(created_at, coalesce((SELECT max(at) FROM events WHERE session_id = sessions.id AND (json_extract(body, '$.type') = 'userMessage' OR (json_extract(body, '$.type') = 'approvalResolved' AND json_extract(body, '$.by') = 'user'))), created_at));`,
+  `ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export type Db = DatabaseSync;

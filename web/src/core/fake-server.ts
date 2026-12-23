@@ -432,7 +432,7 @@ export class FakeServer implements Transport {
       }
       case 'sessions.send': {
         const x = this.session(req('sessionId'));
-        this.sessions.set(x.id, { ...x, status: 'running' });
+        this.sessions.set(x.id, { ...x, status: 'running', lastInteractedAt: now });
         this.turn(x.id, req('messageId'), req('text'), i);
         this.announceChanged('sessions');
         return [{ delivery: 'started' }, null];
@@ -489,6 +489,14 @@ export class FakeServer implements Transport {
         const next = { ...x, title: req('title') };
         this.sessions.set(x.id, next);
         return [{ session: next }, [{ sessionId: x.id, title: x.title }, `Renamed ${x.title}`]];
+      }
+      case 'sessions.pin': {
+        const x = this.session(req('sessionId'));
+        if (x.trashedAt !== undefined) throw new OpFail('invalid_input', 'Restore this session first');
+        const pinned = i.pinned === true;
+        const updated = { ...x, pinned };
+        this.sessions.set(x.id, updated);
+        return [{ session: updated }, !!x.pinned === pinned ? null : [{ sessionId: x.id, pinned: !!x.pinned }, pinned ? 'Pinned' : 'Unpinned']];
       }
       case 'sessions.settle': {
         const x = this.session(req('sessionId'));
@@ -553,7 +561,8 @@ export class FakeServer implements Transport {
         this.emit(sid, { type: 'approvalResolved', requestId, optionId: option, by: 'user', ...(i.answers ? { answers: i.answers as Record<string, string> } : {}) });
         this.emit(sid, { type: 'message', itemId: `m-${requestId}`, text: option === 'deny' ? 'Denied' : 'Approved' });
         this.emit(sid, { type: 'turnEnded', turnId: `turn-${requestId}`, outcome: 'completed' });
-        this.sessions.set(sid, { ...this.session(sid), status: 'idle' });
+        this.sessions.set(sid, { ...this.session(sid), status: 'idle', lastInteractedAt: now });
+        this.announceChanged('sessions');
         return [{ resolved: true }, null];
       }
       case 'settings.set': {

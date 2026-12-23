@@ -101,6 +101,36 @@ test('a message sent during a turn with queue set is queued even when the agent 
   assert.equal(types(id).filter((t) => t === 'turnStarted').length, 2);
 });
 
+test('a failed turn leaves the session in error until the next message starts a turn', async () => {
+  const id = await create(script([{ fail: 'You hit your spend cap' }]));
+  await waitForEvent(server.app, id, turnEnded);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'error');
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'try again' });
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: try again');
+  await waitUntil(() => types(id).filter((t) => t === 'turnEnded').length === 2);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'idle');
+});
+
+test('a tool result that arrives after its turn ended does not start a turn', async () => {
+  const id = await create(script([{ fail: 'spend cap' }, { later: [{ toolResult: 'tool-old', output: 'server stopped' }], afterMs: 20 }]), { agent: 'fake-steer' });
+  await waitForEvent(server.app, id, (b) => b.type === 'toolResult' && b.itemId === 'tool-old');
+  assert.equal(types(id).filter((t) => t === 'turnStarted').length, 1);
+  assert.equal(server.app.runtime.isTurnActive(id), false);
+  assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'error');
+  const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'carry on' });
+  assert.equal(r.delivery, 'started');
+});
+
+test('a message the agent refuses to steer shows an error and is queued for the next turn', async () => {
+  const id = await create(script([{ refuseSteer: 'no active turn to steer' }, { sleep: 150 }, { text: 'first done' }]), { agent: 'fake-steer' });
+  await waitUntil(() => server.app.runtime.isTurnActive(id));
+  const r = await phone.run('sessions.send', { sessionId: id, messageId: newId('c-'), text: 'carry on' });
+  assert.equal(r.delivery, 'queued');
+  assert.ok(bodies(id).some((b) => b.type === 'notice' && b.level === 'error' && b.text.includes('no active turn to steer')));
+  await waitForEvent(server.app, id, (b) => b.type === 'message' && b.text === 'You said: carry on');
+  assert.equal(types(id).filter((t) => t === 'turnStarted').length, 2);
+});
+
 test('stop interrupts the turn', async () => {
   const id = await create(script([{ hang: true }]));
   await waitUntil(() => server.app.runtime.isTurnActive(id));

@@ -161,7 +161,7 @@ $defs:
 
   SessionStatus:
     type: string
-    description: "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled."
+    description: "`waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `error` means the last turn failed (for example on a usage limit), until the next turn starts. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled."
     enum: [idle, running, waiting, background, settled, error, scheduled]
 
   RecurrenceUnit:
@@ -273,6 +273,12 @@ $defs:
         type: integer
       lastActivityAt:
         type: integer
+      lastInteractedAt:
+        type: integer
+        description: Latest user interaction, excluding agent activity and automatic scheduled runs.
+      pinned:
+        type: boolean
+        description: Pinned sessions stay above unpinned sessions in lists.
       lastSequence:
         type: integer
       forkedFrom:
@@ -288,7 +294,7 @@ $defs:
 
   SessionView:
     type: string
-    description: "`active` lists running, waiting and unsettled sessions across projects, newest activity first."
+    description: "`active` lists running, waiting and unsettled sessions across projects, newest user interaction first."
     enum: [active, all, trash]
 
   # ---------------------------------------------------------------- attachments
@@ -1156,7 +1162,7 @@ x-operations:
   sessions.list:
     kind: read
     agent: allow
-    description: List sessions. `active` is running, waiting and unsettled sessions, newest activity first.
+    description: List sessions. `active` is running, waiting and unsettled sessions, newest user interaction first.
     input:
       type: object
       properties:
@@ -1369,11 +1375,28 @@ x-operations:
         session: {$ref: '#/$defs/Session'}
       required: [session]
 
+  sessions.pin:
+    kind: reversible
+    undo: sessions.pin
+    agent: allow
+    description: Pin or unpin a session in session lists. Pinning syncs across clients.
+    input:
+      type: object
+      properties:
+        sessionId: {type: string}
+        pinned: {type: boolean}
+      required: [sessionId, pinned]
+    output:
+      type: object
+      properties:
+        session: {$ref: '#/$defs/Session'}
+      required: [session]
+
   sessions.settle:
     kind: reversible
     undo: sessions.reopen
     agent: allow
-    description: Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it. Agents may settle only their own session; this stops their current turn too.
+    description: Settle a session. Stops the agent process and closes its terminals; history is kept. Sending a message reopens it. Agents may settle only their own session; the session is settled at once, and the agent stops when its current turn ends.
     input:
       type: object
       properties:

@@ -547,7 +547,7 @@ await run('session lists show status, and hide the project inside a project', as
   screen.getByText(/No project · /);
   fireEvent.click(await noProjectRow());
   await eventually(() => byTestId('session-row'));
-  screen.getByText('Unsettled');
+  assert.equal(screen.getByText('Unsettled').className, 'sr-only');
   absent(screen.queryByText(/No project · /), 'project name');
 });
 
@@ -1186,4 +1186,52 @@ await run('background work has a distinct row shape, explicit label and explanat
   fireEvent.click(row.querySelector('.session-row-main')!);
   await eventually(() => byTestId('background-note'));
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
+});
+
+await run('pinning a session reorders it immediately offline and Undo cancels the pin', async(t)=>{
+ await startSession('pin this older session');await said('pin this older session');back();
+ await startSession('newer session');await said('newer session');back();
+ await eventually(()=>assert.equal(screen.getAllByTestId('session-row').length,2));
+ t.network.set(Network.offline);
+ const row=screen.getAllByTestId('session-row').find(r=>r.textContent?.includes('pin this older'))!;
+ fireEvent.click(within(row).getByTestId('row-menu'));fireEvent.click(await eventually(()=>byTestId('row-pin')));
+ await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('pin this older')));
+ assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
+ fireEvent.click(byTestId('undo'));
+ await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('newer session')));
+ t.network.set(Network.online);await settle();assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
+});
+
+
+await run('native chat disclosures keep their open state as content streams', async (t) => {
+  await startSession('disclosures');
+  await said('disclosures');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'reasoning', itemId: 'reason-1', text: 'Considering the files' });
+  t.server.emit(id, { type: 'toolCall', itemId: 'tool-1', name: 'Bash', title: 'List files' });
+  const tool = await eventually(() => byTestId('tool')) as HTMLDetailsElement;
+  const reasoning = screen.getByText('Thinking…').parentElement as HTMLDetailsElement;
+  assert.equal(tool.tagName, 'DETAILS');
+  assert.equal(reasoning.tagName, 'DETAILS');
+  assert.equal(tool.open, false);
+  assert.equal(reasoning.open, false);
+  // Set the browser-owned state; happy-dom does not implement native summary activation.
+  tool.open = true;
+  reasoning.open = true;
+  t.server.emit(id, { type: 'reasoningDelta', itemId: 'reason-1', delta: ' carefully' });
+  t.server.emit(id, { type: 'toolResult', itemId: 'tool-1', output: 'files listed', isError: true });
+  await eventually(() => assert.equal(tool.querySelector('pre')?.textContent, 'files listed'));
+  assert.equal(tool.open, true);
+  assert.equal(reasoning.open, true);
+  assert.match(reasoning.textContent ?? '', /Considering the files carefully/);
+  assert.equal(tool.classList.contains('tool-error'), true);
+});
+
+await run('enum settings use a labelled native select and save the chosen value', async (t) => {
+  fireEvent.click(await eventually(() => byTestId('open-settings')));
+  const select = await eventually(() => screen.getByRole('combobox', { name: 'Agent used for new sessions.' })) as HTMLSelectElement;
+  assert.equal(select.value, 'claude');
+  assert.deepEqual([...select.options].map((o) => o.value), ['claude', 'codex']);
+  fireEvent.change(select, { target: { value: 'codex' } });
+  await eventually(() => assert.equal(t.server.settings.get('server:defaults.agent'), 'codex'));
 });

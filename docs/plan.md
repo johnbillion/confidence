@@ -300,6 +300,7 @@ Every server and client feature, settings included, is an operation in one regis
 1. [x] CLI output is written in full when piped (it waits for stdout and stderr to drain before exiting)
 1. [x] MCP server generated from the registry
 1. [x] Agent sessions get the MCP server by default
+1. [x] An MCP tool call never waits forever. When the connection to the server closes (for example on a server restart), the MCP server reconnects and resends the command with the same id, so it runs once. After 60 s without a connection, or 15 minutes without an answer (no limit while the user is being asked), the call ends as an error that says the operation may or may not have run
 1. [x] Agent sessions get the CLI on PATH
 1. [x] Reads run freely
 1. [x] Reversible operations run without approval and show Undo
@@ -381,6 +382,9 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] Send during a turn: steer if supported, otherwise queue
 1. [x] App: during a turn the send button sends a steering message, and a long press on it offers to queue the message instead (`sessions.send` takes `queue`)
 1. [x] A turn the agent starts by itself (for example when a Claude background task finishes) ends like any other, so the session goes back to idle and the next message starts a new turn instead of steering
+1. [x] A failed turn (for example a usage limit or spend cap) leaves the session in `error` instead of `idle`, through a server restart, until the next turn starts
+1. [x] A tool result that arrives after its turn ended doesn't start a turn. A long Codex command that ended after its turn failed opened a turn that never ended, so the session showed as running and the next message steered nothing
+1. [x] A message the agent refuses to steer shows the error as a notice and is queued for when the turn ends, instead of getting no reaction. When Codex says it has no active turn, the message starts a new Codex turn
 1. [x] `background` session status while a Claude session has background work and no turn running; `idle` once it ends; reset to `idle` when the server restarts and the agent did not survive it
 1. [x] Sessions survive a server restart: a session that was running, waiting or in the background when the server stopped keeps going afterwards, instead of losing its Claude process and its turn and dropping to `idle`. Each agent adapter runs in its own detached host process (`server/src/agents/host-process.ts`, its own session via `setsid`), which the server talks to over a unix socket with JSON lines at `~/.confidence/agents/<hash of session id>.sock`. The host buffers what the agent reports until the server acknowledges it, and keeps unanswered approvals open. A normal stop detaches from the hosts and leaves each one the turn id, whether a turn is running and the queued messages; the next server reconnects to every live socket, restores that state and the pending approvals, and replays the buffered events into the log. If a host has gone, its open turn ends as `interrupted` with a notice and any open approval is resolved by the system. After a crash, the open turn is read from the event log instead. Settle, delete, force stop and agent switches still stop the host; a host with no server and nothing running stops by itself after 30 minutes. Per-session tokens are an HMAC of the local token and the session id, so they stay valid. The systemd unit uses `KillMode=process` so a restart stops only the server; re-run `confidence install` to pick it up. `CONFIDENCE_AGENT_HOSTS=0` runs agents in the server process as before; tests do that unless they ask for hosts.
 1. [x] Sessions survive a restart: a stopping server ignores events a host sends after it detaches, instead of writing them to its closed database; the host resends them to the next server
@@ -390,6 +394,7 @@ One server-side check sits in front of every agent tool call. When a call looks 
 1. [x] A Claude session with background subagents still running shows `background`, not `idle`, without the agent calling `wait_for_tasks`
 1. [x] App: test how an app build without the `background` status handles it (it showed the session as Running)
 1. [x] App: the Unsettled status icon is a green check
+1. [x] App: session lists show no Unsettled tag, since the green check already says it (screen readers still get it)
 1. [x] App: the Waiting status icon shakes every few seconds
 1. [x] `background` status only while the agent is waiting on a background task to finish, not while a task it left running (an emulator, a dev server) is still alive
 1. Tracked in [Make sessions waiting on background work more visually distinct](https://github.com/johnbillion/confidence/issues/80).
@@ -429,6 +434,7 @@ Sessions are cheap and short-lived: pick a project, type a prompt, send, and mar
 1. [x] Changing agent mid-session continues on the new agent by replaying history
 1. [x] Settle: stops the agent process and closes the session's terminals; history kept; sending a message reopens it
 1. [x] Settle is reversible with Undo: `sessions.reopen` puts a settled session back in the active list and emits a `reopened` event; settling an already settled session offers no Undo
+1. [x] An agent that settles its own session isn't stopped mid-turn: the session shows as settled at once, the turn finishes (so the agent can reply), and the agent process stops when the turn ends. Before this the settle force stopped the agent while its tool call was still open. Undo or a new message before the turn ends cancels the pending settle and leaves the agent running
 1. [x] Active list: running, waiting-for-you and unsettled sessions across projects, newest activity first (server)
 1. [x] Active list screen in the app
 1. [x] App: "Settled sessions" row under the active list opens a list of settled sessions across projects, newest activity first
@@ -514,6 +520,7 @@ Status: see Architecture, and Network fault tolerance for catch-up and command i
 1. [x] Chat cards for each event type: reasoning (collapsed, tap to open), tool calls (spinner, tick or error, tap for output), file changes, plans and todos, and notices (turn failed, stopped, agent changed)
 1. Tracked in [Prioritise conversation text and group tool activity in chat](https://github.com/johnbillion/confidence/issues/84).
 1. Tracked in [Prioritise conversation text and group tool activity in chat](https://github.com/johnbillion/confidence/issues/84).
+1. [x] A Codex error that ends the turn (such as hitting a usage limit or spend cap) shows once, as "Turn failed: …". Codex sends it as an `error` notification with `willRetry: false` and again on the failed `turn/completed`, so the adapter holds the first and only shows it as a notice if the turn doesn't repeat it. Errors Codex retries still show as notices
 1. [x] MCP tool calls show a readable name instead of the raw tool name: `mcp__confidence_session__wait_for_tasks` shows as "**confidence** session: wait for tasks" (the server's first word in bold, then the rest with underscores as spaces), on Android, web and macOS. Codex MCP calls are named `mcp__<server>__<tool>` like Claude's, a Claude MCP call takes no title from its input, and the approval for one says "Use github: create issue?"
 1. [x] Server op to fetch an attachment's bytes by session and attachment id (read only), so clients can show files they did not send themselves. Built: `sessions.attachment` (`sessionId`, `attachmentId`) returns the name, MIME type, size and base64 data, like `projects.icon`. The id is looked up in the session's own user messages and its schedule, so a fork can read files its parent's events point at, and the saved path must resolve (symlinks followed) to a file inside the attachments folder. One file is at most 10 MB, the upload limit, so its base64 fits the 16 MiB WebSocket limit. Agents can't run it (`agent: deny`); they read the path they were given
 1. Tracked in [Preview user and agent image and video attachments inline](https://github.com/johnbillion/confidence/issues/85).
@@ -756,6 +763,7 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. Tracked in [Mac: add Dock actions, application menus and keyboard shortcuts](https://github.com/johnbillion/confidence/issues/111).
 1. [x] Mac: right-click menu on session rows (Settle or Unsettle, Delete, New session, Copy link) and on project rows (New session here, Rename, Remove), with a mouse only. The Mac app shows them as native menus; the browser draws its own
 1. [x] Settings shows this server's pairing link and QR code, with Copy link, Save image and, where the platform allows, Share
+1. [x] Web and mail links open in the device's default browser or mail app (`open_url` in the `device` plugin), not inside the app's web view. Links within the app stay in it
 1. Tracked in [Mac: validate, sign and notarize the first Tauri release](https://github.com/johnbillion/confidence/issues/112).
 1. Tracked in [Mac: validate, sign and notarize the first Tauri release](https://github.com/johnbillion/confidence/issues/112).
 1. Tracked in [Mac: install verified self updates from GitHub releases](https://github.com/johnbillion/confidence/issues/113).
@@ -779,6 +787,11 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. Tracked in [Replace the README approval screenshot with a question](https://github.com/johnbillion/confidence/issues/114).
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
 1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
+
+## Native web controls
+
+1. [x] Settings enums use native selects; scheduled-session dependencies use native radio inputs.
+1. [x] The base palette uses CSS `light-dark()` pairs with `color-scheme: light dark`, preserving system theme selection and Android dynamic-color overrides.
 
 ## Open questions
 

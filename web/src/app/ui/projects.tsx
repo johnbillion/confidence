@@ -1,3 +1,4 @@
+import { interactionOrder } from './home.tsx';
 import { useEffect, useState } from 'preact/hooks';
 import type { FsListOutput } from '../../core/protocol.ts';
 import { currentServer } from '../hub.ts';
@@ -26,7 +27,7 @@ export function ProjectScreen({ projectId }: { projectId: string }) {
     );
   }
   const isHome = project.kind === 'home';
-  const sessions = server.sessions.filter((s) => s.trashedAt === undefined && (isHome ? !s.projectId : s.projectId === projectId));
+  const sessions = server.sessions.filter((s) => s.trashedAt === undefined && (isHome ? !s.projectId : s.projectId === projectId)).sort(interactionOrder);
   return (
     <div class="screen">
       <TopBar title={project.name} back icon={<ProjectBadge project={project} size={28} />}>

@@ -43,6 +43,8 @@ class Run {
   background = false;
   turnId = '';
   stopTimer: unknown = null;
+  /** The agent settled its own session; the agent stops once this turn ends. */
+  settleAfterTurn = false;
   queue: { text: string; messageId: string }[] = [];
   approvals = new Map<string, PendingApproval>();
   /** The native session id last written to the store, so each new one is saved once. */
@@ -149,7 +151,9 @@ export class Runtime {
     const host: AgentHost = {
       emit: (body, ref) => {
         if (self && !isCurrent(self)) return;
-        if (!run.turnActive && body.type !== 'agentState' && body.type !== 'notice') {
+        // A tool result finishes a call from an earlier turn (Codex reports a long command's end after
+        // its turn failed), so it doesn't start one.
+        if (!run.turnActive && body.type !== 'agentState' && body.type !== 'notice' && body.type !== 'toolResult') {
           // The agent started work by itself (for example a steered message became its own turn).
           run.turnActive = true;
           run.turnId = newId('turn-');
@@ -266,11 +270,22 @@ export class Runtime {
     const run = this.run(sessionId);
     const files = attachments.length ? { attachments } : {};
     const prompt = promptWithAttachments(text, attachments);
+    if (run.settleAfterTurn) {
+      run.settleAfterTurn = false;
+      this.emit(sessionId, { type: 'reopened' });
+      this.setStatus(sessionId, 'running');
+    }
     if (run.turnActive) {
       if (!queue && run.adapter?.canSteer && !session.nextConfig) {
         this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'steered', ...files });
-        await run.adapter.steer(prompt, messageId);
-        return 'steered';
+        try {
+          await run.adapter.steer(prompt, messageId);
+          return 'steered';
+        } catch (e) {
+          this.emit(sessionId, { type: 'notice', level: 'error', text: `Couldn't steer the running turn: ${(e as Error).message}. The message is queued for when the turn ends.` });
+          run.queue.push({ text: prompt, messageId });
+          return 'queued';
+        }
       }
       this.emit(sessionId, { type: 'userMessage', messageId, text, delivery: 'queued', ...files });
       run.queue.push({ text: prompt, messageId });
@@ -371,8 +386,12 @@ export class Runtime {
     const session = this.session(sessionId);
     // A queued message is the answer already, so the question doesn't wait for one.
     const question = outcome === 'completed' && !run.queue.length ? this.questionAsked(sessionId) : undefined;
-    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : this.restingStatus(run));
+    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : outcome === 'failed' ? 'error' : this.restingStatus(run));
     await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome, question)).catch(() => {});
+    if (run.settleAfterTurn) {
+      await this.settle(sessionId);
+      return;
+    }
     const next = run.queue.shift();
     if (next && outcome !== 'interrupted') {
       run.turnActive = true;
@@ -411,11 +430,24 @@ export class Runtime {
     await this.turnEnded(sessionId, 'interrupted');
   }
 
-  /** Stops the agent process and closes the session's terminals. History stays. */
-  async settle(sessionId: string): Promise<void> {
+  /**
+   * Stops the agent process and closes the session's terminals. History stays. With `afterTurn`
+   * (an agent settling its own session), the session is settled now but a running turn is left to
+   * finish, so the agent can reply, and the agent stops when it ends.
+   */
+  async settle(sessionId: string, afterTurn = false): Promise<void> {
     const session = this.session(sessionId);
     const run = this.runs.get(sessionId);
+    if (afterTurn && run?.turnActive) {
+      run.settleAfterTurn = true;
+      if (session.status !== 'settled') {
+        this.emit(sessionId, { type: 'settled' });
+        this.setStatus(sessionId, 'settled');
+      }
+      return;
+    }
     if (run) {
+      run.settleAfterTurn = false;
       run.queue = [];
       if (run.turnActive) await this.forceStop(sessionId, run);
       await run.adapter?.close().catch(() => {});
@@ -433,8 +465,11 @@ export class Runtime {
   /** Puts a settled session back in the active list. The agent starts with the next message. */
   reopen(sessionId: string): void {
     if (this.session(sessionId).status !== 'settled') return;
+    const run = this.runs.get(sessionId);
+    const pending = run?.settleAfterTurn === true;
+    if (run) run.settleAfterTurn = false;
     this.emit(sessionId, { type: 'reopened' });
-    this.setStatus(sessionId, 'idle');
+    this.setStatus(sessionId, pending && run?.turnActive ? 'running' : 'idle');
   }
 
   /** Records a config change; it applies when the next turn starts. */
@@ -506,7 +541,8 @@ export class Runtime {
     for (const a of hello.approvals) {
       run.approvals.set(a.id, { request: a.request, resolve: (answer) => agent.answer(a.id, answer), reject: (e) => agent.answer(a.id, undefined, e.message) });
     }
-    this.setStatus(id, run.approvals.size || (!run.turnActive && this.stillAsking(id)) ? 'waiting' : run.turnActive ? 'running' : this.restingStatus(run));
+    const resting = session.status === 'error' ? 'error' : this.restingStatus(run);
+    this.setStatus(id, run.approvals.size || (!run.turnActive && this.stillAsking(id)) ? 'waiting' : run.turnActive ? 'running' : resting);
     const host = this.host(id, run) as AgentHost & { bind(a: AgentAdapter): void };
     host.bind(agent);
     agent.bind(host);

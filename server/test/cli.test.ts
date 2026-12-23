@@ -14,6 +14,7 @@ import { parseArgs, usage } from '../src/cli/main.ts';
 import { agentTools, toolName } from '../src/cli/mcp.ts';
 import { unitFile } from '../src/cli/install.ts';
 import { Client } from '../src/client.ts';
+import { FaultProxy } from '../src/testing/fault-proxy.ts';
 import { newId } from '../src/util.ts';
 import { startServer, turnEnded, waitForEvent, type TestServer } from './helpers.ts';
 
@@ -92,15 +93,34 @@ test('the CLI asks before a permanent operation and cancels without a terminal',
   assert.match((r as { stderr: string }).stderr, /Cancelled/);
 });
 
-test('the MCP server exposes the operations agents may run', async () => {
+const phoneHeaders = { 'tailscale-user-login': 'me@example.com', 'x-forwarded-for': '100.64.0.2' };
+
+async function newSession(): Promise<string> {
   const sessionId = newId('s-');
-  const phone = await Client.connect(server.url, { 'tailscale-user-login': 'me@example.com', 'x-forwarded-for': '100.64.0.2' });
+  const phone = await Client.connect(server.url, phoneHeaders);
   await phone.run('sessions.create', { sessionId, prompt: 'hi' });
   await waitForEvent(server.app, sessionId, turnEnded);
+  phone.close();
+  return sessionId;
+}
+
+/** The MCP server as an agent session runs it, with extra environment variables. */
+async function startMcp(sessionId: string, env: Record<string, string> = {}): Promise<McpClient> {
   const launch = (server.app as unknown as { launch(s: unknown, c: unknown): { env: Record<string, string>; mcp: { command: string; args: string[] } } }).launch(server.app.store.getSession(sessionId), server.app.store.getSession(sessionId)!.config);
-  const transport = new StdioClientTransport({ command: launch.mcp.command, args: launch.mcp.args, env: { ...process.env, ...launch.env } as Record<string, string> });
+  const transport = new StdioClientTransport({ command: launch.mcp.command, args: launch.mcp.args, env: { ...process.env, ...launch.env, ...env } as Record<string, string> });
   const mcp = new McpClient({ name: 'test', version: '1' });
   await mcp.connect(transport);
+  return mcp;
+}
+
+const text = (r: Awaited<ReturnType<McpClient['callTool']>>) => (r.content as { text: string }[])[0].text;
+
+test('the MCP server exposes the operations agents may run', async () => {
+  const sessionId = newId('s-');
+  const phone = await Client.connect(server.url, phoneHeaders);
+  await phone.run('sessions.create', { sessionId, prompt: 'hi' });
+  await waitForEvent(server.app, sessionId, turnEnded);
+  const mcp = await startMcp(sessionId);
   try {
     const { tools } = await mcp.listTools();
     const names = tools.map((t) => t.name).sort();
@@ -111,6 +131,76 @@ test('the MCP server exposes the operations agents may run', async () => {
   } finally {
     await mcp.close();
     phone.close();
+  }
+});
+
+// A server restart closed the MCP server's connection while a tool call waited, and the call never ended.
+test('the MCP server resends a command whose connection closed before the answer', async () => {
+  const proxy = await FaultProxy.start(server.url);
+  const sessionId = await newSession();
+  const mcp = await startMcp(sessionId, { CONFIDENCE_URL: proxy.url });
+  try {
+    assert.ok(!(await mcp.callTool({ name: 'sessions_get', arguments: { sessionId } })).isError);
+    let dropped = false;
+    proxy.rules = {
+      drop: (dir, m) => {
+        if (dropped || dir !== 'up' || !m.includes('"command"')) return false;
+        dropped = true;
+        setImmediate(() => proxy.cutAll());
+        return true;
+      },
+    };
+    const r = await mcp.callTool({ name: 'sessions_get', arguments: { sessionId } });
+    assert.ok(dropped);
+    assert.ok(!r.isError, text(r));
+    assert.match(text(r), new RegExp(sessionId));
+  } finally {
+    await mcp.close();
+    await proxy.close();
+  }
+});
+
+test('an MCP tool call fails when the server stays out of reach', async () => {
+  const proxy = await FaultProxy.start(server.url);
+  const sessionId = await newSession();
+  const mcp = await startMcp(sessionId, { CONFIDENCE_URL: proxy.url, CONFIDENCE_MCP_RECONNECT_MS: '300' });
+  try {
+    assert.ok(!(await mcp.callTool({ name: 'sessions_get', arguments: { sessionId } })).isError);
+    await proxy.close();
+    const r = await mcp.callTool({ name: 'sessions_get', arguments: { sessionId } });
+    assert.equal(r.isError, true);
+    assert.match(text(r), /^disconnected: Couldn't reach the server/);
+  } finally {
+    await mcp.close();
+  }
+});
+
+test('an MCP tool call fails when the server never answers', async () => {
+  const proxy = await FaultProxy.start(server.url);
+  const sessionId = await newSession();
+  const mcp = await startMcp(sessionId, { CONFIDENCE_URL: proxy.url, CONFIDENCE_MCP_ANSWER_MS: '300' });
+  try {
+    proxy.rules = { drop: (dir, m) => dir === 'up' && m.includes('"command"') };
+    const r = await mcp.callTool({ name: 'sessions_get', arguments: { sessionId } });
+    assert.equal(r.isError, true);
+    assert.match(text(r), /^timeout: No answer from the server/);
+  } finally {
+    await mcp.close();
+    await proxy.close();
+  }
+});
+
+test('a client command fails once its connection has closed', async () => {
+  const proxy = await FaultProxy.start(server.url);
+  const phone = await Client.connect(proxy.url, phoneHeaders);
+  try {
+    proxy.rules = { drop: (dir) => dir === 'up' };
+    const pending = phone.command('projects.list', {});
+    proxy.cutAll();
+    await assert.rejects(pending, { code: 'disconnected' });
+    await assert.rejects(phone.command('projects.list', {}), { code: 'disconnected' });
+  } finally {
+    await proxy.close();
   }
 });
 

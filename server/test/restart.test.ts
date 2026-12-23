@@ -46,6 +46,19 @@ test('a turn in an agent host streams, steers and can be stopped', async () => {
   }
 });
 
+test('a session whose last turn failed is still in error after a restart', async () => {
+  let s = await startServer({ agentHosts: true });
+  try {
+    const id = await create(s, script([{ fail: 'spend cap' }]));
+    await waitForEvent(s.app, id, turnEnded);
+    s = await restart(s);
+    const phone = await s.device();
+    assert.equal((await phone.run('sessions.get', { sessionId: id })).session.status, 'error');
+  } finally {
+    await s.close();
+  }
+});
+
 test('settling a session stops its agent host', async () => {
   const s = await startServer({ agentHosts: true });
   try {
