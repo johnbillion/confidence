@@ -242,6 +242,21 @@ await run('replies are rendered as Markdown', async (t) => {
   assert.ok(!md.textContent!.includes('**'));
 });
 
+await run('plain URLs are links in every kind of chat text', async (t) => {
+  await startSession('see https://example.com/in');
+  await eventually(() => assert.equal(allTestIds('assistant-message').length, 1));
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'message', itemId: 'm', text: 'Run `curl https://example.com/code`\n\n```\nopen https://example.com/block\n```' });
+  t.server.emit(id, { type: 'reasoning', itemId: 'r', text: 'Reading https://example.com/think' });
+  t.server.emit(id, { type: 'toolCall', itemId: 'tool', name: 'Bash', title: 'Fetch' });
+  t.server.emit(id, { type: 'toolResult', itemId: 'tool', output: 'Saved to https://example.com/out.', isError: false });
+  const hrefs = () => [...document.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+  await eventually(() => assert.ok(hrefs().includes('https://example.com/out')));
+  for (const url of ['in', 'code', 'think'].map((p) => `https://example.com/${p}`)) assert.ok(hrefs().includes(url), url);
+  assert.ok(!hrefs().includes('https://example.com/block'));
+  assert.equal(byTestId('user-message').querySelector('a')?.getAttribute('target'), '_blank');
+});
+
 await run("a message's copy button copies its text", async () => {
   await startSession('copy me');
   await said('copy me');
@@ -1365,10 +1380,10 @@ await run('session rows show bounded prompt and activity previews',async(t)=>{
 
 await run('search cards show query, mode, safe linked titles and Markdown summary outside the summary',async(t)=>{
  await startSession('search docs');await said('search docs');const id=[...t.server.sessions.keys()][0]!;
- t.server.emit(id,{type:'toolCall',itemId:'search',name:'WebSearch',title:'Preact hooks',searchMode:'Only preactjs.com'});
- t.server.emit(id,{type:'toolResult',itemId:'search',output:'**Use hooks.**',searchResults:[{title:'Hooks guide',url:'https://preactjs.com/guide/v10/hooks/'},{title:'Unsafe',url:'javascript:alert(1)'}]});
+ t.server.emit(id,{type:'toolCall',itemId:'search',name:'WebSearch',title:'Preact hooks',searchMode:'Only example.com'});
+ t.server.emit(id,{type:'toolResult',itemId:'search',output:'**Use hooks.**',searchResults:[{title:'Hooks guide',url:'https://example.com/guide/hooks/'},{title:'Unsafe',url:'javascript:alert(1)'}]});
  const card=await eventually(()=>byTestId('search-results').closest('details') as HTMLDetailsElement);card.open=true;const results=byTestId('search-results');
- const link=within(results).getByRole('link',{name:'Hooks guide'});assert.equal(link.getAttribute('href'),'https://preactjs.com/guide/v10/hooks/');assert.ok(!link.closest('summary'));assert.ok(results.textContent?.includes('Only preactjs.com'));assert.ok(results.querySelector('strong'));assert.equal(within(results).queryAllByRole('link').length,1);
+ const link=within(results).getByRole('link',{name:'Hooks guide'});assert.equal(link.getAttribute('href'),'https://example.com/guide/hooks/');assert.ok(!link.closest('summary'));assert.ok(results.textContent?.includes('Only example.com'));assert.ok(results.querySelector('strong'));assert.equal(within(results).queryAllByRole('link').length,1);
 });
 
 await run('pinning a session reorders it immediately offline and Undo cancels the pin', async(t)=>{
