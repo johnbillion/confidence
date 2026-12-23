@@ -95,6 +95,18 @@ await run(
   'macos',
 );
 
+await run('Settings shows this server\'s pairing link and QR code, to pair another device', async (t) => {
+  await pairWithLink(t);
+  fireEvent.click(byTestId('open-settings'));
+  fireEvent.click(await eventually(() => byTestId('pair-another-device')));
+  await eventually(() => byTestId('pair-link-qr'));
+  assert.match(byTestId('pair-link-text').textContent ?? '', /^confidence:\/\/pair\?v=1&url=/);
+  byTestId('pair-link-copy');
+  byTestId('pair-link-save');
+  fireEvent.click(byTestId('pair-link-done'));
+  await eventually(() => gone('pair-link'));
+});
+
 await run(
   'the Mac app sends on Return but not Shift-Return, and Cmd-. stops the turn',
   async (t) => {

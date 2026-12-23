@@ -525,6 +525,11 @@ export class FakeServer implements Transport {
         this.undoEntries.set(id, { ...u, entry });
         return [{ entry }, null];
       }
+      case 'server.pair': {
+        const url = 'https://fake.tail1234.ts.net';
+        const link = `confidence://pair?v=1&url=${encodeURIComponent(url)}&name=fake&id=fake`;
+        return [{ link, url, serverId: 'fake', serverName: 'fake', qr: '' }, null];
+      }
       case 'undo.list':
         return [{ entries: [...this.undoEntries.values()].map((u) => u.entry).reverse() }, null];
       case 'commands.receipts': {

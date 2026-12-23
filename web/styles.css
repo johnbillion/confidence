@@ -370,6 +370,21 @@ h2 {
   gap: 8px;
 }
 
+.qr {
+  display: block;
+  width: 240px;
+  height: 240px;
+  margin: 8px auto;
+  border-radius: 8px;
+}
+
+.pair-link-text {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .fab {
   position: absolute;
   right: 20px;

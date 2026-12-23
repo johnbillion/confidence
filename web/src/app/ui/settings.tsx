@@ -5,6 +5,7 @@ import { askNotificationPermission, notificationPermission, type NotificationPer
 import { cachedSettings, currentServer } from '../hub.ts';
 import { ago, ConnectionBanner, Dialog, display, Menu, opLabel, SectionTitle, statusLabel, TopBar } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
+import { PairLinkDialog } from './pair-link.tsx';
 import { deviceName, systemSettingsLabel, usePlatform } from './platform.ts';
 
 /** The browser's notification permission. Tests swap it for a fake. */
@@ -22,6 +23,7 @@ export function SettingsScreen() {
   const nav = useNav();
   const platform = usePlatform();
   const server = currentServer(state);
+  const [pairing, setPairing] = useState(false);
   useEffect(() => {
     if (!server?.connected) return;
     hub.reportDevice(server.key);
@@ -115,10 +117,17 @@ export function SettingsScreen() {
             ))}
           </div>
         )}
+        <button type="button" class="list-item" data-testid="pair-another-device" onClick={() => setPairing(true)}>
+          <span class="list-item-text">
+            <span>Pair another device</span>
+            <small>This server's pairing link and QR code</small>
+          </span>
+        </button>
         <button type="button" class="list-item" data-testid="add-server" onClick={() => nav.go({ name: 'addServer' })}>
           <span class="list-item-text">Add another server</span>
         </button>
       </main>
+      {pairing && <PairLinkDialog serverKey={server.key} connected={server.connected} onDismiss={() => setPairing(false)} />}
     </div>
   );
 }
