@@ -151,7 +151,9 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
     if (x !== at.x || y !== at.y) setAt({ x, y });
   }, [at]);
   const onContextMenu = (e: MouseEvent) => {
-    if (!finePointer()) return;
+    // Chrome sends a PointerEvent, so a long press shows up as touch; WebKit sends a MouseEvent.
+    const type = (e as Partial<PointerEvent>).pointerType;
+    if (type === 'touch' || type === 'pen') return;
     e.preventDefault();
     setAt({ x: e.clientX, y: e.clientY });
   };
@@ -161,10 +163,6 @@ export function useContextMenu(items: () => (MenuItem | 'divider')[]) {
     </div>
   );
   return { onContextMenu, menu };
-}
-
-function finePointer(): boolean {
-  return typeof matchMedia !== 'function' || matchMedia('(pointer: fine)').matches;
 }
 
 export function Dialog(props: { title: ComponentChildren; children?: ComponentChildren; actions: ComponentChildren; onDismiss: () => void; testid?: string }) {
