@@ -30,25 +30,25 @@ test('www URLs get https', () => {
 });
 
 test('trailing punctuation is not part of the URL', () => {
-  assert.deepEqual(autolinks('Go to http://x.io/path.'), [
+  assert.deepEqual(autolinks('Go to http://example.com/path.'), [
     ['Go to ', null],
-    ['http://x.io/path', 'http://x.io/path'],
+    ['http://example.com/path', 'http://example.com/path'],
     ['.', null],
   ]);
-  assert.deepEqual(autolinks('(https://x.io/a),'), [
+  assert.deepEqual(autolinks('(https://example.com/a),'), [
     ['(', null],
-    ['https://x.io/a', 'https://x.io/a'],
+    ['https://example.com/a', 'https://example.com/a'],
     ['),', null],
   ]);
-  assert.deepEqual(autolinks('https://en.wikipedia.org/wiki/A_(b)'), [['https://en.wikipedia.org/wiki/A_(b)', 'https://en.wikipedia.org/wiki/A_(b)']]);
+  assert.deepEqual(autolinks('https://example.com/wiki/A_(b)'), [['https://example.com/wiki/A_(b)', 'https://example.com/wiki/A_(b)']]);
 });
 
 test('a URL inside JSON stops at the quote, brace or escape', () => {
-  assert.deepEqual(autolinks('{"url":"https://x.io/a"},{"b":"https://x.io/b\\n"}'), [
+  assert.deepEqual(autolinks('{"url":"https://example.com/a"},{"b":"https://example.com/b\\n"}'), [
     ['{"url":"', null],
-    ['https://x.io/a', 'https://x.io/a'],
+    ['https://example.com/a', 'https://example.com/a'],
     ['"},{"b":"', null],
-    ['https://x.io/b', 'https://x.io/b'],
+    ['https://example.com/b', 'https://example.com/b'],
     ['\\n"}', null],
   ]);
 });
