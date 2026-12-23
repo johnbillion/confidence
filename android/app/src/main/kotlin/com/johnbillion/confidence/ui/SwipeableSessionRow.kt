@@ -137,6 +137,30 @@ fun SwipeableSessionRow(
             actions.rowMotions.remove(s.id, m)
         }
     }
+    fun run(swipe: Swipe) {
+        pending = swipe
+        val leaves = swipe.op == "sessions.delete" || !keptOnStatusChange
+        // The list drops the row as soon as the change lands, so the row collapses before
+        // the change is sent. The finally block still sends it if the row leaves mid-collapse.
+        scope.launch {
+            try {
+                if (leaves) height.animateTo(0f, tween(COLLAPSE_MS))
+            } finally {
+                actions.run(swipe.op, json("sessionId" to s.id), swipe.done)
+            }
+        }
+    }
+    var askSettle by remember { mutableStateOf<String?>(null) }
+    askSettle?.let { warning ->
+        SettleConfirmDialog(
+            warning,
+            onSettle = {
+                askSettle = null
+                run(Swipe.Settle)
+            },
+            onCancel = { askSettle = null },
+        )
+    }
     // The margins sit inside the collapse, so they collapse with the card, but outside the swipe
     // area, so a swipe starts on the card.
     Box(
@@ -158,18 +182,13 @@ fun SwipeableSessionRow(
                 // (settled to unsettled), which would run the opposite action.
                 if (pending != null) return@SwipeToDismissBox
                 val swipe = if (value == SwipeToDismissBoxValue.StartToEnd) startToEnd else endToStart
-                if (swipe != null && known) {
-                    pending = swipe
-                    val leaves = swipe.op == "sessions.delete" || !keptOnStatusChange
-                    // The list drops the row as soon as the change lands, so the row collapses before
-                    // the change is sent. The finally block still sends it if the row leaves mid-collapse.
-                    scope.launch {
-                        try {
-                            if (leaves) height.animateTo(0f, tween(COLLAPSE_MS))
-                        } finally {
-                            actions.run(swipe.op, json("sessionId" to s.id), swipe.done)
-                        }
-                    }
+                val warning = if (swipe == Swipe.Settle) settleWarning(s.status) else null
+                if (swipe != null && known && warning != null) {
+                    // The row springs back while the prompt is open.
+                    scope.launch { state.reset() }
+                    askSettle = warning
+                } else if (swipe != null && known) {
+                    run(swipe)
                 } else {
                     scope.launch { state.reset() }
                 }

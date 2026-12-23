@@ -16,7 +16,7 @@ import {
 } from '../hub.ts';
 import { AgentMenu, applyPatch, mergePatch } from './agent-menu.tsx';
 import { DraftAttachmentRow, FileIcon, useAttachmentPicker } from './attachments.tsx';
-import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameDialog, statusLabel, ToolName, TopBar } from './common.tsx';
+import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameDialog, statusLabel, ToolName, TopBar, useSettleConfirm } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { Markdown } from './markdown.tsx';
@@ -354,6 +354,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   const [files, setFiles] = useState<DraftAttachment[]>(() => decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, sessionId))));
   useDraftSaver(() => hub.saveMessageDraft(server.key, sessionId, text, files), [text, files]);
   const [renaming, setRenaming] = useState(false);
+  const settleConfirm = useSettleConfirm();
   // The dialog's prompt and whether it edits the current schedule rather than scheduling the typed message.
   const [scheduling, setScheduling] = useState<{ initial: ScheduleChoice; prompt: string; editing: boolean } | null>(null);
   const [stopAt, setStopAt] = useState<number | null>(null);
@@ -484,10 +485,11 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
             {
               label: 'Settle',
               testid: 'settle',
-              onClick: () => {
-                actions.runAfterCollapse(sessionId, 'sessions.settle', { sessionId }, 'Settled');
-                nav.home();
-              },
+              onClick: () =>
+                settleConfirm.ask(session.status, () => {
+                  actions.runAfterCollapse(sessionId, 'sessions.settle', { sessionId }, 'Settled');
+                  nav.home();
+                }),
             },
           ]),
     {
@@ -608,6 +610,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
           }
         />
       )}
+      {settleConfirm.dialog}
       {renaming && (
         <RenameDialog current={session.title} onDismiss={() => setRenaming(false)} onSave={(t) => actions.run('sessions.rename', { sessionId, title: t }, 'Renamed', server.key)} />
       )}

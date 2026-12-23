@@ -165,6 +165,7 @@ Every destructive action can be undone, and anything that destroys data for good
 - **Trash:** removing a session or project moves it to a trash on the server. Items stay there 30 days, with the days left shown, then are deleted for good. Permanent deletion only happens from the trash or a “Delete permanently” action, and always asks first.
 - **Undo lasts:** the Undo button shows for a few seconds, but every reversible action also stays in a history list where it can be undone later, from either client.
 - **Undo works offline:** undoing an action still in the outbox cancels it before it is sent. Undoing a sent action queues the undo like any other command.
+- **Settling a working session:** settling is reversible, but it stops the agent, and Unsettle can't bring back a turn that was cut off. So the apps ask "Are you sure?" before settling a session that is running, waiting for you or waiting on background work, from every control that settles (the session's menu, a row's menu or context menu, and the settle swipe). A session whose agent has finished settles at once, as before.
 - **Agents too:** an agent’s reversible actions run without approval and appear in the same history with Undo. Permanent actions from an agent always need your confirmation in a client.
 
 **How this is enforced in development**
@@ -194,7 +195,7 @@ Every destructive action can be undone, and anything that destroys data for good
 1. [x] App shows days left in the trash
 1. [x] Permanent delete from trash asks "Are you sure?" (server and CLI)
 1. [x] App asks "Are you sure?" before permanent delete
-1. [ ] App asks "Are you sure?" before settling a session whose agent is still working, on Android, web and macOS
+1. [x] App asks "Are you sure?" before settling a session whose agent is still working, on Android, web and macOS
 
 ## Testing
 

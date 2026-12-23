@@ -29,6 +29,19 @@ struct RootView: View {
             Text(link.url)
         }
         .modifier(ConfirmationAlert())
+        .alert(
+            "Are you sure?",
+            isPresented: Binding(get: { model.pendingSettle != nil }, set: { if !$0 { model.pendingSettle = nil } }),
+            presenting: model.pendingSettle
+        ) { pending in
+            Button("Settle") {
+                model.pendingSettle = nil
+                pending.settle()
+            }
+            Button("Cancel", role: .cancel) { model.pendingSettle = nil }
+        } message: { pending in
+            Text(pending.text)
+        }
     }
 }
 

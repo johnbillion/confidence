@@ -93,6 +93,20 @@ struct Toast: Identifiable, Equatable {
     static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
 }
 
+/// Why settling a session would cut its agent off, or nil when the agent isn't mid-turn.
+func settleWarning(_ status: SessionStatus) -> String? {
+    switch status {
+    case .running, .background: "The agent is still working. Settling the session stops it."
+    case .waiting: "The agent is waiting for your answer. Settling the session stops it."
+    default: nil
+    }
+}
+
+struct PendingSettle {
+    let text: String
+    let settle: () -> Void
+}
+
 /// Owns one sync engine per server and publishes an immutable `AppState` for the UI. Everything runs on the main thread.
 @Observable
 final class AppModel {
@@ -101,6 +115,8 @@ final class AppModel {
     var toast: Toast?
     /// A `confidence://pair` link waiting for "Pair with <name>?".
     var pendingPair: PairingLink?
+    /// A settle waiting for "Are you sure?" because the session's agent is still working.
+    var pendingSettle: PendingSettle?
     /// The project whose Rename… was chosen, from the sidebar or the project's toolbar.
     var renamingProject: (id: String, name: String)?
     /// Bumped on every `changed` topic from a server, so open lists (undo history) refetch.
@@ -522,6 +538,15 @@ final class AppModel {
         self.toast = nil
         guard let u = toast.undo else { return }
         engines[u.serverKey]?.undo(u.commandId)
+    }
+
+    /// Runs `settle` at once, or asks first when the session's agent is still working.
+    func askSettle(_ session: Session, settle: @escaping () -> Void) {
+        if let text = settleWarning(session.status) {
+            pendingSettle = PendingSettle(text: text, settle: settle)
+        } else {
+            settle()
+        }
     }
 
     func undoQueued(_ commandId: String, server: String) { engines[server]?.undo(commandId) }
