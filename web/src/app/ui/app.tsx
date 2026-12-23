@@ -159,7 +159,8 @@ function Shell({ router }: { router: Router }) {
       },
       back() {
         const s = stackRef.current;
-        if (s.length > 1) router.back(1);
+        const top = s.at(-1)!;
+        if (s.length > 1) router.back(top.name === 'session' && top.activeOnBack ? s.length - 1 : 1);
         else {
           router.replace('/');
           set([{ name: 'home' }]);
