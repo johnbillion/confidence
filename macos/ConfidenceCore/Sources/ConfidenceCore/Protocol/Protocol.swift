@@ -272,7 +272,7 @@ public struct FsEntry: Codable, Hashable, Sendable {
     }
 }
 
-/// `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`.
+/// `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled.
 public enum SessionStatus: String, Codable, Hashable, Sendable, CaseIterable {
     case idle = "idle"
     case running = "running"
@@ -334,13 +334,16 @@ public enum ScheduleRepeat: String, Codable, Hashable, Sendable, CaseIterable {
 public struct ScheduleInput: Codable, Hashable, Sendable {
     /// When to send the prompt, in milliseconds since the epoch. Absent or in the past means now.
     public var runAt: Int?
+    /// Send the prompt when this session is settled, instead of at a time. It must be another session in the same project, not in the trash. Once only, so not with `runAt` or `recurrence`. A session that is already settled sends it now.
+    public var afterSettled: String?
     /// Absent for a single run.
     public var recurrence: Recurrence?
     /// When absent, `sessions.schedule` keeps the current setting. Otherwise it is `newSession` for a session that has not started yet and `sameSession` for one that has.
     public var `repeat`: ScheduleRepeat?
 
-    public init(runAt: Int? = nil, recurrence: Recurrence? = nil, `repeat`: ScheduleRepeat? = nil) {
+    public init(runAt: Int? = nil, afterSettled: String? = nil, recurrence: Recurrence? = nil, `repeat`: ScheduleRepeat? = nil) {
         self.runAt = runAt
+        self.afterSettled = afterSettled
         self.recurrence = recurrence
         self.`repeat` = `repeat`
     }
@@ -348,6 +351,7 @@ public struct ScheduleInput: Codable, Hashable, Sendable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: ProtocolKey.self)
         runAt = try c.decodeIfPresent(Int.self, forKey: "runAt")
+        afterSettled = try c.decodeIfPresent(String.self, forKey: "afterSettled")
         recurrence = try c.decodeIfPresent(Recurrence.self, forKey: "recurrence")
         `repeat` = try c.decodeIfPresent(ScheduleRepeat.self, forKey: "repeat")
     }
@@ -355,23 +359,27 @@ public struct ScheduleInput: Codable, Hashable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: ProtocolKey.self)
         try c.encodeIfPresent(runAt, forKey: "runAt")
+        try c.encodeIfPresent(afterSettled, forKey: "afterSettled")
         try c.encodeIfPresent(recurrence, forKey: "recurrence")
         try c.encodeIfPresent(`repeat`, forKey: "repeat")
     }
 }
 
-/// A prompt that waits to be sent at `runAt`. A server that was off when a run was due runs it once when it starts and skips any other runs it missed.
+/// A prompt that waits to be sent at `runAt`, or when the session in `afterSettled` is settled. A server that was off when a run was due runs it once when it starts and skips any other runs it missed.
 public struct Schedule: Codable, Hashable, Sendable {
-    /// The next run.
+    /// The next run. With `afterSettled`, when the schedule was set.
     public var runAt: Int
+    /// The id of the session whose settling sends the prompt. Settling it with `sessions.settle` sends it; reopening that session afterwards doesn't take it back. Moving that session to the trash or deleting it for good leaves this schedule waiting, and a session restored from the trash is waited for again.
+    public var afterSettled: String?
     public var prompt: String
     public var attachments: [Attachment]?
     public var recurrence: Recurrence?
     public var `repeat`: ScheduleRepeat
     public var lastRunAt: Int?
 
-    public init(runAt: Int, prompt: String, attachments: [Attachment]? = nil, recurrence: Recurrence? = nil, `repeat`: ScheduleRepeat, lastRunAt: Int? = nil) {
+    public init(runAt: Int, afterSettled: String? = nil, prompt: String, attachments: [Attachment]? = nil, recurrence: Recurrence? = nil, `repeat`: ScheduleRepeat, lastRunAt: Int? = nil) {
         self.runAt = runAt
+        self.afterSettled = afterSettled
         self.prompt = prompt
         self.attachments = attachments
         self.recurrence = recurrence
@@ -382,6 +390,7 @@ public struct Schedule: Codable, Hashable, Sendable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: ProtocolKey.self)
         runAt = try c.decode(Int.self, forKey: "runAt")
+        afterSettled = try c.decodeIfPresent(String.self, forKey: "afterSettled")
         prompt = try c.decode(String.self, forKey: "prompt")
         attachments = try c.decodeIfPresent([Attachment].self, forKey: "attachments")
         recurrence = try c.decodeIfPresent(Recurrence.self, forKey: "recurrence")
@@ -392,6 +401,7 @@ public struct Schedule: Codable, Hashable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: ProtocolKey.self)
         try c.encode(runAt, forKey: "runAt")
+        try c.encodeIfPresent(afterSettled, forKey: "afterSettled")
         try c.encode(prompt, forKey: "prompt")
         try c.encodeIfPresent(attachments, forKey: "attachments")
         try c.encodeIfPresent(recurrence, forKey: "recurrence")
@@ -3897,7 +3907,7 @@ public enum Operations {
         OperationSpec(name: "sessions.get", kind: .read, agent: .allow, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Get one session, with a link that opens it in the app.", inputType: "SessionsGetInput", outputType: "SessionsGetOutput"),
         OperationSpec(name: "sessions.events", kind: .read, agent: .allow, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Read a session's events after a sequence number. Returns a snapshot instead when the gap is too big.", inputType: "SessionsEventsInput", outputType: "SessionsEventsOutput"),
         OperationSpec(name: "sessions.attachment", kind: .read, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.", inputType: "SessionsAttachmentInput", outputType: "SessionsAttachmentOutput"),
-        OperationSpec(name: "sessions.create", kind: .create, agent: .allow, setting: false, undo: nil, removedBy: "sessions.delete", confirm: nil, description: "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt` (the session is `scheduled` until then) and may repeat.", inputType: "SessionsCreateInput", outputType: "SessionsCreateOutput"),
+        OperationSpec(name: "sessions.create", kind: .create, agent: .allow, setting: false, undo: nil, removedBy: "sessions.delete", confirm: nil, description: "Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt`, or until the `afterSettled` session is settled (the session is `scheduled` until then), and may repeat.", inputType: "SessionsCreateInput", outputType: "SessionsCreateOutput"),
         OperationSpec(name: "sessions.send", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.", inputType: "SessionsSendInput", outputType: "SessionsSendOutput"),
         OperationSpec(name: "sessions.stop", kind: .change, agent: .deny, setting: false, undo: nil, removedBy: nil, confirm: nil, description: "Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.", inputType: "SessionsStopInput", outputType: "SessionsStopOutput"),
         OperationSpec(name: "sessions.configure", kind: .reversible, agent: .ask, setting: true, undo: "sessions.configure", removedBy: nil, confirm: nil, description: "Change agent, model or effort. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history.", inputType: "SessionsConfigureInput", outputType: "SessionsConfigureOutput"),

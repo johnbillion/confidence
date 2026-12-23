@@ -218,6 +218,40 @@ final class FlowsTests: XCTestCase {
         app.id("schedule-stop").click()
         XCTAssertTrue(waitGone(app.id("schedule-card")))
     }
+
+    func testScheduleANewSessionToStartWhenAnotherIsSettled() {
+        let app = launchApp()
+        app.startSession("first")
+        XCTAssertTrue(app.text("You said: first").waitForExistence(timeout: 10))
+        app.id("new-session").click()
+        let input = app.id("message-input")
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.click()
+        input.typeText("review it")
+        app.id("schedule-picker").click()
+        XCTAssertTrue(app.id("schedule-save").waitForExistence(timeout: 5))
+        app.text("When a session is settled").click()
+        let first = app.radioButtons["first"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.id("schedule-repeat").exists)
+        XCTAssertFalse(app.id("schedule-save").isEnabled)
+        first.click()
+        app.id("schedule-save").click()
+        XCTAssertTrue(app.text("When \"first\" is settled").waitForExistence(timeout: 5))
+
+        app.id("send").click()
+        let target = app.id("schedule-target")
+        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.text("Starts when").exists)
+        XCTAssertFalse(app.id("message-input").exists)
+        target.click()
+        XCTAssertTrue(app.text("You said: first").waitForExistence(timeout: 10))
+
+        app.id("session-menu").click()
+        app.menuItems["Settle"].click()
+        app.text("review it").click()
+        XCTAssertTrue(app.text("You said: review it").waitForExistence(timeout: 10))
+    }
 }
 
 /// Pairing on first run and from links. The counterpart of Android's `PairingTest`.

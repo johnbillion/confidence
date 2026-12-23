@@ -1,12 +1,20 @@
 package com.johnbillion.confidence
 
+import com.johnbillion.confidence.protocol.AgentConfig
 import com.johnbillion.confidence.protocol.ProtocolJson
 import com.johnbillion.confidence.protocol.Recurrence
 import com.johnbillion.confidence.protocol.RecurrenceUnit
+import com.johnbillion.confidence.protocol.Schedule
+import com.johnbillion.confidence.protocol.ScheduleInput
 import com.johnbillion.confidence.protocol.ScheduleRepeat
+import com.johnbillion.confidence.protocol.Session
+import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.ui.ScheduleChoice
 import com.johnbillion.confidence.ui.describeRecurrence
+import com.johnbillion.confidence.ui.describeSchedule
 import com.johnbillion.confidence.ui.describeTime
+import com.johnbillion.confidence.ui.settleCandidates
+import com.johnbillion.confidence.ui.settleTargetTitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -71,5 +79,56 @@ class ScheduleTextTest {
         val repeat = once.copy(unit = RecurrenceUnit.Day)
         assertEquals(repeat.copy(startNow = true), repeat.restored(now = 2_000))
         assertEquals(repeat.copy(startNow = true), repeat.copy(startNow = true).restored(now = 2_000))
+    }
+
+    @Test
+    fun aChoiceCanWaitForASessionToBeSettled() {
+        val c = ScheduleChoice(runAt = 1_000, unit = RecurrenceUnit.Day, timeZone = "UTC", startNow = true, afterSettled = "s1")
+        assertEquals(ScheduleInput(afterSettled = "s1", repeat = ScheduleRepeat.NewSession), c.toInput())
+        val schedule = Schedule(runAt = 5, afterSettled = "s1", prompt = "hi", repeat = ScheduleRepeat.NewSession)
+        assertEquals("s1", ScheduleChoice.from(schedule).afterSettled)
+        assertNull(ScheduleChoice.from(schedule.copy(afterSettled = null)).afterSettled)
+    }
+
+    @Test
+    fun aRestoredDraftKeepsWaitingForASession() {
+        val c = ScheduleChoice(runAt = 1_000, timeZone = "UTC", afterSettled = "s1")
+        assertEquals(c, c.restored(now = 2_000))
+        val draft = SessionDraft("s2", text = "hi", schedule = c)
+        val json = ProtocolJson.encodeToString(SessionDraft.serializer(), draft)
+        assertEquals("s1", ProtocolJson.decodeFromString(SessionDraft.serializer(), json).schedule?.afterSettled)
+    }
+
+    @Test
+    fun describesWaitingForASession() {
+        val c = ScheduleChoice(runAt = 1_000, timeZone = "UTC", afterSettled = "s1")
+        assertEquals("When \"Fix the build\" is settled", c.describe("Fix the build"))
+        assertEquals("When a session is settled", c.describe(null))
+        val s = Schedule(runAt = 5, afterSettled = "s1", prompt = "hi", repeat = ScheduleRepeat.NewSession)
+        assertEquals("Starts when Fix the build is settled", describeSchedule(s, started = false, targetTitle = "Fix the build"))
+        assertEquals("Sends when Fix the build is settled", describeSchedule(s, started = true, targetTitle = "Fix the build"))
+        assertEquals("The session this was waiting for is gone", describeSchedule(s, started = false, targetTitle = null))
+    }
+
+    @Test
+    fun findsSessionsToWaitFor() {
+        fun session(id: String, projectId: String? = "p1", status: SessionStatus = SessionStatus.Idle, trashedAt: Long? = null) =
+            Session(id = id, projectId = projectId, title = "T $id", status = status, config = AgentConfig(agent = "claude"), createdAt = 0, lastActivityAt = 0, lastSequence = 0, trashedAt = trashedAt)
+        val sessions = listOf(
+            session("ok"),
+            session("running", status = SessionStatus.Running),
+            session("self"),
+            session("draft"),
+            session("other", projectId = "p2"),
+            session("none", projectId = null),
+            session("settled", status = SessionStatus.Settled),
+            session("scheduled", status = SessionStatus.Scheduled),
+            session("trashed", trashedAt = 1),
+        )
+        assertEquals(listOf("ok", "running"), settleCandidates(sessions, "p1") { it == "self" || it == "draft" }.map { it.id })
+        assertEquals(listOf("none"), settleCandidates(sessions, null) { false }.map { it.id })
+        assertEquals("T ok", settleTargetTitle(sessions, "ok"))
+        assertNull(settleTargetTitle(sessions, "trashed"))
+        assertNull(settleTargetTitle(sessions, "missing"))
     }
 }

@@ -50,10 +50,12 @@
   "ScheduleInput": [
     {},
     {"runAt": 1766214000000},
-    {"runAt": 1766214000000, "recurrence": {"every": 6, "unit": "hour", "timeZone": "UTC"}, "repeat": "sameSession"}
+    {"runAt": 1766214000000, "recurrence": {"every": 6, "unit": "hour", "timeZone": "UTC"}, "repeat": "sameSession"},
+    {"afterSettled": "s-1"}
   ],
   "Schedule": [
     {"runAt": 1766214000000, "prompt": "Summarise yesterday's commits", "repeat": "newSession"},
+    {"runAt": 1766210400000, "afterSettled": "s-1", "prompt": "Review the changes from the other session", "repeat": "newSession"},
     {"runAt": 1766214000000, "prompt": "Check this log", "attachments": [{"id": "f-1", "name": "build.log", "mimeType": "text/plain", "size": 8, "path": "/home/me/.confidence/attachments/s-1/f-1/build.log"}], "recurrence": {"every": 1, "unit": "month", "timeZone": "Europe/London"}, "repeat": "sameSession", "lastRunAt": 1763622000000}
   ],
   "ForkMethod": ["native", "replay"],

@@ -89,4 +89,65 @@ final class ScheduleTextTests: XCTestCase {
         let s = Schedule(runAt: 9, prompt: "p", recurrence: Recurrence(every: 3, unit: .week, weekdays: [2], timeZone: "Asia/Tokyo"), repeat: .sameSession)
         XCTAssertEqual(ScheduleChoice(s), ScheduleChoice(runAt: 9, unit: .week, every: 3, weekdays: [2], repeat: .sameSession, timeZone: "Asia/Tokyo"))
     }
+
+    private func session(_ id: String, title: String = "", projectId: String? = nil, status: SessionStatus = .idle, trashed: Bool = false) -> Session {
+        Session(
+            id: id, projectId: projectId, title: title.isEmpty ? id : title, status: status, config: AgentConfig(agent: "fake"),
+            createdAt: 0, lastActivityAt: 0, lastSequence: 0, trashedAt: trashed ? 1 : nil
+        )
+    }
+
+    func testAChoiceThatWaitsForASessionSendsOnlyThatSession() {
+        let c = ScheduleChoice(runAt: 5, unit: .day, repeat: .sameSession, timeZone: "UTC", startNow: true, afterSettled: "s1")
+        XCTAssertEqual(c.input, ScheduleInput(afterSettled: "s1", repeat: .sameSession))
+    }
+
+    func testAChoiceFromAScheduleThatWaitsForASession() {
+        let s = Schedule(runAt: 9, afterSettled: "s1", prompt: "p", repeat: .newSession)
+        XCTAssertEqual(ScheduleChoice(s).afterSettled, "s1")
+        XCTAssertEqual(ScheduleChoice(s).input, ScheduleInput(afterSettled: "s1", repeat: .newSession))
+    }
+
+    func testARestoredDraftKeepsAChoiceThatWaitsForASession() throws {
+        let c = ScheduleChoice(runAt: 1_000, timeZone: "UTC", afterSettled: "s1")
+        XCTAssertEqual(c.restored(now: 5_000), c)
+        XCTAssertEqual(try JSONDecoder().decode(ScheduleChoice.self, from: JSONEncoder().encode(c)), c)
+    }
+
+    func testThePickerNamesTheSessionItWaitsFor() {
+        let c = ScheduleChoice(runAt: 1_000, timeZone: "UTC", afterSettled: "s1")
+        XCTAssertEqual(c.describe(target: .session(title: "Fix the build")), "When \"Fix the build\" is settled")
+        XCTAssertEqual(c.describe(target: .gone), "When a session is settled")
+    }
+
+    func testTheCardSaysWhichSessionItWaitsForOrThatItIsGone() {
+        let s = Schedule(runAt: 9, afterSettled: "s1", prompt: "p", repeat: .newSession)
+        XCTAssertEqual(describeSchedule(s, started: false, target: .session(title: "Fix the build")), "Starts when \"Fix the build\" is settled")
+        XCTAssertEqual(describeSchedule(s, started: true, target: .session(title: "Fix the build")), "Sends when \"Fix the build\" is settled")
+        XCTAssertEqual(describeSchedule(s, started: false, target: .gone), "The session this was waiting for is gone")
+    }
+
+    func testTheTargetIsGoneWhenTrashedOrDeleted() {
+        let sessions = [session("s1", title: "Fix the build"), session("s2", trashed: true)]
+        XCTAssertEqual(SettleTarget(sessions, id: "s1"), .session(title: "Fix the build"))
+        XCTAssertEqual(SettleTarget(sessions, id: "s2"), .gone)
+        XCTAssertEqual(SettleTarget(sessions, id: "s3"), .gone)
+    }
+
+    func testCandidatesAreOtherActiveStartedSessionsInTheSameProject() {
+        let sessions = [
+            session("a", projectId: "p1"),
+            session("b", projectId: "p1", status: .running),
+            session("other-project", projectId: "p2"),
+            session("no-project"),
+            session("settled", projectId: "p1", status: .settled),
+            session("scheduled", projectId: "p1", status: .scheduled),
+            session("trashed", projectId: "p1", trashed: true),
+            session("draft", projectId: "p1"),
+            session("self", projectId: "p1"),
+        ]
+        let except: (String) -> Bool = { $0 == "self" || $0 == "draft" }
+        XCTAssertEqual(settleCandidates(sessions, projectId: "p1", except: except).map(\.id), ["a", "b"])
+        XCTAssertEqual(settleCandidates(sessions, projectId: nil, except: except).map(\.id), ["no-project"])
+    }
 }

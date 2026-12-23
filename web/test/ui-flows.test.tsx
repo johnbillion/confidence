@@ -791,6 +791,73 @@ await run('edit and cancel a scheduled session', async (t) => {
   await eventually(() => assert.notEqual(onlySession(t).trashedAt, undefined));
 });
 
+/** Starts a session, then picks "when it is settled" for a new one with `prompt`, leaving New session open. Returns the first session's id. */
+async function pickAfterSettled(t: Launched, prompt: string) {
+  await startSession('first');
+  await said('first');
+  const first = onlySession(t).id;
+  back();
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  await eventually(() => byTestId('message-input'));
+  type('message-input', prompt);
+  fireEvent.click(byTestId('schedule-picker'));
+  await eventually(() => byTestId('schedule-dialog'));
+  fireEvent.click(byTestId('schedule-after-settled'));
+  await eventually(() => byTestId(`schedule-after-${first}`));
+  gone('repeat-once');
+  assert.equal((byTestId('schedule-save') as HTMLButtonElement).disabled, true);
+  fireEvent.click(byTestId(`schedule-after-${first}`));
+  fireEvent.click(byTestId('schedule-save'));
+  await eventually(() => gone('schedule-dialog'));
+  assert.equal(byTestId('schedule-picker').textContent, 'When "first" is settled');
+  return first;
+}
+
+const otherSession = (t: Launched, id: string) => [...t.server.sessions.values()].find((s) => s.id !== id);
+
+await run('schedule a new session to start when another is settled', async (t) => {
+  const first = await pickAfterSettled(t, 'review it');
+  fireEvent.click(byTestId('send'));
+  await eventually(() => assert.equal(otherSession(t, first)?.status, 'scheduled'));
+  const waiting = otherSession(t, first)!.id;
+  assert.equal(otherSession(t, first)!.schedule?.afterSettled, first);
+  assert.deepEqual(ranInput(t, 'sessions.create')?.schedule, { afterSettled: first, repeat: 'newSession' });
+  await eventually(() => assert.equal(byTestId('schedule-summary').textContent, 'Starts when first is settled'));
+  gone('message-input');
+  fireEvent.click(byTestId('schedule-target'));
+  await eventually(() => gone('schedule-card'));
+  await said('first');
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('settle'));
+  await eventually(() => assert.equal(t.server.sessions.get(waiting)?.schedule, undefined));
+  assert.ok(t.server.events.get(waiting)?.some((e) => e.body.type === 'userMessage' && e.body.text === 'review it'));
+});
+
+await run('a schedule that waits for a session is kept in the draft', async (t) => {
+  const first = await pickAfterSettled(t, 'after the first');
+  back();
+  await eventually(() => screen.getByText(/Draft/));
+  fireEvent.click(screen.getByText('after the first'));
+  await eventually(() => assert.equal(byTestId('schedule-picker').textContent, 'When "first" is settled'));
+  fireEvent.click(byTestId('send'));
+  await eventually(() => assert.equal(otherSession(t, first)?.schedule?.afterSettled, first));
+});
+
+await run('a schedule says when the session it waits for is gone', async (t) => {
+  const first = await pickAfterSettled(t, 'orphan');
+  fireEvent.click(byTestId('send'));
+  await eventually(() => byTestId('schedule-target'));
+  t.server.sessions.delete(first);
+  t.server.announceChanged('sessions');
+  await eventually(() => assert.equal(byTestId('schedule-summary').textContent, 'The session this was waiting for is gone'));
+  fireEvent.click(byTestId('schedule-edit'));
+  await eventually(() => byTestId('schedule-no-sessions'));
+  assert.equal((byTestId('schedule-save') as HTMLButtonElement).disabled, true);
+  fireEvent.click(byTestId('schedule-at-time'));
+  await eventually(() => assert.equal((byTestId('schedule-save') as HTMLButtonElement).disabled, false));
+});
+
 async function scheduleOne(t: Launched, prompt: string) {
   await home(t);
   fireEvent.click(byTestId('new-session'));

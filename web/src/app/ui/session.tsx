@@ -23,7 +23,18 @@ import { Markdown } from './markdown.tsx';
 import { usePlatform } from './platform.ts';
 import { sessionStatusPhrase, statusTone } from './home.tsx';
 import { ProjectBadge } from './project-icon.tsx';
-import { choiceFrom, choiceInput, defaultChoice, describeChoice, restoredChoice, ScheduleCard, ScheduleDialog, type ScheduleChoice } from './schedule.tsx';
+import {
+  choiceFrom,
+  choiceInput,
+  defaultChoice,
+  describeChoice,
+  restoredChoice,
+  ScheduleCard,
+  ScheduleDialog,
+  settleCandidates,
+  settleTarget,
+  type ScheduleChoice,
+} from './schedule.tsx';
 
 /** Typed text is saved this long after the last keystroke, and again when the screen closes. */
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -63,10 +74,14 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
   const [text, setText] = useState(saved?.text ?? '');
   const [files, setFiles] = useState<DraftAttachment[]>(saved?.attachments ?? []);
   const [patch, setPatch] = useState<AgentConfigPatch>(saved?.config ?? {});
-  const [schedule, setSchedule] = useState<ScheduleChoice | null>(() => (saved?.schedule ? restoredChoice(saved.schedule) : null));
+  const [chosenSchedule, setSchedule] = useState<ScheduleChoice | null>(() => (saved?.schedule ? restoredChoice(saved.schedule) : null));
   const [scheduling, setScheduling] = useState(false);
   const sent = useRef(false);
   const config = applyPatch(defaultConfig(state, server.key), patch);
+  const pickedProject = projects.find((p) => p.id === picked);
+  const candidates = settleCandidates(server.sessions, pickedProject?.kind === 'project' ? pickedProject.id : undefined, (id) => id === sessionId || server.draftIds.has(id) || server.sessionDrafts.has(id));
+  // A session to wait for that is no longer active, or is in another project, drops back to starting now.
+  const schedule = chosenSchedule?.afterSettled !== undefined && !candidates.some((s) => s.id === chosenSchedule.afterSettled) ? null : chosenSchedule;
 
   useDraftSaver(() => {
     if (sent.current) return;
@@ -132,7 +147,7 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
         <AgentMenu config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
         <button type="button" class="pill" data-testid="schedule-picker" onClick={() => setScheduling(true)}>
           <Icon name="schedule" size={18} />
-          {schedule ? describeChoice(schedule) : 'Start now'}
+          {schedule ? describeChoice(schedule, schedule.afterSettled !== undefined ? settleTarget(server.sessions, schedule.afterSettled) : 'gone') : 'Start now'}
         </button>
         {schedule && <IconButton icon="close" label="Start now instead" testid="schedule-clear" onClick={() => setSchedule(null)} />}
       </div>
@@ -147,7 +162,9 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
         sendOptions={[{ label: 'Schedule…', testid: 'send-schedule', enabled: true, onClick: () => setScheduling(true) }]}
         autoFocus
       />
-      {scheduling && <ScheduleDialog initial={schedule ?? defaultChoice()} allowNewSession onDismiss={() => setScheduling(false)} onSave={(c) => setSchedule(c)} />}
+      {scheduling && (
+        <ScheduleDialog initial={schedule ?? defaultChoice()} allowNewSession candidates={candidates} onDismiss={() => setScheduling(false)} onSave={(c) => setSchedule(c)} />
+      )}
     </div>
   );
 }
@@ -582,6 +599,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         <ScheduleCard
           schedule={session.schedule}
           started={!pending}
+          {...(session.schedule.afterSettled !== undefined
+            ? { target: settleTarget(server.sessions, session.schedule.afterSettled), onOpenTarget: () => nav.go({ name: 'session', sessionId: session.schedule!.afterSettled! }) }
+            : {})}
           onEdit={() => setScheduling({ initial: choiceFrom(session.schedule!), prompt: session.schedule!.prompt, editing: true })}
           onStop={() => {
             if (pending) {
@@ -638,6 +658,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         <ScheduleDialog
           initial={scheduling.initial}
           allowNewSession={pending}
+          candidates={settleCandidates(server.sessions, session.projectId, (id) => id === sessionId || server.draftIds.has(id) || server.sessionDrafts.has(id))}
           prompt={scheduling.prompt}
           onDismiss={() => setScheduling(null)}
           onSave={(c, prompt) => {

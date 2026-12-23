@@ -123,8 +123,9 @@ in `server/src/agents/fake.ts`.
 - `test/project-icon.test.ts`: finding a project's icon in its folder.
 - `test/schedule.test.ts`: next-run times for repeats (daylight saving changes, short months,
   chosen weekdays, missed runs), and the scheduler with a fake clock: a scheduled start, a new
-  session per run, a repeat in the same session, schedules in the trash, and runs missed while the
-  server was off.
+  session per run, a repeat in the same session, schedules in the trash, runs missed while the
+  server was off, and schedules that wait for another session to be settled (which sessions can be
+  picked, and what trashing, restoring and reopening that session do).
 - `test/cli.test.ts`: the CLI and MCP server against a test server, including large output
   written to a pipe.
 - `test/faults.test.ts`: integration tests through the fault-injection proxy
@@ -173,7 +174,7 @@ has no `permanent.<op>.cancel.online` and `.cancel.offline` scenario.
 
 The Compose UI tests in `android/app/src/androidTest` run on an emulator, so CI does not run them.
 `FlowsTest` covers starting a session offline and reconnecting, the Tailscale-off banner, answering
-an approval, several questions shown one at a time with one taking more than one choice, settling a session from its menu and by swiping it in the list, "Are you sure?" before settling a session whose agent is still working (from its menu and by swiping, with Cancel changing nothing), unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, and keeping unsent text as a draft
+an approval, several questions shown one at a time with one taking more than one choice, settling a session from its menu and by swiping it in the list, "Are you sure?" before settling a session whose agent is still working (from its menu and by swiping, with Cancel changing nothing), unsettling a settled session from its menu and by swiping, deleting a settled session by swiping, sending a message in a fork from the send button's long press, cancelling a permanent delete, scheduling a new session to start when another is settled, and keeping unsent text as a draft
 (a new session and a message in an existing one), keeping an attached file in a draft and sending
 it with the message, the status label and project name in
 session lists, project icons, New session and Copy link in a session's menu, opening a
@@ -301,8 +302,9 @@ Run the Docker command from the repository root. The tests:
   links, ported from the Android core tests.
 - `MarkdownTests`: the Markdown blocks the chat draws and bare URL links, ported from Android's
   `AutolinkTest`.
-- `ScheduleTextTests`: the schedule picker's choice (what it sends, starting a repeat now, restoring
-  it from a draft) and how schedules are described, ported from Android's `ScheduleTextTest`.
+- `ScheduleTextTests`: the schedule picker's choice (what it sends, starting a repeat now, waiting
+  for a session to be settled, restoring it from a draft), which sessions it can wait for, and how
+  schedules are described, ported from Android's `ScheduleTextTest`.
 - `ModelGroupsTests`: grouping the model list by tier, ported from Android's `ModelGroupsTest`.
 
 The dependencies are swift-markdown (with swift-cmark), which parses chat messages, and Yams, for

@@ -1,10 +1,12 @@
 import { useState } from 'preact/hooks';
-import type { Recurrence, RecurrenceUnit, Schedule, ScheduleInput, ScheduleRepeat } from '../../core/protocol.ts';
+import type { Recurrence, RecurrenceUnit, Schedule, ScheduleInput, ScheduleRepeat, Session } from '../../core/protocol.ts';
 import { Dialog } from './common.tsx';
+import { Icon } from './icons.tsx';
 
 /**
  * A schedule being picked. `unit` is absent for a single run. Weekdays use the server's numbering, 0 for Sunday.
  * `startNow` makes a repeat start when it is saved instead of at `runAt`. A single run always uses `runAt`.
+ * `afterSettled` waits for that session to be settled instead of a time, once only.
  */
 export interface ScheduleChoice {
   runAt: number;
@@ -14,7 +16,26 @@ export interface ScheduleChoice {
   repeat: ScheduleRepeat;
   timeZone: string;
   startNow?: boolean;
+  afterSettled?: string;
 }
+
+/**
+ * Sessions a schedule can wait for: active ones in the same project (`projectId` absent for No
+ * project) that have started, other than `except`.
+ */
+export function settleCandidates(sessions: Session[], projectId: string | undefined, except: (id: string) => boolean): Session[] {
+  return sessions.filter((s) => s.projectId === projectId && !s.trashedAt && s.status !== 'settled' && s.status !== 'scheduled' && !except(s.id));
+}
+
+/** The session a schedule waits for, or `gone` when it is in the trash or deleted for good. */
+export type SettleTarget = { title: string } | 'gone';
+
+export function settleTarget(sessions: Session[], id: string): SettleTarget {
+  const s = sessions.find((x) => x.id === id);
+  return s && !s.trashedAt ? { title: s.title } : 'gone';
+}
+
+export const GONE_TEXT = 'The session this was waiting for is gone';
 
 export const startsNow = (c: ScheduleChoice) => !!c.unit && !!c.startNow;
 
@@ -40,6 +61,7 @@ export function choiceFrom(s: Schedule): ScheduleChoice {
     weekdays: s.recurrence?.weekdays ?? [],
     repeat: s.repeat,
     timeZone: s.recurrence?.timeZone ?? localZone(),
+    ...(s.afterSettled !== undefined ? { afterSettled: s.afterSettled } : {}),
   };
 }
 
@@ -50,14 +72,18 @@ export function choiceRecurrence(c: ScheduleChoice): Recurrence | undefined {
 }
 
 export function choiceInput(c: ScheduleChoice): ScheduleInput {
+  if (c.afterSettled !== undefined) return { afterSettled: c.afterSettled, repeat: c.repeat };
   const recurrence = choiceRecurrence(c);
   // The server starts a schedule with no run time now.
   return { ...(startsNow(c) ? {} : { runAt: c.runAt }), ...(recurrence ? { recurrence } : {}), repeat: c.repeat };
 }
 
-/** For a restored draft: a single run whose time has passed is dropped, and a repeat whose start has passed starts now. */
+/**
+ * For a restored draft: a single run whose time has passed is dropped, and a repeat whose start has
+ * passed starts now. Waiting for a session is kept here; New session drops it once that session can't be picked.
+ */
 export function restoredChoice(c: ScheduleChoice, now = Date.now()): ScheduleChoice | null {
-  if (startsNow(c) || c.runAt >= now) return c;
+  if (c.afterSettled !== undefined || startsNow(c) || c.runAt >= now) return c;
   return c.unit ? { ...c, startNow: true } : null;
 }
 
@@ -92,7 +118,13 @@ export function describeTime(at: number, now = Date.now()): string {
   return `${dayLabel(at, now)}, ${clock(new Date(at))}`;
 }
 
-export function describeSchedule(s: Schedule, started: boolean): string {
+/** "Starts when "Fix the build" is settled", or that the session it waited for is gone. */
+export function describeAfterSettled(target: SettleTarget, started: boolean): string {
+  return target === 'gone' ? GONE_TEXT : `${started ? 'Sends' : 'Starts'} when "${target.title}" is settled`;
+}
+
+export function describeSchedule(s: Schedule, started: boolean, target: SettleTarget = 'gone'): string {
+  if (s.afterSettled !== undefined) return describeAfterSettled(target, started);
   if (!s.recurrence) {
     const t = describeTime(s.runAt);
     return `${started ? 'Sends' : 'Starts'} ${t.charAt(0).toLowerCase()}${t.slice(1)}`;
@@ -101,8 +133,9 @@ export function describeSchedule(s: Schedule, started: boolean): string {
   return `${describeRecurrence(s.recurrence)}, ${where}. Next: ${describeTime(s.runAt)}`;
 }
 
-/** The picker's label in New session. */
-export function describeChoice(c: ScheduleChoice): string {
+/** The picker's label in New session. `target` is the session an `afterSettled` choice waits for. */
+export function describeChoice(c: ScheduleChoice, target: SettleTarget = 'gone'): string {
+  if (c.afterSettled !== undefined) return target === 'gone' ? 'When a session is settled' : `When "${target.title}" is settled`;
   const r = choiceRecurrence(c);
   const t = describeTime(c.runAt);
   if (!r) return t;
@@ -124,15 +157,18 @@ function fromInputs(date: string, time: string): number | null {
 /**
  * Picks when to send and how to repeat. `allowNewSession` offers "a new session each time", which
  * only a session that has not started can do. With `prompt`, the prompt can be changed too.
+ * `candidates` are the sessions it can wait for to be settled instead of a time.
  */
 export function ScheduleDialog(props: {
   initial: ScheduleChoice;
   allowNewSession: boolean;
+  candidates: Session[];
   prompt?: string;
   onDismiss: () => void;
   onSave: (c: ScheduleChoice, prompt: string | undefined) => void;
 }) {
   const [choice, setChoice] = useState<ScheduleChoice>(() => (props.allowNewSession ? props.initial : { ...props.initial, repeat: 'sameSession' }));
+  const [waits, setWaits] = useState(props.initial.afterSettled !== undefined);
   const [everyText, setEveryText] = useState(String(props.initial.every));
   const [prompt, setPrompt] = useState(props.prompt);
   const at = new Date(choice.runAt);
@@ -142,13 +178,18 @@ export function ScheduleDialog(props: {
   const every = /^\d+$/.test(everyText) ? Number(everyText) : NaN;
   const everyOk = every >= 1 && every <= 1000;
   const now = startsNow(choice);
-  const valid = (now || runAt !== null) && (!choice.unit || everyOk) && (prompt === undefined || !!prompt.trim());
+  const when = waits ? props.candidates.some((s) => s.id === choice.afterSettled) : (now || runAt !== null) && (!choice.unit || everyOk);
+  const valid = when && (prompt === undefined || !!prompt.trim());
   const set = (p: Partial<ScheduleChoice>) => setChoice((c) => ({ ...c, ...p }));
   const toggleDay = (d: number) => set({ weekdays: choice.weekdays.includes(d) ? choice.weekdays.filter((x) => x !== d) : [...choice.weekdays, d] });
 
   const save = () => {
     if (!valid) return;
-    props.onSave({ ...choice, runAt: runAt ?? choice.runAt, every: choice.unit ? every : 1 }, prompt?.trim());
+    const { afterSettled, unit, startNow, ...rest } = choice;
+    const picked = waits
+      ? { ...rest, afterSettled: afterSettled!, every: 1 }
+      : { ...rest, ...(unit ? { unit } : {}), ...(startNow ? { startNow } : {}), runAt: runAt ?? choice.runAt, every: unit ? every : 1 };
+    props.onSave(picked, prompt?.trim());
     props.onDismiss();
   };
 
@@ -181,14 +222,43 @@ export function ScheduleDialog(props: {
             <textarea class="text-field" data-testid="schedule-prompt" rows={3} value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} />
           </label>
         )}
-        <span class="label">{choice.unit ? 'Starts' : 'When'}</span>
-        {choice.unit && (
+        <span class="label">When</span>
+        <div class="chips">
+          {chip(!waits, 'At a set time', 'schedule-at-time', () => setWaits(false))}
+          {chip(waits, 'When a session is settled', 'schedule-after-settled', () => setWaits(true))}
+        </div>
+        {waits && (
+          <>
+            {props.candidates.length ? (
+              <div class="schedule-sessions" role="radiogroup" aria-label="Session">
+                {props.candidates.map((s) => (
+                  <button
+                    type="button"
+                    role="radio"
+                    class={`schedule-session${choice.afterSettled === s.id ? ' selected' : ''}`}
+                    aria-checked={choice.afterSettled === s.id}
+                    data-testid={`schedule-after-${s.id}`}
+                    onClick={() => set({ afterSettled: s.id })}
+                  >
+                    <Icon name={choice.afterSettled === s.id ? 'radioChecked' : 'radioUnchecked'} size={20} />
+                    <span>{s.title}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <small data-testid="schedule-no-sessions">No other active sessions in this project.</small>
+            )}
+            <small>Starts once, when the session you pick is settled.</small>
+          </>
+        )}
+        {!waits && choice.unit && <span class="label">Starts</span>}
+        {!waits && choice.unit && (
           <div class="chips">
             {chip(!!choice.startNow, 'Now', 'start-now', () => set({ startNow: true }))}
             {chip(!choice.startNow, 'At a time', 'start-at', () => set({ startNow: false }))}
           </div>
         )}
-        {!now && (
+        {!waits && !now && (
           <>
             <div class="schedule-when">
               <input type="date" class="text-field" data-testid="schedule-date" aria-label="Date" value={date} onInput={(e) => setDate(e.currentTarget.value)} />
@@ -197,12 +267,16 @@ export function ScheduleDialog(props: {
             {runAt !== null && runAt < Date.now() && <small class="error-text">That time has passed, so it runs now.</small>}
           </>
         )}
-        <span class="label">Repeat</span>
-        <div class="chips">
-          {chip(!choice.unit, 'Once', 'repeat-once', () => setChoice(({ unit: _, ...c }) => c))}
-          {UNITS.map((u) => chip(choice.unit === u, u.charAt(0).toUpperCase() + unitName(u, true).slice(1), `repeat-${u}`, () => set({ unit: u })))}
-        </div>
-        {choice.unit && (
+        {!waits && (
+          <>
+            <span class="label">Repeat</span>
+            <div class="chips">
+              {chip(!choice.unit, 'Once', 'repeat-once', () => setChoice(({ unit: _, ...c }) => c))}
+              {UNITS.map((u) => chip(choice.unit === u, u.charAt(0).toUpperCase() + unitName(u, true).slice(1), `repeat-${u}`, () => set({ unit: u })))}
+            </div>
+          </>
+        )}
+        {!waits && choice.unit && (
           <>
             <div class="schedule-every">
               Every
@@ -237,12 +311,35 @@ export function ScheduleDialog(props: {
   );
 }
 
-/** What a session's schedule will send and when, with its actions. */
-export function ScheduleCard(props: { schedule: Schedule; started: boolean; onEdit: () => void; onStop: () => void }) {
+/**
+ * What a session's schedule will send and when, with its actions. `target` is the session an
+ * `afterSettled` schedule waits for; its title opens it with `onOpenTarget`.
+ */
+export function ScheduleCard(props: { schedule: Schedule; started: boolean; target?: SettleTarget; onOpenTarget?: () => void; onEdit: () => void; onStop: () => void }) {
   const s = props.schedule;
+  const target = props.target ?? 'gone';
   return (
     <div class="card schedule-card" data-testid="schedule-card">
-      <strong data-testid="schedule-summary">{describeSchedule(s, props.started)}</strong>
+      <strong data-testid="schedule-summary">
+        {s.afterSettled !== undefined && target !== 'gone' ? (
+          <>
+            {props.started ? 'Sends' : 'Starts'} when{' '}
+            <a
+              href="#"
+              data-testid="schedule-target"
+              onClick={(e) => {
+                e.preventDefault();
+                props.onOpenTarget?.();
+              }}
+            >
+              {target.title}
+            </a>{' '}
+            is settled
+          </>
+        ) : (
+          describeSchedule(s, props.started, target)
+        )}
+      </strong>
       {!!s.prompt.trim() && <p class="schedule-prompt">{s.prompt}</p>}
       {!!s.attachments?.length && <small class="muted">{s.attachments.map((a) => a.name).join(', ')}</small>}
       <div class="button-row">
