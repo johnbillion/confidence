@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { sessionLinkText } from '../../core/links.ts';
 import type { Project, Session } from '../../core/protocol.ts';
 import { currentServer, decodeFiles, messageDraftKey, messageDraftFilesKey, type ServerState } from '../hub.ts';
-import { ago, ConnectionBanner, copyText, Dialog, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useContextMenu, useSettleConfirm } from './common.tsx';
+import { ago, ConnectionBanner, copyText, Dialog, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useContextMenu, useSettleConfirm, type MenuItem } from './common.tsx';
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
@@ -396,29 +396,31 @@ function rowMenu(
   markRead: () => void,
   discard?: () => void,
 ) {
-  const items = [];
+  const items: MenuItem[] = [];
+  const icon = (name: IconName) => <Icon name={name} size={20} />;
   const settle = () =>
     askSettle(s.status, () =>
       collapses ? actions.runAfterCollapse(s.id, 'sessions.settle', { sessionId: s.id }, 'Settled') : actions.run('sessions.settle', { sessionId: s.id }, 'Settled', server.key),
     );
   if (known) {
-    items.push({ label: s.pinned ? 'Unpin' : 'Pin', testid: 'row-pin', onClick: () => actions.run('sessions.pin', { sessionId: s.id, pinned: !s.pinned }, undefined, server.key) });
+    items.push({ label: s.pinned ? 'Unpin' : 'Pin', icon: icon('pushPin'), testid: 'row-pin', onClick: () => actions.run('sessions.pin', { sessionId: s.id, pinned: !s.pinned }, undefined, server.key) });
     if (s.status !== 'settled' && s.status !== 'scheduled') {
-      if (showsUnread(s)) items.push({ label: 'Mark as read', testid: 'row-mark-read', onClick: markRead });
-      else items.push({ label: 'Mark as unread', testid: 'row-mark-unread', onClick: () => actions.run('sessions.unread', { sessionId: s.id, unread: true }, undefined, server.key) });
-      if (s.snoozedUntil !== undefined) items.push({ label: 'Unsnooze', testid: 'row-unsnooze', onClick: () => actions.run('sessions.snooze', { sessionId: s.id }, 'Unsnoozed', server.key) });
-      else items.push({ label: 'Snooze…', testid: 'row-snooze', onClick: askSnooze });
+      if (showsUnread(s)) items.push({ label: 'Mark as read', icon: icon('markRead'), testid: 'row-mark-read', onClick: markRead });
+      else items.push({ label: 'Mark as unread', icon: icon('markUnread'), testid: 'row-mark-unread', onClick: () => actions.run('sessions.unread', { sessionId: s.id, unread: true }, undefined, server.key) });
+      if (s.snoozedUntil !== undefined) items.push({ label: 'Unsnooze', icon: icon('bell'), testid: 'row-unsnooze', onClick: () => actions.run('sessions.snooze', { sessionId: s.id }, 'Unsnoozed', server.key) });
+      else items.push({ label: 'Snooze…', icon: icon('snooze'), testid: 'row-snooze', onClick: askSnooze });
     }
-    if (s.status === 'settled') items.push({ label: 'Unsettle', testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) });
-    else if (s.status !== 'scheduled') items.push({ label: 'Settle', testid: 'row-settle', onClick: settle });
-    items.push({ label: 'Delete', testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) });
+    if (s.status === 'settled') items.push({ label: 'Unsettle', icon: icon('refresh'), testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) });
+    else if (s.status !== 'scheduled') items.push({ label: 'Settle', icon: icon('check'), testid: 'row-settle', onClick: settle });
+    items.push({ label: 'Delete', icon: icon('delete'), danger: true, testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) });
   }
   const home = server.projects.find((p) => p.kind === 'home')?.id;
-  if (discard) items.push({ label: 'Discard', testid: 'row-discard-draft', onClick: discard });
-  else items.push({ label: 'New session', testid: 'row-new-session', onClick: () => nav.go({ name: 'newSession', ...((s.projectId ?? home) ? { projectId: s.projectId ?? home! } : {}) }) });
+  if (discard) items.push({ label: 'Discard', icon: icon('delete'), danger: true, testid: 'row-discard-draft', onClick: discard });
+  else items.push({ label: 'New session', icon: icon('add'), testid: 'row-new-session', onClick: () => nav.go({ name: 'newSession', ...((s.projectId ?? home) ? { projectId: s.projectId ?? home! } : {}) }) });
   if (known) {
     items.push({
       label: 'Copy link',
+      icon: icon('link'),
       testid: 'row-copy-link',
       onClick: () => void copyText(sessionLinkText({ serverId: server.key, sessionId: s.id })).then((ok) => actions.tell(ok ? 'Link copied' : "Couldn't copy the link")),
     });

@@ -204,6 +204,9 @@ Browser menus are native popovers in the top layer, anchored to their trigger wi
 positioning. A right-click menu opens at the pointer, kept inside the window. Escape, a click outside
 or a pick closes a menu. The Mac app shows native menus instead.
 
+The session screen's More menu and the session row menu have a 20px icon on each item, the same one
+where an action is in both. Delete and Discard are in `error`. The Mac's native menus have neither.
+
 ### Project tile
 
 A 136-wide tile, `large` shape, `surfaceContainerLowest` with a 1 `outlineVariant` border. It
