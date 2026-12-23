@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { sessionLinkText } from '../../core/links.ts';
 import type { Project, Session } from '../../core/protocol.ts';
 import { currentServer, type ServerState } from '../hub.ts';
-import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, SectionTitle, settleWarning, TopBar, useSettleConfirm } from './common.tsx';
+import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useSettleConfirm } from './common.tsx';
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
@@ -86,21 +86,31 @@ function HomeTitle() {
   );
 }
 
+const inProject = (s: Session, p: Project) => (p.kind === 'home' ? !s.projectId : s.projectId === p.id);
+
 /**
  * Home for a wide window: sessions and projects in a column beside the open screen. Active and
- * Settled switch in place, and projects are rows.
+ * Settled switch in place, and clicking a project filters the sessions to it.
  */
 export function Sidebar() {
   const state = useAppState();
   const nav = useNav();
+  const actions = useActions();
   const layout = useLayout();
   const [showSettled, setShowSettled] = useState(false);
+  const [filterId, setFilterId] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<Project | null>(null);
   const server = currentServer(state);
   if (!server) return null;
-  const active = activeSessions(server);
-  const settled = settledSessions(server);
+  const projects = sortedProjects(server);
+  // A filter on a project that was removed lapses.
+  const filter = projects.find((p) => p.id === filterId);
+  const matches = (s: Session) => !filter || inProject(s, filter);
+  const active = activeSessions(server).filter(matches);
+  const settled = settledSessions(server).filter(matches);
   const shown = showSettled ? settled : active;
   const top = layout.top;
+  const empty = showSettled ? 'No settled sessions.' : 'Nothing running or waiting.';
   return (
     <div class="sidebar-inner">
       <header class="sidebar-head">
@@ -110,13 +120,27 @@ export function Sidebar() {
         <IconButton icon="delete" label="Trash" testid="open-trash" class="tonal" onClick={() => nav.show({ name: 'trash' })} />
         <IconButton icon="settings" label="Settings" testid="open-settings" class="tonal" onClick={() => nav.show({ name: 'settings' })} />
       </header>
-      <button type="button" class="new-session-button" data-testid="new-session" onClick={() => nav.show({ name: 'newSession' })}>
+      <button
+        type="button"
+        class="new-session-button"
+        data-testid="new-session"
+        onClick={() => nav.show({ name: 'newSession', ...(filter ? { projectId: filter.id } : {}) })}
+      >
         <Icon name="add" />
         New session
       </button>
       <ConnectionBanner server={server} />
       <div class="sidebar-scroll">
         <FailedActions server={server} />
+        {filter && (
+          <div class="filter-bar">
+            <span class="filter-label" data-testid="project-filter">
+              <ProjectBadge project={filter} size={18} />
+              <span class="ellipsis">{filter.name}</span>
+            </span>
+            <IconButton icon="close" label="Show every project" testid="clear-project-filter" size={18} class="filter-clear" onClick={() => setFilterId(null)} />
+          </div>
+        )}
         <div class="segmented" role="tablist">
           <button type="button" role="tab" aria-selected={!showSettled} class={showSettled ? '' : 'selected'} data-testid="show-active" onClick={() => setShowSettled(false)}>
             Active · {active.length}
@@ -125,10 +149,17 @@ export function Sidebar() {
             Settled · {settled.length}
           </button>
         </div>
-        {shown.length === 0 && <p class="empty-card">{showSettled ? 'No settled sessions.' : 'Nothing running or waiting.'}</p>}
+        {shown.length === 0 && <p class="empty-card">{filter ? `${empty.slice(0, -1)} in ${filter.name}.` : empty}</p>}
         <div class="list cards">
           {shown.map((s) => (
-            <SwipeableSessionRow key={s.id} s={s} server={server} playsRowMotion={!showSettled} selected={top.name === 'session' && top.sessionId === s.id} />
+            <SwipeableSessionRow
+              key={s.id}
+              s={s}
+              server={server}
+              showProject={!filter}
+              playsRowMotion={!showSettled}
+              selected={top.name === 'session' && top.sessionId === s.id}
+            />
           ))}
         </div>
         <div class="section-row">
@@ -138,22 +169,44 @@ export function Sidebar() {
           </button>
         </div>
         <div class="list project-rows">
-          {sortedProjects(server).map((p) => (
-            <button
-              type="button"
-              key={p.id}
-              class={`project-row${top.name === 'project' && top.projectId === p.id ? ' selected' : ''}`}
-              data-testid="project-row"
-              title={p.kind === 'home' ? 'Sessions without a project' : p.path}
-              onClick={() => nav.show({ name: 'project', projectId: p.id })}
-            >
-              <ProjectBadge project={p} size={28} />
-              <span class="ellipsis">{p.name}</span>
-              <span class="meta">{projectSessionCount(server, p)}</span>
-            </button>
-          ))}
+          {projects.map((p) => {
+            const on = filter?.id === p.id;
+            return (
+              <div key={p.id} class={`project-row${on ? ' selected' : ''}`}>
+                <button
+                  type="button"
+                  class="project-row-main"
+                  data-testid="project-row"
+                  aria-pressed={on}
+                  title={p.kind === 'home' ? `Sessions without a project, in ${p.path}` : p.path}
+                  onClick={() => setFilterId(on ? null : p.id)}
+                >
+                  <ProjectBadge project={p} size={28} />
+                  <span class="ellipsis">{p.name}</span>
+                  <span class="meta">{projectSessionCount(server, p)}</span>
+                </button>
+                {/* "No project" can't be renamed or removed. */}
+                {p.kind !== 'home' && (
+                  <Menu
+                    items={[
+                      { label: 'Rename', testid: 'rename-project', onClick: () => setRenaming(p) },
+                      { label: 'Remove', testid: 'remove-project', onClick: () => actions.run('projects.remove', { projectId: p.id }, `Removed ${p.name}`) },
+                    ]}
+                    trigger={(open) => <IconButton icon="moreVert" label={`${p.name} actions`} testid="project-menu" size={20} class="row-menu" onClick={open} />}
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
+      {renaming && (
+        <RenameDialog
+          current={renaming.name}
+          onDismiss={() => setRenaming(null)}
+          onSave={(n) => actions.run('projects.rename', { projectId: renaming.id, name: n }, 'Renamed')}
+        />
+      )}
     </div>
   );
 }
