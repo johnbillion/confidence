@@ -269,3 +269,26 @@ await run(
     },
   },
 );
+
+await run('disconnecting the last server returns to pairing and can be undone offline', async (t) => {
+  await pairWithLink(t);
+  const key = t.hub.state.servers[0]!.key;
+  t.network.set(Network.offline);
+  const file = t.hub.addFile('kept.txt', 'text/plain', new Uint8Array([65, 66]));
+  t.hub.perform('sessions.create', { sessionId: 'queued-offline', prompt: 'queued', config: { agent: 'fake' }, attachments: [{ id: file.id, name: file.name, mimeType: file.mimeType }] }, key);
+  t.hub.saveSessionDraft(key, { id: 'kept-draft', text: 'Keep my draft', config: { agent: 'fake' }, attachments: [], updatedAt: 1 });
+  fireEvent.click(byTestId('open-settings'));
+  fireEvent.click(await eventually(() => byTestId('disconnect-server')));
+  await eventually(() => byTestId('first-run'));
+  assert.equal(t.hub.state.servers.length, 0);
+  assert.equal((await t.persistence.load()).servers.length, 0);
+  assert.ok((await t.persistence.load()).files.some(([id]) => id === file.id));
+  assert.ok((await t.persistence.load()).outbox.some(item => item.input.sessionId === 'queued-offline'));
+  assert.equal(t.hub.disconnectedServers().length, 1);
+  await eventually(() => byTestId('disconnected-servers'));
+  fireEvent.click(byTestId('reconnect-server'));
+  await eventually(() => byTestId('new-session'));
+  assert.equal(t.hub.state.servers[0]!.key, key);
+  assert.equal(t.hub.state.servers[0]!.sessionDrafts.get('kept-draft')?.text, 'Keep my draft');
+  assert.equal(t.hub.disconnectedServers().length, 0);
+});
