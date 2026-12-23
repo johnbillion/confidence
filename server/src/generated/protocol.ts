@@ -208,6 +208,13 @@ export type ForkInfo = {
   method: ForkMethod;
 };
 
+export type CheckProgress = {
+  /** Checks that have finished, whatever their result. */
+  done: number;
+  /** Checks reported so far. It can grow, since GitHub lists some jobs only once earlier ones finish. */
+  total: number;
+};
+
 export type Session = {
   id: string;
   /** Absent for "No project" sessions. */
@@ -229,6 +236,8 @@ export type Session = {
   question?: string;
   /** What a session in `background` waits for, in words that follow "Waiting for", such as "tests and 2 subagents". Absent when the agent didn't say. */
   waitingFor?: string;
+  /** Progress of the checks a session in `ci` waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait. */
+  ciChecks?: CheckProgress;
   /** Pinned sessions stay above unpinned sessions in lists. */
   pinned?: boolean;
   /** A turn ended since the session was last opened, or it was marked unread. */
@@ -1877,6 +1886,23 @@ export const schemaTypes: Record<string, unknown> = {
       "method"
     ]
   },
+  "CheckProgress": {
+    "type": "object",
+    "properties": {
+      "done": {
+        "type": "integer",
+        "description": "Checks that have finished, whatever their result."
+      },
+      "total": {
+        "type": "integer",
+        "description": "Checks reported so far. It can grow, since GitHub lists some jobs only once earlier ones finish."
+      }
+    },
+    "required": [
+      "done",
+      "total"
+    ]
+  },
   "Session": {
     "type": "object",
     "properties": {
@@ -1925,6 +1951,10 @@ export const schemaTypes: Record<string, unknown> = {
       "waitingFor": {
         "type": "string",
         "description": "What a session in `background` waits for, in words that follow \"Waiting for\", such as \"tests and 2 subagents\". Absent when the agent didn't say."
+      },
+      "ciChecks": {
+        "$ref": "#/$defs/CheckProgress",
+        "description": "Progress of the checks a session in `ci` waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait."
       },
       "pinned": {
         "type": "boolean",

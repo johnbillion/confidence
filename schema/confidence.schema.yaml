@@ -380,6 +380,17 @@ $defs:
         $ref: '#/$defs/ForkMethod'
     required: [sessionId, sequence, method]
 
+  CheckProgress:
+    type: object
+    properties:
+      done:
+        type: integer
+        description: Checks that have finished, whatever their result.
+      total:
+        type: integer
+        description: Checks reported so far. It can grow, since GitHub lists some jobs only once earlier ones finish.
+    required: [done, total]
+
   Session:
     type: object
     properties:
@@ -416,6 +427,9 @@ $defs:
       waitingFor:
         type: string
         description: What a session in `background` waits for, in words that follow "Waiting for", such as "tests and 2 subagents". Absent when the agent didn't say.
+      ciChecks:
+        $ref: '#/$defs/CheckProgress'
+        description: Progress of the checks a session in `ci` waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait.
       pinned:
         type: boolean
         description: Pinned sessions stay above unpinned sessions in lists.

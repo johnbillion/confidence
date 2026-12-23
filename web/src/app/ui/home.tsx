@@ -64,7 +64,7 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
     running: 'Running',
     waiting: 'Waiting for you',
     background: s.waitingFor ? `Waiting for ${s.waitingFor}` : 'Waiting on background work',
-    ci: 'Waiting for CI checks',
+    ci: s.ciChecks ? `Waiting for CI checks · ${s.ciChecks.done}/${s.ciChecks.total}` : 'Waiting for CI checks',
     settled: 'Settled',
     error: 'Error',
     scheduled: 'Scheduled to start',

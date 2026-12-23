@@ -1613,4 +1613,9 @@ await run('ci work has a distinct row shape, explicit label and explanatory sess
   await eventually(() => byTestId('ci-note'));
   assert.equal(byTestId('ci-note').querySelectorAll('.waiting-dots.tone-ci').length, 1);
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting for CI checks'));
+  assert.ok(!byTestId('ci-note').textContent?.includes('/'));
+  t.server.sessions.set('ci-test', { ...t.server.sessions.get('ci-test')!, ciChecks: { done: 12, total: 15 } });
+  t.server.announceChanged('sessions');
+  await eventually(() => assert.ok(byTestId('ci-note').textContent?.includes('Waiting for CI checks to complete (12/15).')));
+  assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting for CI checks · 12/15'));
 });

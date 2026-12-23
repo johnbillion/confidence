@@ -3,11 +3,15 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { App } from './app.ts';
-import type { WorkflowWatch, WorkflowsWatchInput } from './generated/protocol.ts';
+import type { CheckProgress, WorkflowWatch,WorkflowsWatchInput } from './generated/protocol.ts';
 import { invalid, newId, notFound } from './util.ts';
 
 const exec = promisify(execFile);
-export const WATCH_POLL_MS = 30_000;
+export const WATCH_POLL_MS = 10_000;
+/** Checks must stay passed this long, since a workflow can add jobs after its first ones finish. */
+export const STABLE_MS = 30_000;
+/** Failed reads in a row before a watch gives up: a minute of them, at one a poll. */
+export const MAX_READ_ERRORS = 7;
 export const CHECK_DISCOVERY_MS = 2 * 60_000;
 export const WATCH_TIMEOUT_MS = 24 * 60 * 60_000;
 
@@ -51,8 +55,10 @@ interface StoredWatch extends WorkflowWatch {
   errors?: number;
   successAt?: number;
   signature?: string;
+  /** From the last read that found any checks. */
+  progress?: CheckProgress;
 }
-const publicWatch = ({ notify: _notify, errors: _errors, successAt: _successAt, signature: _signature, ...watch }: StoredWatch): WorkflowWatch => watch;
+const publicWatch = ({ notify: _notify, errors: _errors, successAt: _successAt, signature: _signature, progress: _progress, ...watch }: StoredWatch): WorkflowWatch => watch;
 
 export class WorkflowWatches {
   private timer: unknown = null;
@@ -88,9 +94,19 @@ export class WorkflowWatches {
     return row ? JSON.parse(row.data) : undefined;
   }
   private save(watch: StoredWatch): void {
+    const before = this.progress(watch.sessionId);
     this.app.db.prepare('INSERT INTO workflow_watches (id, session_id, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data')
       .run(watch.id, watch.sessionId, JSON.stringify(watch));
     this.app.runtime.refreshWorkflowStatus(watch.sessionId);
+    const after = this.progress(watch.sessionId);
+    if (before?.done !== after?.done || before?.total !== after?.total) this.app.changed('sessions', watch.sessionId);
+  }
+  /** How many checks have finished, over all the PRs a session is watching. Undefined until some are found. */
+  progress(sessionId: string): CheckProgress | undefined {
+    const rows = this.app.db.prepare("SELECT data FROM workflow_watches WHERE session_id = ? AND json_extract(data, '$.state') = 'watching'").all(sessionId) as { data: string }[];
+    const counts = rows.flatMap(r => (JSON.parse(r.data) as StoredWatch).progress ?? []);
+    if (!counts.length) return undefined;
+    return { done: counts.reduce((n, c) => n + c.done, 0), total: counts.reduce((n, c) => n + c.total, 0) };
   }
   get(id: string): WorkflowWatch {
     const watch = this.stored(id);
@@ -162,6 +178,8 @@ export class WorkflowWatches {
           if (snapshot.headSha.toLowerCase() !== entry.headSha) {
             this.finish(entry, 'superseded', 'The PR head changed. Register a watch for the latest full head SHA; this result does not verify the new commit.');
           } else {
+            if (snapshot.checks.length) entry.progress = { done: snapshot.checks.filter(c => c.state !== 'pending').length, total: snapshot.checks.length };
+            else delete entry.progress;
             const failed = snapshot.checks.filter(c => c.state === 'failed');
             const detail = [...failed, ...snapshot.checks.filter(c => c.state !== 'failed')].map(c => `${c.name}: ${c.state}${c.url ? ` (${c.url})` : ''}`).join('\n').slice(0, 16_000);
             const merged = snapshot.state === 'merged';
@@ -177,7 +195,7 @@ export class WorkflowWatches {
               if (now - entry.createdAt >= CHECK_DISCOVERY_MS) this.finish(entry, 'blocked', 'No checks were reported after two minutes. Inspect workflow triggers and path filters; this is not a pass.');
             } else if (snapshot.checks.every(c => c.state === 'passed')) {
               const signature = JSON.stringify(snapshot.checks);
-              if (entry.signature === signature && entry.successAt !== undefined && now - entry.successAt >= WATCH_POLL_MS) {
+              if (entry.signature === signature && entry.successAt !== undefined && now - entry.successAt >= STABLE_MS) {
                 this.finish(entry, 'passed', 'All reported checks passed or were explicitly neutral/skipped on two observations at least 30 seconds apart. Verify required workflows and the latest head before reporting completion.\n' + detail);
               } else if (entry.signature !== signature || entry.successAt === undefined) {
                 entry.signature = signature;
@@ -195,7 +213,7 @@ export class WorkflowWatches {
           delete entry.signature;
           entry.errors = (entry.errors ?? 0) + 1;
           entry.detail = 'Could not read GitHub checks. Retrying.';
-          if (entry.errors >= 3) this.finish(entry, 'blocked', 'Could not read GitHub checks after three attempts. Check gh installation, authentication, repository access and connectivity on the Confidence server. CI is unverified.');
+          if (entry.errors >= MAX_READ_ERRORS) this.finish(entry, 'blocked', 'Could not read GitHub checks for a minute. Check gh installation, authentication, repository access and connectivity on the Confidence server. CI is unverified.');
         }
         // An operation may have cancelled this watch while the query was in flight.
         if (this.stored(entry.id)?.state !== 'watching') continue;
