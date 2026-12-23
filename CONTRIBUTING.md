@@ -21,6 +21,8 @@ emulator and the macOS UI tests need a logged-in Mac, so they run locally only.
 - `macos/`: the macOS app, in progress. `macos/Confidence.xcodeproj` is the SwiftUI app and
   `macos/ConfidenceCore` the Swift sync core.
 - `web/`: the web app (TypeScript, Preact), served by the server.
+- `desktop/`: a spike. The web app in a Tauri window, to judge whether it can replace the
+  macOS app.
 - `scenarios/`: client behaviour scenarios shared by the Android, macOS and web tests and future
   clients.
 
@@ -340,6 +342,31 @@ permission. Run just some flows with `ONLY='<part of a name>'`, for example
 In UI tests, never pass DOM nodes to `assert.equal` or `deepEqual`. Their failure message walks the
 whole happy-dom window and can use gigabytes of memory. Use `gone()` and `absent()` from
 `test/ui.tsx`.
+
+## Desktop app (spike)
+
+`desktop/src-tauri` wraps the built web app (`web/dist`) in a Tauri window, as a possible
+replacement for the Swift macOS app. The Rust side only opens `confidence://` links and registers
+the notification plugin, which stands in for the browser's Notification API. The web app notices
+it is inside Tauri (`web/src/app/desktop.ts`) and then pairs from a link instead of with its own
+server, and connects as the computer's native app (`/ws` with no `client=web`). The server
+accepts its `tauri://localhost` origin.
+
+Requirements: Rust (stable, through rustup). On Linux also
+`libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev libayatana-appindicator3-dev build-essential`.
+On macOS, Xcode's command line tools.
+
+```sh
+npm run build                        # the app bundles web/dist when it is compiled
+cd desktop/src-tauri
+cargo build                          # debug build
+./target/debug/confidence-desktop
+```
+
+Rebuild the web app and then the Rust app after a web change: the files are compiled in. A
+`.app` and `.dmg` need the Tauri CLI (`cargo install tauri-cli --version 2.13.1 --locked`, then
+`cargo tauri build`). On Linux, a second launch with a `confidence://` link as its argument hands
+the link to the running app.
 
 ## Screenshots in pull requests
 

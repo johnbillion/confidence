@@ -16,6 +16,14 @@ test('origins: none, own, and other hosts on the same tailnet are allowed', () =
   assert.equal(originAllowed('https://box.tail1234.ts.net:8443', null, 'box.tail1234.ts.net:8443'), true);
 });
 
+test('origins: the desktop app is allowed, but nothing that looks like it', () => {
+  assert.equal(originAllowed('tauri://localhost', own, undefined), true);
+  assert.equal(originAllowed('tauri://localhost', null, undefined), true);
+  assert.equal(originAllowed('tauri://evil', own, undefined), false);
+  assert.equal(originAllowed('http://tauri.localhost', own, undefined), false);
+  assert.equal(originAllowed('https://tauri.localhost', own, undefined), false);
+});
+
 test('origins: other sites, other tailnets, plain http and junk are refused', () => {
   assert.equal(originAllowed('https://evil.example.com', own, 'box.tail1234.ts.net'), false);
   assert.equal(originAllowed('https://box.tail9999.ts.net', own, undefined), false);

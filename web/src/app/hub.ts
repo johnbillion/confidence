@@ -112,6 +112,8 @@ export interface HubOptions {
   network: NetworkSource;
   /** The https address of the server that served this app. It is paired with on first start. */
   selfUrl?: string | null;
+  /** The `client` the WebSocket address names. Default `web`; null connects as a native app. */
+  client?: 'web' | null;
   notifier?: Notifier;
   idFactory?: () => string;
   /** Whether the user is looking at the app. Notifications for an open session show only when not. */
@@ -226,6 +228,11 @@ export class Hub {
     this.lastInput = o.clock.now();
   }
 
+  /** Whether first start pairs with the server that served the app, rather than waiting for a link. */
+  get pairsWithSelf(): boolean {
+    return !!this.o.selfUrl;
+  }
+
   subscribe(l: () => void): () => void {
     this.listeners.add(l);
     return () => this.listeners.delete(l);
@@ -280,7 +287,7 @@ export class Hub {
       this.schedulePublish();
       if (this.o.network.current().hasNetwork) this.selfRetry = this.o.clock.schedule(5_000, () => this.pairWithSelf());
     };
-    const socket = transport.connect(socketUrl(url), {
+    const socket = transport.connect(socketUrl(url, this.o.client), {
       onOpen: (s) => s.send(JSON.stringify({ type: 'hello', protocol: 1 } satisfies ClientMessage)),
       onMessage: (s, text) => {
         let m: ServerMessage;
@@ -306,7 +313,7 @@ export class Hub {
     this.rows.set(row.key, row);
     const engine = new SyncEngine({
       serverKey: row.key,
-      url: socketUrl(row.url),
+      url: socketUrl(row.url, this.o.client),
       transport: this.o.transport(row),
       clock: this.o.clock,
       outbox: this.outbox,

@@ -656,6 +656,7 @@ The macOS app has the same features and behaviour as the Android app. This secti
 1. [x] Release script: Developer ID signing, notarization and stapling (`macos/scripts/release.sh`)
 1. [ ] First notarized release: needs notary credentials saved on the Mac by the owner
 1. [ ] Self-update from GitHub releases: check for a newer signed release, download, verify and install it
+1. [x] Spike: a Tauri app in `desktop/` that bundles the web app, to judge whether it can replace the Swift app. It connects as the native device (no `client=web`), pairs from a pasted link or a `confidence://pair` link instead of pairing with itself, opens `confidence://session` links, and shows notifications through Tauri. The server accepts the `tauri://localhost` origin. Checked on Linux (WebKitGTK, under Xvfb) against a fake-agent server on the tailnet: pairing from a link, the connection as the native device, reconnecting after a restart with the pairing kept in IndexedDB, opening a session from a link, and answering an approval. Not yet tried on a Mac. Gaps found: clicking a notification doesn't open its session (the plugin has no click events on desktop), and the CSP needs `:*` on `*.ts.net` to reach a server on a port other than 443
 
 ## Web app
 

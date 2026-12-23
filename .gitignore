@@ -19,3 +19,7 @@ xcuserdata/
 # Web
 web/dist/
 web/build/
+
+# Desktop (Tauri)
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

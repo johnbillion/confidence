@@ -51,7 +51,20 @@ export const QrDecoderContext = createContext<QrDecoder>(browserQrDecoder);
 /** First start: the app pairs itself with the server that served it. A pairing link works too. */
 export function FirstRunScreen() {
   const state = useAppState();
+  const hub = useHub();
   const error = state.pairingSelf?.error ?? null;
+  if (!hub.pairsWithSelf) {
+    return (
+      <div class="screen">
+        <TopBar title="Confidence" />
+        <main class="content form" data-testid="first-run">
+          <h2>Pair with a server</h2>
+          <p>On the server, run confidence pair. It shows a QR code and a link. Open the link, or paste it or the QR code here. Tailscale must be on, on this computer and on the server.</p>
+          <PairForm />
+        </main>
+      </div>
+    );
+  }
   return (
     <div class="screen">
       <TopBar title="Confidence" />

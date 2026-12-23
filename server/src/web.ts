@@ -16,15 +16,18 @@ const TYPES: Record<string, string> = {
   '.map': 'application/json',
 };
 
+const DESKTOP_ORIGIN = 'tauri://localhost';
+
 /**
  * A browser sends `Origin` on WebSocket upgrades and on scripted requests. Without this check,
  * any web page open on one of your tailnet devices could reach the server, since Tailscale
  * identifies the device, not the page. Allowed: this server's own origin, and other `*.ts.net`
  * hosts on the same tailnet (another Confidence server's web app). No `Origin` header means a
- * native app or the CLI, which are not browsers.
+ * native app or the CLI, which are not browsers. `tauri://localhost` is the desktop app in
+ * desktop/: no web page can have that origin, so it is a native app too.
  */
 export function originAllowed(origin: string | undefined, publicUrl: string | null, host: string | undefined): boolean {
-  if (origin === undefined) return true;
+  if (origin === undefined || origin === DESKTOP_ORIGIN) return true;
   let o: URL;
   try {
     o = new URL(origin);
