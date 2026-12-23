@@ -34,6 +34,11 @@ export function deviceName(kind: PlatformKind): string {
   }
 }
 
+/** Where Tailscale runs: the device itself, which for a browser is the computer it's on. */
+export function tailscaleDeviceName(kind: PlatformKind): string {
+  return kind === 'browser' ? 'this computer' : deviceName(kind);
+}
+
 /** The label of the button that opens a setting's system screen. */
 export function systemSettingsLabel(kind: PlatformKind): string {
   return kind === 'android' ? 'Open Android settings' : kind === 'macos' ? 'Open System Settings' : 'Open system settings';

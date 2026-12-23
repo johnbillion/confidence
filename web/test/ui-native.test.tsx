@@ -53,6 +53,7 @@ async function pairWithLink(t: Launched) {
 
 await run('an opened pairing link asks "Pair with <name>?" first; Cancel leaves it unpaired', async (t) => {
   await eventually(() => screen.getByText('Pair with a server'));
+  screen.getByText(/Tailscale must be on, on this phone and on the server/);
   assert.equal(t.hub.offerPair('https://example.com'), false);
   t.hub.offerPair(LINK);
   await eventually(() => screen.getByText('Pair with ralph?'));

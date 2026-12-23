@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { parseSessionLink } from '../../core/links.ts';
 import { Dialog, IconButton, Menu, TopBar } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
-import { usePlatform } from './platform.ts';
+import { tailscaleDeviceName, usePlatform } from './platform.ts';
 
 /** Reads the QR code in an image. Tests swap it for a fake. */
 export interface QrDecoder {
@@ -203,6 +203,7 @@ function AddressDialog({ onDismiss }: { onDismiss: () => void }) {
 export function FirstRunScreen() {
   const state = useAppState();
   const hub = useHub();
+  const platform = usePlatform();
   const error = state.pairingSelf?.error ?? null;
   if (!hub.pairsWithSelf) {
     return (
@@ -210,7 +211,7 @@ export function FirstRunScreen() {
         <TopBar title="Confidence" />
         <main class="content form" data-testid="first-run">
           <h2>Pair with a server</h2>
-          <p>On the server, run confidence pair. It shows a QR code and a link. Open the link, or paste it or the QR code here. Tailscale must be on, on this computer and on the server.</p>
+          <p>On the server, run confidence pair. It shows a QR code and a link. Open the link, or paste it or the QR code here. Tailscale must be on, on {tailscaleDeviceName(platform.kind)} and on the server.</p>
           <PairForm />
         </main>
       </div>
@@ -240,12 +241,13 @@ export function FirstRunScreen() {
 
 /** "Add another server" in settings. */
 export function AddServerScreen() {
+  const platform = usePlatform();
   return (
     <div class="screen">
       <TopBar title="Add a server" back />
       <main class="content form">
         <h2>Pair with a server</h2>
-        <p>On the server, run confidence pair. It shows a QR code and a link. Tailscale must be on, on this computer and on the server.</p>
+        <p>On the server, run confidence pair. It shows a QR code and a link. Tailscale must be on, on {tailscaleDeviceName(platform.kind)} and on the server.</p>
         <PairForm done />
       </main>
     </div>

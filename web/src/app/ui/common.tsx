@@ -6,7 +6,7 @@ import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
 import { UNDO_TOAST_MS, useActionsState, useHub, useLayout, useNav } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
-import { usePlatform } from './platform.ts';
+import { tailscaleDeviceName, usePlatform } from './platform.ts';
 
 export function IconButton(props: { icon: IconName; label: string; onClick: (e: MouseEvent) => void; testid?: string; disabled?: boolean; class?: string; size?: number }) {
   return (
@@ -283,6 +283,7 @@ export function useConnectionBannerDue(server: ServerState | undefined): boolean
 export function ConnectionBanner({ server }: { server: ServerState | undefined }) {
   const due = useContext(BannerDueContext);
   const c = server?.connection;
+  const platform = usePlatform();
   let text: string | null = null;
   switch (c?.status) {
     case 'noNetwork':
@@ -295,10 +296,9 @@ export function ConnectionBanner({ server }: { server: ServerState | undefined }
       text = 'Connecting…';
       break;
     case 'serverUnreachable':
-      text = "Can't reach the server. It may be down, not running, or Tailscale may be off on this computer. Trying again.";
+      text = `Can't reach the server. It may be down, not running, or Tailscale may be off on ${tailscaleDeviceName(platform.kind)}. Trying again.`;
       break;
   }
-  const platform = usePlatform();
   const last = useRef<{ text: string; tailscale: boolean } | null>(null);
   if (text) last.current = { text, tailscale: c?.status === 'tailscaleDown' };
   const shown = !!text && due;
