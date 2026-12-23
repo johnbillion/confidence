@@ -369,7 +369,12 @@ function useChatScroll(lastUserKey: string | undefined, answerKey: string | unde
   };
 }
 
-export function SessionScreen({ sessionId }: { sessionId: string }) {
+/**
+ * `embedded` is for a session shown beside others (a project column), where `actions` adds buttons
+ * to its top bar and keyboard shortcuts only act while focus is inside it.
+ */
+export function SessionScreen({ sessionId, embedded = false, actions: extraActions }: { sessionId: string; embedded?: boolean; actions?: ComponentChildren }) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const state = useAppState();
   const hub = useHub();
   const actions = useActions();
@@ -401,6 +406,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (platform.kind !== 'macos' || !view.turnRunning) return;
     const onKey = (e: KeyboardEvent) => {
+      if (embedded && !rootRef.current?.contains(document.activeElement)) return;
       if (e.metaKey && e.key === '.') {
         e.preventDefault();
         stop();
@@ -408,7 +414,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [platform.kind, view.turnRunning, sessionId, server.key]);
+  }, [platform.kind, view.turnRunning, sessionId, server.key, embedded]);
   const isSettled = !!session && (view.settled || session.status === 'settled');
   const statusNote: [string, string | undefined] | null = !session
     ? null
@@ -563,7 +569,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
 
   const project = server.projects.find((p) => p.id === (session.projectId ?? home));
   return (
-    <div class="screen">
+    <div class="screen" ref={rootRef}>
       <TopBar
         title={view.title ?? session.title}
         back
@@ -574,6 +580,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         }
       >
         <Menu items={menu} trigger={(open) => <IconButton icon="moreVert" label="More" testid="session-menu" class="tonal" onClick={open} />} />
+        {extraActions}
       </TopBar>
       <div class="pills">
         <AgentMenu

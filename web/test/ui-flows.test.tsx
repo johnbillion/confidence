@@ -1008,6 +1008,72 @@ await run('a wide window shows the sidebar beside the open session', async (t) =
   }
 });
 
+await run('a wide window switches between the list, project columns and the status board', async (t) => {
+  const dom = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM;
+  dom.setViewport({ width: 1600, height: 900 });
+  try {
+    await eventually(() => byTestId('sidebar'));
+    fireEvent.click(byTestId('view-columns'));
+    await eventually(() => byTestId('columns-view'));
+    gone('sidebar');
+    assert.equal(t.hub.state.prefs.get('desktopView'), 'columns');
+    screen.getByText('Nothing running or waiting.');
+
+    // New session opens in the pane, and once sent the session moves into its project's column.
+    await startSession('in a column');
+    await eventually(() => byTestId('column-session'));
+    await said('in a column');
+    gone('view-pane');
+    gone('back');
+    const column = byTestId('column');
+    assert.match(column.textContent ?? '', /No project/);
+
+    // Closing the session leaves its card in the column; the card opens it again.
+    fireEvent.click(byTestId('close-column-session'));
+    await eventually(() => gone('column-session'));
+    fireEvent.click(within(byTestId('column')).getByText('in a column'));
+    await eventually(() => byTestId('column-session'));
+
+    // A folded column shows its sessions as status shapes; unfolding brings the open session back.
+    fireEvent.click(byTestId('fold-column'));
+    await eventually(() => byTestId('unfold-column'));
+    gone('column-session');
+    fireEvent.click(byTestId('unfold-column'));
+    await eventually(() => byTestId('column-session'));
+
+    // Screens other than a session open in the pane beside the columns.
+    fireEvent.click(byTestId('open-settings'));
+    await eventually(() => byTestId('view-pane'));
+    fireEvent.click(byTestId('close-pane'));
+    await eventually(() => gone('view-pane'));
+
+    // The board puts the finished session under Done, not settled, and opens it in the pane.
+    fireEvent.click(byTestId('view-board'));
+    await eventually(() => byTestId('board-view'));
+    const done = await eventually(() => within(byTestId('lane-done')).getByTestId('session-row'));
+    gone('column-session');
+    fireEvent.click(within(done).getByText('in a column'));
+    await eventually(() => within(byTestId('view-pane')).getByTestId('chat'));
+    await said('in a column');
+    await eventually(() => assert.equal(within(byTestId('lane-done')).getByTestId('session-row').getAttribute('aria-current'), 'page'));
+    fireEvent.click(byTestId('close-pane'));
+    await eventually(() => gone('view-pane'));
+
+    fireEvent.click(byTestId('view-list'));
+    await eventually(() => byTestId('sidebar'));
+    gone('board-view');
+  } finally {
+    dom.setViewport({ width: 412, height: 860 });
+  }
+});
+
+await run('a narrow window always shows the list', async (t) => {
+  t.hub.setPref('desktopView', 'columns');
+  await home(t);
+  gone('columns-view');
+  gone('view-switch');
+});
+
 await run('models select their agent, show named defaults and account usage once', async (t) => {
   await home(t);
   fireEvent.click(byTestId('new-session'));

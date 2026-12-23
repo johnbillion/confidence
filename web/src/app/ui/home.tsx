@@ -7,6 +7,7 @@ import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLa
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
 import { UsageBar } from './usage-bar.tsx';
+import { ViewSwitch } from './view-switch.tsx';
 
 /** Stable ordering: agent output never moves a session above the user's last interaction. */
 export const interactionOrder = (a: Session, b: Session) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
@@ -62,7 +63,7 @@ export function StatusBlob({ s, draft, unsent }: { s: Session; draft: boolean; u
   );
 }
 
-const sortedProjects = (server: ServerState) =>
+export const sortedProjects = (server: ServerState) =>
   server.projects
     .filter((p) => p.trashedAt === undefined)
     .sort((a, b) => Number(a.kind !== 'home') - Number(b.kind !== 'home') || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
@@ -71,7 +72,7 @@ const projectSessionCount = (server: ServerState, p: Project) =>
   server.sessions.filter((s) => s.trashedAt === undefined && (s.projectId === p.id || (p.kind === 'home' && !s.projectId))).length;
 
 /** "Confidence", or the server picker once there is more than one server. */
-function HomeTitle() {
+export function HomeTitle() {
   const state = useAppState();
   const hub = useHub();
   const server = currentServer(state)!;
@@ -156,21 +157,24 @@ export function Sidebar() {
   return (
     <div class="sidebar-inner">
       <header class="sidebar-head">
+        <ViewSwitch />
         <h1 class="sidebar-title">
           <HomeTitle />
         </h1>
         <IconButton icon="delete" label="Trash" testid="open-trash" class="tonal" onClick={() => nav.show({ name: 'trash' })} />
         <IconButton icon="settings" label="Settings" testid="open-settings" class="tonal" onClick={() => nav.show({ name: 'settings' })} />
       </header>
-      <button
-        type="button"
-        class="new-session-button"
-        data-testid="new-session"
-        onClick={() => nav.show({ name: 'newSession', ...(filter ? { projectId: filter.id } : {}) })}
-      >
-        <Icon name="add" />
-        New session
-      </button>
+      <div class="sidebar-actions">
+        <button
+          type="button"
+          class="new-session-button"
+          data-testid="new-session"
+          onClick={() => nav.show({ name: 'newSession', ...(filter ? { projectId: filter.id } : {}) })}
+        >
+          <Icon name="add" />
+          New session
+        </button>
+      </div>
       <ConnectionBanner server={server} />
       <div class="sidebar-scroll">
         <FailedActions server={server} />
