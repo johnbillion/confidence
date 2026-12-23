@@ -191,6 +191,16 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /** Opens a web or mail link in the default browser or mail app, not in the app's WebView. */
+    @Command
+    fun openUrl(invoke: Invoke) {
+        val uri = Uri.parse(invoke.getArgs().getString("url") ?: "")
+        if (uri.scheme?.lowercase() !in setOf("http", "https", "mailto")) return invoke.reject("Not a web or mail link")
+        val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        runCatching { activity.startActivity(intent) }.onFailure { return invoke.reject("No app opens this link") }
+        invoke.resolve()
+    }
+
     /**
      * Sets the launcher's dynamic shortcuts, in order. The web app picks them; one slot is left for
      * the static New session shortcut.

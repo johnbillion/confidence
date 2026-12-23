@@ -10,6 +10,8 @@ export interface Platform {
   /** Opens the system screen named by a setting's `systemScreen`. Native apps only. */
   openScreen?(screen: string): void;
   openTailscale?(): void;
+  /** Opens a link in the device's default browser. Native apps only. */
+  openUrl?(url: string): void;
   /** Asks the OS for permission to notify. Native apps only; the browser asks through its own API. */
   requestNotifications?(): Promise<boolean>;
   /**
