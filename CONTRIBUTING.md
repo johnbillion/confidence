@@ -7,24 +7,26 @@ commit: tick what is built, add new items, and note decisions next to the area t
 apps. UI changes follow it, and a change to a colour, shape or component updates it and every
 client together.
 
-CI runs the server tests, the web app's build and tests, the Android unit tests and shared
-scenarios, the Android build, the macOS core tests and shared scenarios, the macOS app build, and a
-check that every shared scenario passes on both Android and macOS. The Compose UI tests need an
-emulator and the macOS UI tests need a logged-in Mac, so they run locally only.
+Every client runs the web app, in a browser or in the Tauri shell on Android and the Mac, so a
+feature is built and tested once, in `web/`. There is no parity between platforms to keep. The
+native Kotlin and Swift apps in `android/` and `macos/` are frozen for reference: don't add
+features to them or keep them in step.
+
+CI runs the server tests, the web app's build and tests (shared scenarios and screens), and builds
+the Tauri app for Android and the Mac. It no longer builds or tests the Kotlin and Swift apps.
 
 ## Repository layout
 
 - `server/`: Node and TypeScript server, CLI and MCP server.
 - `schema/`: the wire protocol. One JSON Schema defines every message and every operation, with
   examples for every type. TypeScript, Kotlin and Swift types are generated from it.
-- `android/`: the Android app (Kotlin, Jetpack Compose).
-- `macos/`: the macOS app, in progress. `macos/Confidence.xcodeproj` is the SwiftUI app and
-  `macos/ConfidenceCore` the Swift sync core.
+- `android/`: the native Android app (Kotlin, Jetpack Compose), frozen for reference.
+- `macos/`: the native macOS app, frozen for reference. `macos/Confidence.xcodeproj` is the SwiftUI
+  app and `macos/ConfidenceCore` the Swift sync core.
 - `web/`: the web app (TypeScript, Preact), served by the server.
-- `tauri/`: the web app in a Tauri shell, as the Android and Mac app. It is replacing `android/`
-  and `macos/`, which stay for reference until it has everything they do.
-- `scenarios/`: client behaviour scenarios shared by the Android, macOS and web tests and future
-  clients.
+- `tauri/`: the web app in a Tauri shell, as the Android and Mac app. It replaces `android/` and
+  `macos/`.
+- `scenarios/`: client behaviour scenarios, played by the web app's tests.
 
 ## How it fits together
 
@@ -140,7 +142,11 @@ in `server/src/agents/fake.ts`.
   the QR code as terminal text and as a PNG, and the pairing message printed at start.
 - `test/db.test.ts`: database migrations that change stored data.
 
-## Android
+## Android (native, frozen)
+
+The Kotlin app is kept for reference only, and CI no longer runs it. Its tests may fail on
+scenarios or protocol changes added since it was frozen. The Android app is now the Tauri app (see
+Tauri app).
 
 Requirements: JDK 17 and the Android SDK (`ANDROID_HOME` set, or `sdk.dir` in
 `android/local.properties`). The Gradle build downloads the API 37 platforms it needs. minSdk and
@@ -159,7 +165,7 @@ cd android
 ./gradlew :app:assembleDebug          # build the APK
 ```
 
-CI runs those three. Gradle memory is capped in `android/gradle.properties`; run one Gradle build
+Gradle memory is capped in `android/gradle.properties`; run one Gradle build
 at a time.
 
 ### Shared scenarios
@@ -222,7 +228,10 @@ the service stops, the emulator holds up the restart for up to 20 seconds while 
 `-e class com.johnbillion.confidence.Screenshots`, then copy them off with
 `adb pull /sdcard/Android/data/com.johnbillion.confidence/files/screenshots`.
 
-## macOS
+## macOS (native, frozen)
+
+The Swift app is kept for reference only, and CI no longer runs it. Its tests may fail on scenarios
+or protocol changes added since it was frozen. The Mac app is now the Tauri app (see Tauri app).
 
 Requirements: macOS 26 and Xcode 26.
 
@@ -266,8 +275,7 @@ xcodebuild -project Confidence.xcodeproj -scheme Confidence -derivedDataPath bui
 They drive the real screen, so run them on a Mac you're logged in to, and expect them to quit any
 running copy of Confidence first. macOS asks you to authenticate the first time; to run them over
 SSH, turn on Automation Mode once with
-`sudo automationmodetool enable-automationmode-without-authentication`. CI builds the UI tests but
-doesn't run them.
+`sudo automationmodetool enable-automationmode-without-authentication`.
 
 ### Releases
 
@@ -311,14 +319,9 @@ The dependencies are swift-markdown (with swift-cmark), which parses chat messag
 reading the scenario files in tests. Both are pinned to exact versions in `Package.swift` and
 `Package.resolved`.
 
-CI runs these on a `macos-26` runner and builds the app and its UI tests. A parity job then
-compares which shared scenarios passed on Android and on macOS (`.github/scripts/scenario-parity.mjs`)
-and fails on any scenario missing, skipped or failing on either.
-
 ## Web app
 
-The web app has the same features as the Android app. The plan's Web app section lists where it
-differs. It uses Preact, compiled by the repo's TypeScript with no bundler.
+Every client runs the web app, so new client features are built here. It uses Preact, compiled by the repo's TypeScript with no bundler.
 
 - `web/src/core`: the sync core, a TypeScript port of `android/core` with no DOM use. Protocol
   types come straight from `server/src/generated/protocol.ts`.
@@ -338,9 +341,12 @@ The server serves `web/dist`. Rebuild after a change and reload the page. Every 
 Tailscale check, so open it through `tailscale serve`, not at `127.0.0.1`. The fake-agent server
 above serves it too.
 
-`npm test -w web` plays every file in `scenarios/` against the sync core, with the same coverage
-test as Android, and tests the screens in happy-dom with `@testing-library/preact`, against the
-fake server. `test/ui-flows.test.tsx` covers the `FlowsTest` flows except chat scrolling, which
+`npm test -w web` plays every file in `scenarios/` against the sync core (format in
+[scenarios/README.md](scenarios/README.md)). `test/scenario-coverage.test.ts` fails if a reversible
+operation has no `undo.<op>.online` and `undo.<op>.offline` scenario, a create operation has no
+`create.<op>.online` and `create.<op>.offline` scenario, or a permanent operation has no
+`permanent.<op>.cancel.online` and `.cancel.offline` scenario. It also tests the screens in
+happy-dom with `@testing-library/preact`, against the fake server. `test/ui-flows.test.tsx` covers the `FlowsTest` flows except chat scrolling, which
 needs real layout. `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification
 permission. Run just some flows with `ONLY='<part of a name>'`, for example
 `cd web && npx tsc -p tsconfig.test.json && ONLY=swipe node --test build/test/web/test/ui-flows.test.js`.
