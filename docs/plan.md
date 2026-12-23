@@ -835,6 +835,7 @@ app platforms. Required platform features have no legacy rendering fallback; see
 1. [x] Settings enums use native selects; scheduled-session dependencies use native radio inputs.
 1. [x] The base palette uses CSS `light-dark()` pairs with `color-scheme: light dark`, preserving system theme selection.
 1. [x] The session screen's More menu has an icon on each item, and Delete is red.
+1. [x] A session waiting on a question shows the question in its session list card, on up to two lines, in place of the prompt and "Waiting for your answer". It covers questions asked with the question tool and replies that end with one. The server sends it as `question` on the session. A session waiting for permission keeps the two lines.
 
 ## Open questions
 
