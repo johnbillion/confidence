@@ -22,6 +22,7 @@ web/build/
 
 # Tauri app. gen/android is the app's Android project and is checked in; gen/schemas is built.
 tauri/target/
+tauri/build/
 tauri/plugins/*/target/
 tauri/gen/schemas/
 tauri/gen/android/app/google-services.json
