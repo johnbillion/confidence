@@ -787,6 +787,11 @@ One Android feature doesn't carry over, by the owner's decision: the outbox live
 1. [x] worker_done with what was built, test results, what was left out and why, and PR links
 1. [x] Status items in this plan are ordered lists, so each can be referred to by its section and number
 
+## Native web controls
+
+1. [x] Settings enums use native selects; scheduled-session dependencies use native radio inputs.
+1. [x] The base palette uses CSS `light-dark()` pairs with `color-scheme: light dark`, preserving system theme selection and Android dynamic-color overrides.
+
 ## Open questions
 
 None at the moment.
