@@ -331,7 +331,9 @@ await run("a project's icon shows next to its name", async (t) => {
   t.server.projects.set('p-icon', { id: 'p-icon', name: 'Iconic', path: '/code/iconic', kind: 'project', createdAt: 1, icon: { hash: 'h1', mimeType: 'image/png' } });
   t.server.iconData.set('p-icon', png);
   await eventually(() => screen.getByText('Iconic'));
-  await eventually(() => byTestId('project-icon'));
+  const icon = await eventually(() => byTestId('project-icon'));
+  // An icon with transparent parts would show the letter through it.
+  assert.equal(icon.closest('.project-badge')?.textContent, '');
   assert.equal(t.server.ran.filter((c) => c.op === 'projects.icon').length, 1);
 });
 
