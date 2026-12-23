@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { FakeClock } from '../src/core/fake-clock.ts';
 import { FakeServer } from '../src/core/fake-server.ts';
 import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, webAppUrl, type PairingLink } from '../src/core/links.ts';
-import { modelGroups } from '../src/core/model-groups.ts';
 import { Network } from '../src/core/platform.ts';
 import { PROTOCOL_VERSION, type AgentInfo, type AgentUsageWindow, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
 import { accountUsage, left, modelWindow, pace, paceName, resumePeriod, timeUntil, usageLevel, windowName } from '../src/core/usage.ts';
@@ -346,22 +345,4 @@ test('usage: account and model windows, and which reset to resume at', () => {
   assert.equal(resumePeriod({}, agent([{ period: 'periodic', percent: 10 }])), 'periodic');
   assert.equal(resumePeriod({}, agent([{ period: 'weekly', percent: 10 }])), 'weekly');
   assert.equal(resumePeriod({}, undefined), 'periodic');
-});
-
-test('model groups: by tier in a fixed order, server order inside each, no empty groups', () => {
-  const groups = modelGroups([
-    { id: 'new', name: 'New' },
-    { id: 'small', name: 'Small', tier: 'fast' },
-    { id: 'large', name: 'Large', tier: 'mostCapable', tags: ['Security'] },
-    { id: 'tiny', name: 'Tiny', tier: 'fast' },
-  ]);
-  assert.deepEqual(
-    groups.map((g) => [g.label, g.models.map((m) => m.id)]),
-    [
-      ['Most capable', ['large']],
-      ['Fast and cheap', ['small', 'tiny']],
-      ['Other', ['new']],
-    ],
-  );
-  assert.deepEqual(modelGroups([]), []);
 });

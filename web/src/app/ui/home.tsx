@@ -35,6 +35,20 @@ export const showsUnread = (s: Session) => !!s.unread && s.status !== 'settled' 
 export const settledSessions = (server: ServerState) =>
   server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'settled').sort(interactionOrder);
 
+const SESSION_LISTS = {
+  active: { name: 'Active', sessions: activeSessions },
+  scheduled: { name: 'Scheduled', sessions: scheduledSessions },
+  snoozed: { name: 'Snoozed', sessions: snoozedSessions },
+  settled: { name: 'Settled', sessions: settledSessions },
+};
+type SessionList = keyof typeof SESSION_LISTS;
+
+/** The lists to offer, Active first. Scheduled and Snoozed are there only while something is in them. */
+const shownLists = (server: ServerState, matches: (s: Session) => boolean = () => true) =>
+  (Object.keys(SESSION_LISTS) as SessionList[])
+    .map((list) => ({ list, name: SESSION_LISTS[list].name, sessions: SESSION_LISTS[list].sessions(server).filter(matches) }))
+    .filter(({ list, sessions }) => list === 'active' || list === 'settled' || sessions.length > 0);
+
 /** The short label in a session card's status tag. */
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
   if (unsent) return 'Draft';
@@ -110,10 +124,7 @@ export function HomeTitle() {
 
 const inProject = (s: Session, p: Project) => (p.kind === 'home' ? !s.projectId : s.projectId === p.id);
 
-/**
- * Home for a wide window: sessions and projects in a column beside the open screen. Active and
- * Settled switch in place, and clicking a project filters the sessions to it.
- */
+/** A project in the sidebar. Clicking it filters the sessions to it. */
 function ProjectRow(props: { p: Project; server: ServerState; on: boolean; onToggle: () => void; onRename: () => void }) {
   const { p, on } = props;
   const nav = useNav();
@@ -149,6 +160,10 @@ function ProjectRow(props: { p: Project; server: ServerState; on: boolean; onTog
   );
 }
 
+/**
+ * Home for a wide window: sessions and projects in a column beside the open screen. The session
+ * lists switch in place.
+ */
 export function Sidebar() {
   const state = useAppState();
   const nav = useNav();
@@ -162,19 +177,10 @@ export function Sidebar() {
   const projects = sortedProjects(server);
   // A filter on a project that was removed lapses.
   const filter = projects.find((p) => p.id === filterId);
-  const matches = (s: Session) => !filter || inProject(s, filter);
-  const active = activeSessions(server).filter(matches);
-  const settled = settledSessions(server).filter(matches);
-  const snoozed = snoozedSessions(server).filter(matches);
-  const scheduled = scheduledSessions(server).filter(matches);
-  const pref = state.prefs.get('sessionList');
-  // The Scheduled and Snoozed tabs are there only while something is in them.
-  const list = pref === 'settled' ? 'settled' : pref === 'snoozed' && snoozed.length > 0 ? 'snoozed' : pref === 'scheduled' && scheduled.length > 0 ? 'scheduled' : 'active';
-  const showSettled = list === 'settled';
-  const setList = (l: 'active' | 'settled' | 'snoozed' | 'scheduled') => hub.setPref('sessionList', l);
-  const shown = list === 'settled' ? settled : list === 'snoozed' ? snoozed : list === 'scheduled' ? scheduled : active;
+  const tabs = shownLists(server, (s) => !filter || inProject(s, filter));
+  const { list, sessions: shown } = tabs.find((t) => t.list === state.prefs.get('sessionList')) ?? tabs[0]!;
   const top = layout.top;
-  const empty = showSettled ? 'No settled sessions.' : 'Nothing running or waiting.';
+  const empty = list === 'settled' ? 'No settled sessions.' : 'Nothing running or waiting.';
   return (
     <div class="sidebar-inner">
       <header class="sidebar-head">
@@ -209,22 +215,19 @@ export function Sidebar() {
           </div>
         )}
         <div class="segmented" role="tablist">
-          <button type="button" role="tab" aria-selected={list === 'active'} class={list === 'active' ? 'selected' : ''} data-testid="show-active" onClick={() => setList('active')}>
-            Active · {active.length}
-          </button>
-          {scheduled.length > 0 && (
-            <button type="button" role="tab" aria-selected={list === 'scheduled'} class={list === 'scheduled' ? 'selected' : ''} data-testid="open-scheduled" onClick={() => setList('scheduled')}>
-              Scheduled · {scheduled.length}
+          {tabs.map((t) => (
+            <button
+              type="button"
+              key={t.list}
+              role="tab"
+              aria-selected={t.list === list}
+              class={t.list === list ? 'selected' : ''}
+              data-testid={t.list === 'active' ? 'show-active' : `open-${t.list}`}
+              onClick={() => hub.setPref('sessionList', t.list)}
+            >
+              {t.name} · {t.sessions.length}
             </button>
-          )}
-          {snoozed.length > 0 && (
-            <button type="button" role="tab" aria-selected={list === 'snoozed'} class={list === 'snoozed' ? 'selected' : ''} data-testid="open-snoozed" onClick={() => setList('snoozed')}>
-              Snoozed · {snoozed.length}
-            </button>
-          )}
-          <button type="button" role="tab" aria-selected={showSettled} class={showSettled ? 'selected' : ''} data-testid="open-settled" onClick={() => setList('settled')}>
-            Settled · {settled.length}
-          </button>
+          ))}
         </div>
         {shown.length === 0 && <p class="empty-card">{filter ? `${empty.slice(0, -1)} in ${filter.name}.` : empty}</p>}
         <div class="list cards">
@@ -276,8 +279,6 @@ export function HomeScreen() {
   const server = currentServer(state);
   if (!server) return null;
   const active = activeSessions(server);
-  const snoozed = snoozedSessions(server).length;
-  const scheduled = scheduledSessions(server).length;
   const projects = sortedProjects(server);
   return (
     <div class="screen">
@@ -289,20 +290,17 @@ export function HomeScreen() {
       <main class="content">
         <FailedActions server={server} />
         <div class="filter-chips">
-          <span class="filter-chip selected">Active · {active.length}</span>
-          {scheduled > 0 && (
-            <button type="button" class="filter-chip" data-testid="open-scheduled" onClick={() => nav.go({ name: 'scheduled' })}>
-              Scheduled · {scheduled}
-            </button>
+          {shownLists(server).map(({ list, name, sessions }) =>
+            list === 'active' ? (
+              <span key={list} class="filter-chip selected">
+                {name} · {sessions.length}
+              </span>
+            ) : (
+              <button type="button" key={list} class="filter-chip" data-testid={`open-${list}`} onClick={() => nav.go({ name: list })}>
+                {name} · {sessions.length}
+              </button>
+            ),
           )}
-          {snoozed > 0 && (
-            <button type="button" class="filter-chip" data-testid="open-snoozed" onClick={() => nav.go({ name: 'snoozed' })}>
-              Snoozed · {snoozed}
-            </button>
-          )}
-          <button type="button" class="filter-chip" data-testid="open-settled" onClick={() => nav.go({ name: 'settled' })}>
-            Settled · {settledSessions(server).length}
-          </button>
         </div>
         {active.length === 0 && <p class="empty-card">Nothing running or waiting.</p>}
         <div class="list cards">
@@ -338,64 +336,21 @@ export function HomeScreen() {
   );
 }
 
-/** Settled sessions across projects, newest activity first. */
-export function SettledScreen() {
+/** The Scheduled, Snoozed or Settled list, opened from its chip on the home screen. */
+export function SessionListScreen({ list }: { list: Exclude<SessionList, 'active'> }) {
   const state = useAppState();
   const server = currentServer(state);
   if (!server) return null;
-  const settled = settledSessions(server);
+  const { name, sessions } = SESSION_LISTS[list];
+  const shown = sessions(server);
   return (
     <div class="screen">
-      <TopBar title="Settled" back />
+      <TopBar title={name} back />
       <ConnectionBanner server={server} />
       <main class="content">
-        {settled.length === 0 && <p class="empty-card">No settled sessions.</p>}
+        {shown.length === 0 && <p class="empty-card">No {list} sessions.</p>}
         <div class="list cards">
-          {settled.map((s) => (
-            <SwipeableSessionRow key={s.id} s={s} server={server} />
-          ))}
-        </div>
-      </main>
-    </div>
-  );
-}
-
-/** Snoozed sessions, the next to wake first. */
-export function SnoozedScreen() {
-  const state = useAppState();
-  const server = currentServer(state);
-  if (!server) return null;
-  const snoozed = snoozedSessions(server);
-  return (
-    <div class="screen">
-      <TopBar title="Snoozed" back />
-      <ConnectionBanner server={server} />
-      <main class="content">
-        {snoozed.length === 0 && <p class="empty-card">No snoozed sessions.</p>}
-        <div class="list cards">
-          {snoozed.map((s) => (
-            <SwipeableSessionRow key={s.id} s={s} server={server} />
-          ))}
-        </div>
-      </main>
-    </div>
-  );
-}
-
-/** Sessions that haven't started yet, the next to start first. */
-export function ScheduledScreen() {
-  const state = useAppState();
-  const server = currentServer(state);
-  if (!server) return null;
-  const scheduled = scheduledSessions(server);
-  return (
-    <div class="screen">
-      <TopBar title="Scheduled" back />
-      <ConnectionBanner server={server} />
-      <main class="content">
-        {scheduled.length === 0 && <p class="empty-card">No scheduled sessions.</p>}
-        <div class="list cards">
-          {scheduled.map((s) => (
+          {shown.map((s) => (
             <SwipeableSessionRow key={s.id} s={s} server={server} />
           ))}
         </div>
@@ -539,10 +494,33 @@ export function SessionRow({
       {context.menu}
       {settleConfirm.dialog}
       {snoozing && <SnoozeDialog onDismiss={() => setSnoozing(false)} onSave={snooze} />}
-      {discarding &&<Dialog title="Discard draft?" testid="discard-draft-confirm" onDismiss={() => setDiscarding(false)}
-        actions={<><button type="button" class="text-button" onClick={() => setDiscarding(false)}>Cancel</button><button type="button" class="text-button danger" data-testid="confirm-discard-draft" onClick={() => { hub.discardSessionDraft(server.key, s.id); setDiscarding(false); }}>Discard</button></>}>
-        <p>The unsent text and attachments in “{s.title}” will be lost.</p>
-      </Dialog>}
+      {discarding && (
+        <Dialog
+          title="Discard draft?"
+          testid="discard-draft-confirm"
+          onDismiss={() => setDiscarding(false)}
+          actions={
+            <>
+              <button type="button" class="text-button" onClick={() => setDiscarding(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="text-button danger"
+                data-testid="confirm-discard-draft"
+                onClick={() => {
+                  hub.discardSessionDraft(server.key, s.id);
+                  setDiscarding(false);
+                }}
+              >
+                Discard
+              </button>
+            </>
+          }
+        >
+          <p>The unsent text and attachments in “{s.title}” will be lost.</p>
+        </Dialog>
+      )}
     </div>
   );
 }

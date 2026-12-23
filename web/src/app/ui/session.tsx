@@ -26,7 +26,7 @@ import { SearchResults } from './search-results.tsx';
 import { linked, Markdown } from './markdown.tsx';
 import { MediaContext, MediaPreview } from './media.tsx';
 import { usePlatform } from './platform.ts';
-import { sessionStatusPhrase, statusTone } from './home.tsx';
+import { sessionStatusPhrase, sortedProjects, statusTone } from './home.tsx';
 import { ProjectBadge } from './project-icon.tsx';
 import {
   choiceFrom,
@@ -112,11 +112,10 @@ export function NewSessionScreen({ projectId, draftId, initialText }: { projectI
 
   const send = () => {
     if (!text.trim() && !files.length) return;
-    const project = projects.find((p) => p.id === picked);
     if (picked) hub.setPref(`lastProject:${server.key}`, picked);
     actions.run('sessions.create', {
       sessionId,
-      ...(project?.kind === 'project' ? { projectId: project.id } : {}),
+      ...(pickedProject?.kind === 'project' ? { projectId: pickedProject.id } : {}),
       prompt: text.trim(),
       messageId: newId(),
       ...(Object.keys(patch).length ? { config: patch } : {}),
@@ -128,8 +127,6 @@ export function NewSessionScreen({ projectId, draftId, initialText }: { projectI
     nav.replace({ name: 'session', sessionId });
   };
 
-  const sorted = [...projects].sort((a, b) => Number(a.kind !== 'home') - Number(b.kind !== 'home') || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-  const current = projects.find((p) => p.id === picked);
   return (
     <div class="screen">
       <TopBar title="New session" back>
@@ -150,11 +147,11 @@ export function NewSessionScreen({ projectId, draftId, initialText }: { projectI
       <div class="pills">
         <Menu
           align="left"
-          items={sorted.map((p) => ({ label: p.name, selected: p.id === picked, icon: <ProjectBadge project={p} size={20} />, onClick: () => setPicked(p.id) }))}
+          items={sortedProjects(server).map((p) => ({ label: p.name, selected: p.id === picked, icon: <ProjectBadge project={p} size={20} />, onClick: () => setPicked(p.id) }))}
           trigger={(open) => (
             <button type="button" class="pill" data-testid="project-picker" onClick={open}>
-              {current && <ProjectBadge project={current} size={18} />}
-              {current?.name ?? 'No project'}
+              {pickedProject && <ProjectBadge project={pickedProject} size={18} />}
+              {pickedProject?.name ?? 'No project'}
             </button>
           )}
         />

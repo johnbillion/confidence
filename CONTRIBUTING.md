@@ -21,7 +21,8 @@ supported app platforms are not compatibility targets. The Tauri apps target the
 supported macOS and Android releases described in [the plan](docs/plan.md); keep the OS and
 Android System WebView current.
 
-Prefer native web platform controls and CSS. Features marked [Baseline Newly available or
+Prefer native web platform controls and CSS, with their built-in interaction, keyboard and
+accessibility behavior. Keep custom code only for behavior the platform does not provide. Features marked [Baseline Newly available or
 Widely available](https://web.dev/baseline/) may be required directly after checking support in
 the target browsers and app WebViews. Baseline does not replace checking the app's embedded
 engines or testing behavior. Features with limited availability need an explicit support
@@ -76,6 +77,9 @@ Web app ──────┘                                                   
 - Agent events are normalised into one event model (messages, reasoning, tool calls and results,
   file changes, plans, approvals and questions, turn start and end) and kept in a SQLite event log
   with per-session sequence numbers. Clients catch up from their last sequence number.
+- The Android app closes its WebSocket five seconds after it goes to the background and reconnects
+  when it comes back. Firebase delivers notifications meanwhile. Browser and desktop connections
+  stay open.
 
 ## Server
 
@@ -87,7 +91,7 @@ npm ci                  # installs dependencies (node-pty builds a native module
 npm run codegen         # regenerates TypeScript types from the schema
 npm run codegen:check   # fails if generated files are out of date (CI runs this)
 npm run typecheck
-npm test                # all server tests
+npm test                # all server and web app tests; add -w server or -w web for one
 ```
 
 Run one test file with `cd server && node --test test/runtime.test.ts`.
@@ -127,67 +131,22 @@ seconds to install, to try the Update button with.
 
 ### Tests
 
-- `test/protocol.test.ts`: every example in `schema/examples` decodes and re-encodes unchanged,
-  generated files are current, and the code generator fails when a reversible operation has no undo
-  operation or a permanent one has no confirmation text.
-- `test/contracts.test.ts`: contract tests generated from the operation registry. Every operation
-  must have at least one case; each runs over a real WebSocket and checks the output against the
-  schema.
-- `test/runtime.test.ts`, `test/guardrails.test.ts`, `test/terminal.test.ts`: session behaviour
-  with the fake agent, guard rails for agent-run operations, terminals. These run agents in the
-  test process.
-- `test/restart.test.ts`: agents in their own host processes (as the real server runs them), and
-  sessions that keep going through a server restart: a running turn, a pending approval, events
-  from while the server was down or stopping, and a host that died during the restart.
-- `test/claude.test.ts`: the Claude adapter's turn handling and session titles, fed SDK messages
-  directly with no Claude process.
-- `test/codex.test.ts`: the Codex adapter's thread titles, with a fake app-server.
-- `test/model-tiers.test.ts`: the tier each Claude and Codex model is listed under.
-- `test/agent-updates.test.ts`: reading and comparing agent versions, the hourly update check, and
-  running an update (one at a time, failures and retries), with fake updaters and a stand-in CLI.
-  After an update, the agent's models are read again and the default model moves to the newest of
-  its line.
-- `test/project-icon.test.ts`: finding a project's icon in its folder.
-- `test/schedule.test.ts`: next-run times for repeats (daylight saving changes, short months,
-  chosen weekdays, missed runs), and the scheduler with a fake clock: a scheduled start, a new
-  session per run, a repeat in the same session, schedules in the trash, runs missed while the
-  server was off, and schedules that wait for another session to be settled (which sessions can be
-  picked, and what trashing, restoring and reopening that session do).
-- `test/cli.test.ts`: the CLI and MCP server against a test server, including large output
-  written to a pipe.
-- `test/faults.test.ts`: integration tests through the fault-injection proxy
-  (`server/src/testing/fault-proxy.ts`), which can drop, delay or duplicate messages and cut
-  connections mid-stream. It also runs standalone in front of a real server:
+Files in `server/test` are named after what they cover. The ones with rules of their own:
+
+- `protocol.test.ts`: every example in `schema/examples` must decode and re-encode unchanged, and
+  generated files must be current.
+- `contracts.test.ts`: contract tests generated from the operation registry. Every operation must
+  have at least one case.
+- `restart.test.ts`: runs agents in their own host processes, as the real server does. Other tests
+  run them in the test process.
+- `faults.test.ts`: runs through the fault-injection proxy, which drops, delays or duplicates
+  messages and cuts connections. The proxy also runs in front of a real server:
   `node server/src/testing/fault-proxy.ts --listen 7421 --target ws://127.0.0.1:7420/ws --delay 200`.
-- `test/attachments.test.ts`: files sent with a message: where they are saved, what the agent is
-  told, the limits, reading them back with `sessions.attachment`, and removing them when a session
-  is deleted for good.
-- `test/native-content.test.ts`: attached files sent as each agent's own content types (Claude
-  content blocks, Codex input items, ACP prompt blocks by the agent's prompt capabilities), and
-  images from tool results, Codex image views and generated images saved and kept in the events.
-- `test/auth.test.ts`: Tailscale identity checks, using a fake Tailscale.
-- `test/pairing.test.ts`: the pairing link, finding the address in the `tailscale serve` config,
-  the QR code as terminal text and as a PNG, and the pairing message printed at start.
-- `test/db.test.ts`: database migrations that change stored data.
-- `test/eventlog.test.ts`: the event log: streamed text joined into one event, batched writes,
-  catching up from a cursor, snapshots for clients too far behind, and compaction.
-- `test/notifications.test.ts`: which device is notified (the one you are using, or every device
-  after a delay when you are away), and when nothing is.
-- `test/push.test.ts`: the Firebase Cloud Messaging sender, with a fake `fetch`.
-- `test/questions.test.ts`: finding a question at the end of an agent's reply, and which questions
-  can be answered from a notification's buttons.
-- `test/web.test.ts`: allowed origins (including the Tauri app's), serving the web app, the
-  security headers, `client=web` connections, and answering a question with `POST /command`.
 
 ## Web app
 
 Every client runs the web app, so new client features are built here. It uses Preact, compiled by
 the repo's TypeScript with no bundler.
-
-Prefer native web platform controls, elements and components over custom implementations when
-they provide the required functionality. Use their built-in interaction, keyboard and
-accessibility behavior to simplify client code; keep custom code only where it adds behavior
-the platform does not provide.
 
 - `web/src/core`: the sync core, with no DOM use. Protocol types come straight from
   `server/src/generated/protocol.ts`.
@@ -214,25 +173,18 @@ The server serves `web/dist`. Rebuild after a change and reload the page. Every 
 Tailscale check, so open it through `tailscale serve`, not at `127.0.0.1`. The fake-agent server
 above serves it too.
 
-`npm test -w web` runs:
+`npm test -w web` runs `web/test`:
 
-- `test/scenarios.test.ts`: plays every file in `scenarios/` against the sync core (format in
+- `scenarios.test.ts`: plays every file in `scenarios/` against the sync core (format in
   [scenarios/README.md](scenarios/README.md)).
-- `test/scenario-coverage.test.ts`: fails if a reversible operation has no `undo.<op>.online` and
+- `scenario-coverage.test.ts`: fails if a reversible operation has no `undo.<op>.online` and
   `undo.<op>.offline` scenario, a create operation has no `create.<op>.online` and
   `create.<op>.offline` scenario, or a permanent operation has no `permanent.<op>.cancel.online` and
   `.cancel.offline` scenario.
-- `test/activity.test.ts`: grouping the agent's activity between messages, and its summary line.
-- `test/core.test.ts`, `test/reconnect.test.ts`, `test/shortcuts.test.ts`, `test/helpers.test.ts`:
-  the session view, backoff, links, reconnecting on `online` and when the tab is shown, launcher and
-  Dock shortcuts, autolinks and the build's import rewriting.
-- The screens, in happy-dom with `@testing-library/preact`, against the fake server.
-  `test/ui-flows.test.tsx` covers the main flows except chat scrolling, which needs real layout.
-  `test/ui-pairing.test.tsx` covers pairing, adding servers and the notification permission.
-  `test/ui-native.test.tsx` covers the app inside the Tauri shell, through a fake platform.
-  `test/ui-media.test.tsx` covers images and videos in the chat: sent files, files from other
-  devices, tool result images, Markdown links to the server's files, the full-screen view and
-  the offline cache.
+- `ui-*.test.tsx`: the screens, in happy-dom with `@testing-library/preact`, against the fake server.
+  `ui-native.test.tsx` runs the app as if inside the Tauri shell, through a fake platform. Chat
+  scrolling needs real layout, so check it by hand.
+- The rest cover the core and helpers, and are named after them.
 
 Run just some UI tests with `ONLY='<part of a name>'`, for example
 `cd web && npx tsc -p tsconfig.test.json && ONLY=swipe node --test build/test/web/test/ui-flows.test.js`.
@@ -274,8 +226,8 @@ running app.
 
 Needs the Android SDK with NDK 30 (`sdkmanager "ndk;30.0.16248370"`; older NDKs lack API 37) and
 the Rust Android targets (`rustup target add aarch64-linux-android x86_64-linux-android`). Push
-needs `google-services.json` from the Firebase console in `tauri/gen/android/app/`; it is
-gitignored, and the app builds without it but gets no push.
+needs a `google-services.json` (see [docs/push-notifications.md](docs/push-notifications.md)); the
+app builds without it but gets no push.
 
 ```sh
 cd tauri
@@ -426,5 +378,3 @@ To add them to a pull request that is already open, pass the whole description a
    the server's version is newer than theirs.
 4. Run `npm run codegen`, add a handler in `server/src/ops/handlers.ts` (the type checker tells you
    if one is missing) and a contract case in `server/test/contracts.test.ts`.
-
-Android closes its WebSocket five seconds after entering the background and reconnects immediately on foreground. Firebase handles background notifications without a WebView sync. Browser and desktop connections remain open. Queued commands and receipts survive the pause.

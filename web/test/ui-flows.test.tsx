@@ -981,7 +981,7 @@ await run('schedule a message in a started session, then stop the repeat', async
   assert.equal(onlySession(t).trashedAt, undefined);
 });
 
-await run('files are only scheduled with a new session', async (t) => {
+await run('files are only scheduled with a new session', async () => {
   await startSession('first');
   await said('first');
   type('message-input', 'with a file');
@@ -1122,6 +1122,11 @@ await run('a wide window switches between the list, project columns and the stat
     await eventually(() => assert.equal(within(byTestId('lane-done')).getByTestId('session-row').getAttribute('aria-current'), 'page'));
     fireEvent.click(byTestId('close-pane'));
     await eventually(() => gone('view-pane'));
+
+    // A session waiting for CI counts as running.
+    t.server.sessions.set('ci-board', { id: 'ci-board', title: 'On CI', status: 'ci', config: { agent: 'fake' }, createdAt: 1, lastActivityAt: 1, lastSequence: 0 });
+    t.server.announceChanged('sessions');
+    await eventually(() => within(byTestId('lane-running')).getByText('On CI'));
 
     fireEvent.click(byTestId('view-list'));
     await eventually(() => byTestId('sidebar'));

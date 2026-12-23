@@ -6,9 +6,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { JsonRpcProcess } from './agents/jsonrpc.ts';
 import { SERVER_VERSION } from './config.ts';
-import type { AgentUsage } from './generated/protocol.ts';
+import type { AgentUsage, UsagePeriod } from './generated/protocol.ts';
 
-export type UsagePeriod = 'periodic' | 'weekly';
 /** `resetsAt` is absent for a window the agent gave no reset for, such as an unused one. `label` marks a window for some models only. */
 export interface UsageWindow { period: UsagePeriod; resetsAt?: number; usedPercent: number; label?: string; durationMs?: number }
 
