@@ -745,6 +745,14 @@ export type SessionsSendOutput = {
   delivery: string;
 };
 
+export type SessionsRunNowInput = {
+  sessionId: string;
+};
+
+export type SessionsRunNowOutput = {
+  session: Session;
+};
+
 export type SessionsStopInput = {
   sessionId: string;
   force?: boolean;
@@ -977,6 +985,7 @@ export interface OperationMap {
   "sessions.attachment": { input: SessionsAttachmentInput; output: SessionsAttachmentOutput };
   "sessions.create": { input: SessionsCreateInput; output: SessionsCreateOutput };
   "sessions.send": { input: SessionsSendInput; output: SessionsSendOutput };
+  "sessions.runNow": { input: SessionsRunNowInput; output: SessionsRunNowOutput };
   "sessions.stop": { input: SessionsStopInput; output: SessionsStopOutput };
   "sessions.configure": { input: SessionsConfigureInput; output: SessionsConfigureOutput };
   "sessions.rename": { input: SessionsRenameInput; output: SessionsRenameOutput };
@@ -1035,6 +1044,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.attachment": {"name":"sessions.attachment","kind":"read","agent":"deny","setting":false,"description":"Get a file attached to a message in this session (or to its schedule), base64 encoded, so a client can show a file another device sent. Fails with not_found when the session has no attachment with that id or the file is gone. Agents read the file from its path instead.","inputType":"SessionsAttachmentInput","outputType":"SessionsAttachmentOutput"},
   "sessions.create": {"name":"sessions.create","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Start a session in a project (or with no project) and send the first message. The title is made from the prompt. The prompt may be empty when files are attached. With `schedule`, the first message waits until `runAt`, or until the `afterSettled` session is settled (the session is `scheduled` until then), and may repeat.","inputType":"SessionsCreateInput","outputType":"SessionsCreateOutput"},
   "sessions.send": {"name":"sessions.send","kind":"change","agent":"deny","setting":false,"description":"Send a message. Starts a turn, steers the running turn if the agent supports it, or queues it. Reopens a settled session. The text may be empty when files are attached.","inputType":"SessionsSendInput","outputType":"SessionsSendOutput"},
+  "sessions.runNow": {"name":"sessions.runNow","kind":"change","agent":"deny","setting":false,"description":"Send a session's scheduled prompt now. A one-off schedule is consumed. A repeat runs once extra and keeps its existing next run time and recurrence, in a new scheduled session when repeat is newSession.","inputType":"SessionsRunNowInput","outputType":"SessionsRunNowOutput"},
   "sessions.stop": {"name":"sessions.stop","kind":"change","agent":"deny","setting":false,"description":"Stop the running turn. Force stops the agent if it does not confirm within about 2 seconds.","inputType":"SessionsStopInput","outputType":"SessionsStopOutput"},
   "sessions.configure": {"name":"sessions.configure","kind":"reversible","agent":"ask","setting":true,"undo":"sessions.configure","description":"Change agent, model or effort. Applies from the next turn. Changing agent continues the chat on the new agent by replaying history.","inputType":"SessionsConfigureInput","outputType":"SessionsConfigureOutput"},
   "sessions.rename": {"name":"sessions.rename","kind":"reversible","agent":"allow","setting":false,"undo":"sessions.rename","description":"Change a session's title.","inputType":"SessionsRenameInput","outputType":"SessionsRenameOutput"},
@@ -3401,6 +3411,28 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "delivery"
+    ]
+  },
+  "SessionsRunNowInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "sessionId"
+    ]
+  },
+  "SessionsRunNowOutput": {
+    "type": "object",
+    "properties": {
+      "session": {
+        "$ref": "#/$defs/Session"
+      }
+    },
+    "required": [
+      "session"
     ]
   },
   "SessionsStopInput": {

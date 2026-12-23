@@ -77,6 +77,12 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
   const [chosenSchedule, setSchedule] = useState<ScheduleChoice | null>(() => (saved?.schedule ? restoredChoice(saved.schedule) : null));
   const [scheduling, setScheduling] = useState(false);
   const sent = useRef(false);
+  useEffect(() => {
+    if (!sent.current && hub.isDraftDiscarded(server.key, sessionId)) {
+      sent.current = true;
+      nav.show({ name: 'home' });
+    }
+  }, [state, server.key, sessionId]);
   const config = applyPatch(defaultConfig(state, server.key), patch);
   const pickedProject = projects.find((p) => p.id === picked);
   const candidates = settleCandidates(server.sessions, pickedProject?.kind === 'project' ? pickedProject.id : undefined, (id) => id === sessionId || server.draftIds.has(id) || server.sessionDrafts.has(id));
@@ -601,6 +607,8 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       </div>
       {session.schedule && (
         <ScheduleCard
+          onRunNow={() => actions.run('sessions.runNow', { sessionId }, undefined, server.key)}
+          runningNow={server.outbox.some(o => o.op === 'sessions.runNow' && o.input.sessionId === sessionId && (o.status === 'queued' || o.status === 'sending'))}
           schedule={session.schedule}
           started={!pending}
           {...(session.schedule.afterSettled !== undefined

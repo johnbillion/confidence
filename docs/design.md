@@ -296,4 +296,6 @@ Markdown tables have a Maximise table button. It opens the table in a full-windo
 
 Unsent session rows show Draft in place of a date and offer Discard with confirmation in their menu. Existing sessions with unsent text or attachments show Draft beside their date, preserving the session’s status tag.
 
+Schedule cards offer Run now beside Edit and Cancel/Stop repeating. It runs the scheduled prompt immediately; repeats retain their next planned occurrence. The button is disabled while that request is queued or sending.
+
 Settings offers Disconnect for paired servers, including the last native server. The web app omits it for its serving origin. Disconnected servers stay in local history with Reconnect in settings and the first-run screen, preserving drafts and queued messages as an undoable connection change.

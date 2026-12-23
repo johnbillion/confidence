@@ -1,0 +1,4 @@
+{
+  "SessionsRunNowInput": [{"sessionId":"s-1"}],
+  "SessionsRunNowOutput": [{"session":{"id":"s-1","title":"Check build","status":"running","config":{"agent":"claude"},"createdAt":1,"lastActivityAt":2,"lastSequence":3}}]
+}

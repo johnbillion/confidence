@@ -78,12 +78,18 @@ export class Scheduler {
     return s?.schedule && !s.trashedAt ? this.run(s) : Promise.resolve();
   }
 
+  /** A manual extra run preserves a repeat's already chosen next occurrence. */
+  runEarly(sessionId: string): Promise<void> {
+    const s = this.app.store.getSession(sessionId);
+    return s?.schedule && !s.trashedAt ? this.run(s, !!s.schedule.recurrence) : Promise.resolve();
+  }
+
   /** The schedule moves on before anything is awaited, so a run can never fire twice. */
-  private async run(s: SessionRecord): Promise<void> {
+  private async run(s: SessionRecord, extra = false): Promise<void> {
     const { app } = this;
     const schedule = s.schedule!;
     const now = app.clock.now();
-    const next = schedule.recurrence ? nextRun(schedule.recurrence, schedule.anchorAt, now) : undefined;
+    const next = extra ? schedule.runAt : schedule.recurrence ? nextRun(schedule.recurrence, schedule.anchorAt, now) : undefined;
     let keep: StoredSchedule | null = null;
     if (next !== undefined && schedule.repeat === 'sameSession') {
       const { messageId: _messageId, ...rest } = schedule;
@@ -94,7 +100,7 @@ export class Scheduler {
     if (next !== undefined && schedule.repeat === 'newSession') this.scheduleNextSession(s, schedule, next, now);
     app.changed('sessions', s.id);
     try {
-      await app.runtime.send(s.id, schedule.prompt, schedule.messageId ?? newId('m-'), schedule.attachments ?? [], true);
+      await app.runtime.send(s.id, schedule.prompt, extra ? newId('m-') : schedule.messageId ?? newId('m-'), schedule.attachments ?? [], true);
     } catch (e) {
       app.runtime.emit(s.id, { type: 'notice', level: 'error', text: `The scheduled message could not be sent: ${(e as Error).message}` });
     }

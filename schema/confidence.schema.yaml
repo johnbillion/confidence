@@ -1285,6 +1285,21 @@ x-operations:
           description: "`started`, `steered` or `queued`."
       required: [delivery]
 
+  sessions.runNow:
+    kind: change
+    agent: deny
+    description: Send a session's scheduled prompt now. A one-off schedule is consumed. A repeat runs once extra and keeps its existing next run time and recurrence, in a new scheduled session when repeat is newSession.
+    input:
+      type: object
+      properties:
+        sessionId: {type: string}
+      required: [sessionId]
+    output:
+      type: object
+      properties:
+        session: {$ref: '#/$defs/Session'}
+      required: [session]
+
   sessions.stop:
     kind: change
     agent: deny
