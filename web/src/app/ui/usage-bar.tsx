@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AgentInfo, AgentUsageWindow, StorageSpace } from '../../core/protocol.ts';
-import { accountWindow, agentsWithUsage, bytes, left, pace, paceName, percent, percentLevel, storagePercent, usageLevel, windowName, type Pace } from '../../core/usage.ts';
+import { accountWindow, agentsWithUsage, bytes, left, pace, paceName, percent, percentLevel, storagePercent, timeUntil, usageLevel, windowName, type Pace } from '../../core/usage.ts';
 import { cachedAgents, cachedTempStorage, type ServerState } from '../hub.ts';
 import { useAppState, useHub } from './context.ts';
 import { describeTime } from './schedule.tsx';
@@ -37,34 +37,40 @@ function UsageRing({ value, label, word, pace: p }: { value: number; label: stri
   );
 }
 
-function windowLine(w: AgentUsageWindow, now: number): string {
+/** A window's pace and reset, with what is left only when it has no ring of its own. Empty when there is nothing to add. */
+function WindowLine({ w, ring, now }: { w: AgentUsageWindow; ring: boolean; now: number }) {
   const p = pace(w, now);
-  return [`${windowName(w)}: ${percent(left(w))} left`, p && paceName(p.state).toLowerCase(), w.resetsAt && `resets ${describeTime(w.resetsAt)}`]
-    .filter(Boolean)
-    .join(', ');
+  const parts = [!ring && `${percent(left(w))} left`, p && paceName(p.state).toLowerCase()].filter(Boolean);
+  if (!parts.length && w.resetsAt === undefined) return null;
+  return (
+    <li>
+      {windowName(w)}: {parts.join(', ')}
+      {w.resetsAt !== undefined && (
+        <>
+          {parts.length ? ', ' : ''}
+          <span class="usage-reset">
+            resets <time dateTime={new Date(w.resetsAt).toISOString()} title={describeTime(w.resetsAt, now)}>{timeUntil(w.resetsAt, now)}</time>
+          </span>
+        </>
+      )}
+    </li>
+  );
 }
 
 /** Space in the server's temporary folder, where a full disk or quota makes every agent command fail. */
 function StorageEntry({ space }: { space: StorageSpace }) {
   const used = storagePercent(space);
-  const lines = [
-    `${space.path}: ${bytes(Math.max(0, space.totalBytes - space.usedBytes))} free of ${bytes(space.totalBytes)}`,
-    space.limit === 'quota' ? 'Limited by your disk quota' : 'Limited by free space on the disk',
-  ];
   return (
-    <details class={`usage-entry usage-${percentLevel(used)}`} data-testid="storage-entry">
-      <summary title={lines.join('\n')}>
-        <span class="usage-agent">Temp</span>
-        <span class="usage-windows">
-          <UsageRing value={Math.max(0, 100 - used)} label={space.limit === 'quota' ? 'Quota' : 'Disk'} word="free" />
-        </span>
-      </summary>
+    <section class={`usage-entry usage-${percentLevel(used)}`} data-testid="storage-entry">
+      <div class="usage-agent">Temp</div>
+      <div class="usage-windows">
+        <UsageRing value={Math.max(0, 100 - used)} label={space.limit === 'quota' ? 'Quota' : 'Disk'} word="free" />
+      </div>
       <ul class="usage-detail">
-        {lines.map((l) => (
-          <li>{l}</li>
-        ))}
+        <li>{space.path}: {bytes(Math.max(0, space.totalBytes - space.usedBytes))} free of {bytes(space.totalBytes)}</li>
+        <li>{space.limit === 'quota' ? 'Limited by your disk quota' : 'Limited by free space on the disk'}</li>
       </ul>
-    </details>
+    </section>
   );
 }
 
@@ -74,21 +80,16 @@ function UsageEntry({ agent }: { agent: AgentInfo }) {
   const account = [accountWindow(agent, 'periodic'), accountWindow(agent, 'weekly')].filter((w): w is AgentUsageWindow => !!w);
   const shown = account.length ? account : [windows.reduce((a, b) => a.percent >= b.percent ? a : b)];
   const brand = agent.id === 'claude' || agent.id === 'codex' ? `usage-brand-${agent.id}` : '';
-  const lines = windows.map((w) => windowLine(w, now));
   return (
-    <details class={`usage-entry ${brand} usage-${usageLevel(windows)}`} data-testid="usage-entry">
-      <summary title={lines.join('\n')}>
-        <span class="usage-agent">{agent.name}</span>
-        <span class="usage-windows">
-          {shown.map((w) => <UsageRing key={w.period} value={left(w)} label={windowName(w)} word="left" pace={pace(w, now)} />)}
-        </span>
-      </summary>
+    <section class={`usage-entry ${brand} usage-${usageLevel(windows)}`} data-testid="usage-entry">
+      <div class="usage-agent">{agent.name}</div>
+      <div class="usage-windows">
+        {shown.map((w) => <UsageRing key={w.period} value={left(w)} label={windowName(w)} word="left" pace={pace(w, now)} />)}
+      </div>
       <ul class="usage-detail">
-        {lines.map((l) => (
-          <li>{l}</li>
-        ))}
+        {windows.map((w) => <WindowLine w={w} ring={shown.includes(w)} now={now} />)}
       </ul>
-    </details>
+    </section>
   );
 }
 

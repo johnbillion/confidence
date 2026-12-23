@@ -622,10 +622,10 @@ button.filter-chip:hover {
 
 /* ------------------------------------------------------------------ usage */
 
+/* Two equal columns when both can be at least 140px wide, else one. */
 .usage-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(140px, calc(50% - 3px)), 1fr));
   gap: 6px;
   padding: 8px 14px;
 }
@@ -646,29 +646,15 @@ button.filter-chip:hover {
   color: var(--on-surface-variant);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
-}
-
-.usage-entry summary {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
   padding: 6px 8px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.usage-entry summary::-webkit-details-marker {
-  display: none;
 }
 
 .usage-brand-claude { --usage-brand: var(--usage-claude); }
 .usage-brand-codex { --usage-brand: var(--usage-codex); }
-
-.usage-entry summary:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-  border-radius: var(--radius-xs);
-}
 
 .usage-windows { display: flex; gap: 8px; }
 .usage-window { display: grid; justify-items: center; gap: 2px; }
@@ -701,14 +687,19 @@ button.filter-chip:hover {
 }
 
 .usage-detail {
+  display: grid;
+  gap: 2px;
   margin: 0;
-  padding: 0 8px 6px 8px;
+  padding: 0;
   list-style: none;
+  overflow-wrap: anywhere;
 }
+
+.usage-reset { white-space: nowrap; }
 
 .agent-update {
   display: flex;
-  flex-basis: 100%;
+  grid-column: 1 / -1;
   align-items: center;
   gap: 8px;
   padding: 4px 4px 4px 8px;

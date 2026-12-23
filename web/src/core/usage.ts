@@ -47,6 +47,17 @@ export function pace(w: AgentUsageWindow, now: number): Pace | undefined {
   return { expectedLeft: 100 - gone, state: Math.abs(ahead) <= PACE_SLACK ? 'on' : ahead > 0 ? 'over' : 'under' };
 }
 
+/** "in 40 minutes", "in 3 hours", "in 4 days": how long until a time, to the nearest whole unit. */
+export function timeUntil(at: number, now: number): string {
+  const minutes = Math.round((at - now) / 60_000);
+  const plural = (n: number, unit: string) => `in ${n} ${unit}${n === 1 ? '' : 's'}`;
+  if (minutes < 1) return 'in under a minute';
+  if (minutes < 60) return plural(minutes, 'minute');
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return plural(hours, 'hour');
+  return plural(Math.round(hours / 24), 'day');
+}
+
 export function paceName(state: PaceState): string {
   return state === 'on' ? 'On pace' : state === 'over' ? 'Over pace' : 'Under pace';
 }
