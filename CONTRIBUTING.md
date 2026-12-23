@@ -141,8 +141,8 @@ in `server/src/agents/fake.ts`.
   after a delay when you are away), and when nothing is.
 - `test/push.test.ts`: the Firebase Cloud Messaging sender, with a fake `fetch`.
 - `test/questions.test.ts`: finding a question at the end of an agent's reply.
-- `test/web.test.ts`: allowed origins (including the Tauri app's), serving the web app, and
-  `client=web` connections.
+- `test/web.test.ts`: allowed origins (including the Tauri app's), serving the web app, the
+  security headers, and `client=web` connections.
 
 ## Web app
 
@@ -156,6 +156,11 @@ the repo's TypeScript with no bundler.
 - `web/scripts/build.ts`: compiles `src` into `web/dist`, copies the page, styles and the Preact,
   jsQR and uqr files, and points `preact` and `uqr` imports at the copies. The server's CSP allows no inline scripts,
   so there is no import map.
+
+The server's CSP (`SECURITY_HEADERS` in `server/src/web.ts`) also allows no inline styles or style
+attributes. Preact's `style={{…}}` props are fine, since they go through the CSSOM, but a `style`
+string set with `setAttribute` is blocked. Script URLs need Trusted Types: the one policy,
+`confidence` in `web/src/app/ui/pairing.tsx`, allows only jsQR's script.
 
 ```sh
 npm run build -w web       # builds web/dist, which the server serves at /

@@ -7,7 +7,7 @@ import { authenticate, AuthError, type Caller } from './auth/tailscale.ts';
 import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage, type StoredEvent } from './generated/protocol.ts';
 import { validate } from './protocol/validate.ts';
 import type { TerminalListener } from './terminals.ts';
-import { originAllowed, serveWeb } from './web.ts';
+import { originAllowed, SECURITY_HEADERS, serveWeb } from './web.ts';
 
 const HEARTBEAT_MS = 15000;
 
@@ -85,6 +85,7 @@ export class Hub {
   }
 
   private async request(req: IncomingMessage, res: ServerResponse) {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     if (req.url === '/healthz') {
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end('ok\n');
