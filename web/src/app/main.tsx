@@ -69,7 +69,7 @@ void hub.start().then(() => {
   hub.setForeground(visible());
   if (!native) return;
   native.ready();
-  // As the Android and Mac apps did: ask to notify at start once paired, and on pairing.
+  // Ask to notify at start once paired, and on pairing.
   let paired = hub.state.servers.length > 0;
   const ask = () => void native.requestNotifications().then(() => hub.reportDevice());
   if (paired) ask();

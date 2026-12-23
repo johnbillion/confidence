@@ -1,5 +1,5 @@
 // Android's launcher shortcuts and the Mac's Dock menu: the sessions waiting for you, then those
-// working, each newest activity first. A port of the Android app's `sessionShortcuts`.
+// working, each newest activity first.
 import { sessionLinkText } from './links.ts';
 import type { Session } from './protocol.ts';
 

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
-# Android and iOS load the app as a shared library; the desktop binary in src/main.rs calls it too.
+# Android loads the app as a shared library; the desktop binary in src/main.rs calls it too.
 [lib]
 name = "confidence_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]

@@ -1,6 +1,6 @@
 // The Mac: notifications through UNUserNotificationCenter that open their session when clicked,
 // launch at login through SMAppService, System Settings, the Tailscale app, the Dock menu and the
-// menu bar. Matches what the Swift app in macos/ did.
+// menu bar.
 
 use std::cell::RefCell;
 use std::ptr::NonNull;
@@ -378,7 +378,7 @@ fn install_dock_menu(mtm: MainThreadMarker) {
     set_dock_menu(Vec::new());
 }
 
-/// New Session, then the sessions waiting for you or working, as the Swift app's Dock menu had.
+/// New Session, then the sessions waiting for you or working.
 pub fn set_dock_menu(items: Vec<Shortcut>) {
     let Some(mtm) = MainThreadMarker::new() else { return };
     let menu = NSMenu::new(mtm);
