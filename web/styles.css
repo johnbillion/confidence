@@ -2057,7 +2057,7 @@ button.filter-chip:hover {
 }
 
 .agent-bubble :is(.markdown code, .md-code) {
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
 }
 
 .agent-bubble .md-code code {
