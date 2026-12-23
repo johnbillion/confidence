@@ -585,6 +585,8 @@ To be added from the owner’s list.
 1. [ ] Session options: drop the separate agent picker. The model list shows every model from every agent, and picking a model picks its agent, on Android, web and macOS
 1. [ ] Pinned sessions: pin a session so it stays at the top of the session list, and unpin it, on Android, web and macOS
 1. [ ] Web: detect when an open tab isn't running the latest build the server serves, and reload itself to pick it up
+1. [ ] A draft session's row in the session list shows "Draft" instead of a date
+1. [ ] A draft session's context menu has a Discard option and no New session option
 
 ## macOS app
 
