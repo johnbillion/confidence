@@ -259,14 +259,20 @@ Connection and version banners run full width under the top bar, as today:
 
 ### Usage bar
 
-One small entry per agent that reports account usage, such as "**Claude** 42% · 18% wk": the
-session window, then the weekly one, leaving out any the agent doesn't report. Entries are
-`extraSmall` shape, `surfaceContainerHigh` with `onSurfaceVariant` text at label size 12, with
-the agent's name SemiBold and tabular figures. An entry is a native disclosure: tapping it (or
-hovering, through its tooltip) lists every window with its reset time, including windows of
-their own for some models, such as "Opus week: 23%". An entry where any window is at 90% or more
-uses the waiting tone's container colours, and at 100% `errorContainer` with
-`onErrorContainer`. Agents that don't report usage have no entry, and with none the bar is gone.
+One small disclosure per agent shows its SemiBold name and one 44 px circular usage ring per
+reported account window (Session, then Week). A 3 px arc starts at twelve o'clock and fills
+clockwise with the percentage used, clamped to 0–100 for drawing. The percentage remains
+visible inside in 12 px tabular figures, with an 11 px window label below. If only model
+windows are reported, show the fullest window with its label.
+
+The Claude brand role is rusty orange (#C15F3C light, #E49B7E dark); the Codex role is black
+(#000000 light, #FFFFFF dark). Other agents use primary. Tracks use outlineVariant. These
+brand roles remain fixed when Android supplies dynamic base colours. Entries use extraSmall
+shape, surfaceContainerHigh and onSurfaceVariant text. Tapping or keyboard activation opens
+every window with reset times, including model windows; hovering shows the same tooltip.
+At 90% the entry uses the waiting container tone, and at 100% errorContainer and
+onErrorContainer, preserving brand arcs. Agents without usage have no entry. With none, the
+bar is gone.
 
 In the wide layout the bar sits at the bottom of the sidebar, above a 1 `outlineVariant` line.
 On narrow screens, including the phone app, it is the last thing in the home screen's list,
