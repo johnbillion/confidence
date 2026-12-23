@@ -409,6 +409,11 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
     DisposableEffect(sessionId, server.key) { onDispose { hub.saveMessageDraft(server.key, sessionId, input.text.toString(), files.value) } }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var askSettle by remember { mutableStateOf<String?>(null) }
+    val settle = {
+        actions.runAfterCollapse(sessionId, "sessions.settle", json("sessionId" to sessionId), "Settled")
+        nav.home()
+    }
     var stopAt by remember { mutableStateOf<Long?>(null) }
     var forceStop by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -570,8 +575,8 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                         } else {
                             DropdownMenuItem(text = { Text("Settle") }, modifier = Modifier.testTag("settle"), onClick = {
                                 menu = false
-                                actions.runAfterCollapse(sessionId, "sessions.settle", json("sessionId" to sessionId), "Settled")
-                                nav.home()
+                                val warning = settleWarning(session.status)
+                                if (warning != null) askSettle = warning else settle()
                             })
                         }
                         DropdownMenuItem(text = { Text("Delete") }, onClick = {
@@ -653,6 +658,10 @@ fun SessionScreen(sessionId: String, nav: Nav, snackbar: SnackbarHostState) {
                 }
             }
         }
+    }
+
+    askSettle?.let { warning ->
+        SettleConfirmDialog(warning, onSettle = { askSettle = null; settle() }, onCancel = { askSettle = null })
     }
 
     if (renaming) {

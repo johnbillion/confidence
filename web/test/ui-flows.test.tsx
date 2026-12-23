@@ -369,6 +369,75 @@ await run('undoing a swiped settle brings the row back without settling again', 
   absent(screen.queryByText('Settled'), 'Settled');
 });
 
+/** Starts a session whose agent stops to ask for approval, so it is still mid-turn, then goes back to the list. */
+async function workingSession(t: Launched, prompt: string) {
+  await startSession(`approve: ${prompt}`);
+  await eventually(() => byTestId('option-allow'));
+  await eventually(() => assert.equal([...t.server.sessions.values()][0]!.status, 'waiting'));
+  t.server.announceChanged('sessions');
+}
+
+const settledOnServer = (t: Launched) => t.server.ran.filter((c) => c.op === 'sessions.settle').length;
+
+await run('settling a working session from its menu asks first', async (t) => {
+  await workingSession(t, 'ls');
+  await eventually(() => assert.equal(t.hub.state.servers[0]!.sessions[0]?.status, 'waiting'));
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('settle'));
+  await eventually(() => screen.getByText('The agent is waiting for your answer. Settling the session stops it.'));
+  fireEvent.click(byTestId('settle-confirm-no'));
+  await eventually(() => gone('settle-confirm'));
+  await settle(300);
+  assert.equal(settledOnServer(t), 0);
+  byTestId('session-menu');
+
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(byTestId('settle'));
+  await eventually(() => byTestId('settle-confirm-yes'));
+  fireEvent.click(byTestId('settle-confirm-yes'));
+  await eventually(() => assert.equal([...t.server.sessions.values()][0]!.status, 'settled'));
+});
+
+await run("settling a working session from a row's menu asks first", async (t) => {
+  await workingSession(t, 'ls');
+  back();
+  await eventually(() => assert.equal(t.hub.state.servers[0]!.sessions[0]?.status, 'waiting'));
+  await eventually(() => byTestId('row-menu'));
+  fireEvent.click(byTestId('row-menu'));
+  fireEvent.click(byTestId('row-settle'));
+  await eventually(() => byTestId('settle-confirm'));
+  fireEvent.click(byTestId('settle-confirm-no'));
+  await eventually(() => gone('settle-confirm'));
+  await settle(300);
+  assert.equal(settledOnServer(t), 0);
+
+  fireEvent.click(byTestId('row-menu'));
+  fireEvent.click(byTestId('row-settle'));
+  await eventually(() => byTestId('settle-confirm-yes'));
+  fireEvent.click(byTestId('settle-confirm-yes'));
+  await eventually(() => assert.equal([...t.server.sessions.values()][0]!.status, 'settled'));
+});
+
+await run('swiping a working session to settle it asks first', async (t) => {
+  await workingSession(t, 'ls');
+  back();
+  await eventually(() => assert.equal(t.hub.state.servers[0]!.sessions[0]?.status, 'waiting'));
+  await eventually(() => byTestId('session-swipe'));
+  swipe(byTestId('session-swipe'), 300);
+  await eventually(() => byTestId('settle-confirm'));
+  fireEvent.click(byTestId('settle-confirm-no'));
+  await eventually(() => gone('settle-confirm'));
+  await settle(300);
+  assert.equal(settledOnServer(t), 0);
+  byTestId('session-swipe');
+
+  swipe(byTestId('session-swipe'), 300);
+  await eventually(() => byTestId('settle-confirm-yes'));
+  fireEvent.click(byTestId('settle-confirm-yes'));
+  await eventually(() => gone('session-swipe'));
+  await eventually(() => assert.equal([...t.server.sessions.values()][0]!.status, 'settled'));
+});
+
 await run('unsettle a settled session from its menu', async (t) => {
   await settleOne(t, 'menu unsettle');
   fireEvent.click(byTestId('open-settled'));

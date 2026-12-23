@@ -253,6 +253,59 @@ class FlowsTest {
         }
     }
 
+    /** Starts a session whose agent stops to ask for approval, so it is still mid-turn. */
+    private fun workingSession(t: TestGraph, prompt: String) {
+        startSession("approve: $prompt")
+        compose.waitUntilAtLeastOneExists(hasTestTag("option-allow"), 10_000)
+        compose.waitUntil(10_000) { t.onServer { sessions.values.single().status } == SessionStatus.Waiting }
+        t.onServer { announceChanged("sessions") }
+        compose.waitUntilAtLeastOneExists(hasText("Waiting for you", substring = true), 10_000)
+    }
+
+    @Test
+    fun settlingAWorkingSessionFromItsMenuAsksFirst() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            workingSession(t, "ls")
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("settle").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("The agent is waiting for your answer. Settling the session stops it."), 5_000)
+            compose.onNodeWithTag("settle-confirm-no").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("settle-confirm-no"), 5_000)
+            assertTrue(t.onServer { ran.none { it.op == "sessions.settle" } })
+            compose.onNodeWithTag("session-menu").assertExists()
+
+            compose.onNodeWithTag("session-menu").performClick()
+            compose.onNodeWithTag("settle").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("settle-confirm-yes"), 5_000)
+            compose.onNodeWithTag("settle-confirm-yes").performClick()
+            compose.waitUntil(10_000) { t.onServer { sessions.values.single().status } == SessionStatus.Settled }
+        }
+    }
+
+    @Test
+    fun swipingAWorkingSessionToSettleItAsksFirst() {
+        val t = TestGraph(NetworkState.Online)
+        t.launch().use {
+            workingSession(t, "ls")
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("session-swipe"), 5_000)
+
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
+            compose.waitUntilAtLeastOneExists(hasTestTag("settle-confirm-no"), 5_000)
+            compose.onNodeWithTag("settle-confirm-no").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("settle-confirm-no"), 5_000)
+            assertTrue(t.onServer { ran.none { it.op == "sessions.settle" } })
+            compose.onNodeWithTag("session-swipe").assertIsDisplayed()
+
+            compose.onNodeWithTag("session-swipe").performTouchInput { swipeRight() }
+            compose.waitUntilAtLeastOneExists(hasTestTag("settle-confirm-yes"), 5_000)
+            compose.onNodeWithTag("settle-confirm-yes").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("session-swipe"), 10_000)
+            assertEquals(SessionStatus.Settled, t.onServer { sessions.values.single().status })
+        }
+    }
+
     @Test
     fun newSessionFromASessionsMenuKeepsItsProject() {
         val t = TestGraph(NetworkState.Online)

@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { sessionLinkText } from '../../core/links.ts';
 import type { Project, Session } from '../../core/protocol.ts';
 import { currentServer, type ServerState } from '../hub.ts';
-import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, RenameDialog, SectionTitle, TopBar } from './common.tsx';
+import { ago, ConnectionBanner, copyText, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useSettleConfirm } from './common.tsx';
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
@@ -313,10 +313,20 @@ export function FailedActions({ server }: { server: ServerState }) {
 }
 
 /** The menu on a session row: Settle or Unsettle (neither for a scheduled session), Delete, New session, Copy link. */
-function rowMenu(s: Session, server: ServerState, known: boolean, collapses: boolean, actions: ReturnType<typeof useActions>, nav: ReturnType<typeof useNav>) {
+function rowMenu(
+  s: Session,
+  server: ServerState,
+  known: boolean,
+  collapses: boolean,
+  actions: ReturnType<typeof useActions>,
+  nav: ReturnType<typeof useNav>,
+  askSettle: ReturnType<typeof useSettleConfirm>['ask'],
+) {
   const items = [];
   const settle = () =>
-    collapses ? actions.runAfterCollapse(s.id, 'sessions.settle', { sessionId: s.id }, 'Settled') : actions.run('sessions.settle', { sessionId: s.id }, 'Settled', server.key);
+    askSettle(s.status, () =>
+      collapses ? actions.runAfterCollapse(s.id, 'sessions.settle', { sessionId: s.id }, 'Settled') : actions.run('sessions.settle', { sessionId: s.id }, 'Settled', server.key),
+    );
   if (known) {
     if (s.status === 'settled') items.push({ label: 'Unsettle', testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) });
     else if (s.status !== 'scheduled') items.push({ label: 'Settle', testid: 'row-settle', onClick: settle });
@@ -351,6 +361,7 @@ export function SessionRow({
   const inSidebar = useContext(SidebarContext);
   const nav = { ...navigation, go: inSidebar ? navigation.show : navigation.go };
   const actions = useActions();
+  const settleConfirm = useSettleConfirm();
   const p = server.projects.find((x) => x.id === s.projectId);
   const draft = server.draftIds.has(s.id);
   const unsent = server.sessionDrafts.get(s.id);
@@ -370,9 +381,10 @@ export function SessionRow({
         <span class="status-tag">{sessionStatusLabel(s, draft, !!unsent)}</span>
       </button>
       <Menu
-        items={rowMenu(s, server, known, collapses, actions, nav)}
+        items={rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask)}
         trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />}
       />
+      {settleConfirm.dialog}
     </div>
   );
 }
@@ -473,9 +485,16 @@ export function SwipeableSessionRow(props: {
     return () => clearTimeout(t);
   }, [motion]);
 
-  const finish = (swipe: Swipe | null) => {
+  const settleConfirm = useSettleConfirm();
+  const finish = (swipe: Swipe | null, asked = false) => {
     if (!swipe || !known || pending) {
       setDx(0);
+      return;
+    }
+    if (swipe.kind === 'settle' && !asked && settleWarning(s.status)) {
+      // The row springs back while the prompt is open, and is swiped away again on Settle.
+      setDx(0);
+      settleConfirm.ask(s.status, () => finish(swipe, true));
       return;
     }
     const width = ref.current?.offsetWidth || 400;
@@ -494,7 +513,7 @@ export function SwipeableSessionRow(props: {
   const start = useRef<{ x: number; y: number; id: number; horizontal: boolean | null } | null>(null);
   const onPointerDown = (e: PointerEvent) => {
     if (pending || e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('.row-menu, .menu')) return;
+    if ((e.target as HTMLElement).closest('.row-menu, .menu, .scrim')) return;
     start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, horizontal: null };
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -529,7 +548,8 @@ export function SwipeableSessionRow(props: {
   // A sideways trackpad scroll moves the row; when it stops, it settles like a released drag.
   const wheel = useRef<{ total: number; timer?: ReturnType<typeof setTimeout> }>({ total: 0 });
   const onWheel = (e: WheelEvent) => {
-    if (pending || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    if (pending || settleConfirm.dialog || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    if ((e.target as HTMLElement).closest('.scrim')) return;
     e.preventDefault();
     const w = wheel.current;
     w.total -= e.deltaX;
@@ -543,7 +563,7 @@ export function SwipeableSessionRow(props: {
     }, 120);
   };
 
-  return (
+  const row = (
     <div
       class={`swipe${h === 0 ? ' collapsed' : ''}`}
       style={h === null ? undefined : { height: `${h}px` }}
@@ -569,5 +589,12 @@ export function SwipeableSessionRow(props: {
         <SessionRow s={s} server={server} showProject={props.showProject ?? true} collapses={!!props.playsRowMotion} selected={!!props.selected} />
       </div>
     </div>
+  );
+  // Outside the row, so the click a drag leaves behind can't be swallowed by the row's handler.
+  return (
+    <>
+      {row}
+      {settleConfirm.dialog}
+    </>
   );
 }

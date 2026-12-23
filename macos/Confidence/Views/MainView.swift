@@ -202,7 +202,10 @@ struct SessionRow: View {
                 if session.status == .settled {
                     Button("Unsettle") { model.run(Operations.sessionsReopen, ["sessionId": .string(session.id)], done: "Unsettled") }.tint(.green)
                 } else {
-                    Button("Settle") { model.run(Operations.sessionsSettle, ["sessionId": .string(session.id)], done: "Settled") }.tint(.green)
+                    Button("Settle") {
+                        model.askSettle(session) { model.run(Operations.sessionsSettle, ["sessionId": .string(session.id)], done: "Settled") }
+                    }
+                    .tint(.green)
                 }
             }
         }
@@ -232,8 +235,10 @@ struct SessionMenu: View {
             Button("Unsettle") { model.run(Operations.sessionsReopen, ["sessionId": id], done: "Unsettled") }
         } else if session.status != .scheduled { // Nothing to settle before it starts.
             Button("Settle") {
-                model.run(Operations.sessionsSettle, ["sessionId": id], done: "Settled")
-                if model.route == .session(session.id) { model.route = nil }
+                model.askSettle(session) {
+                    model.run(Operations.sessionsSettle, ["sessionId": id], done: "Settled")
+                    if model.route == .session(session.id) { model.route = nil }
+                }
             }
         }
         Button("Move to Trash", role: .destructive) {

@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import type { SessionStatus } from '../../core/protocol.ts';
 import type { OutboxStatus } from '../../core/stores.ts';
 import type { ServerState } from '../hub.ts';
 import { UNDO_TOAST_MS, useActionsState, useHub, useLayout, useNav } from './context.ts';
@@ -164,6 +165,58 @@ export function ConfirmationDialog({ server }: { server: ServerState | undefined
       {c.text}
     </Dialog>
   );
+}
+
+/** Why settling a session would cut its agent off, or null when the agent isn't mid-turn. */
+export function settleWarning(status: SessionStatus): string | null {
+  if (status === 'running' || status === 'background') return 'The agent is still working. Settling the session stops it.';
+  if (status === 'waiting') return 'The agent is waiting for your answer. Settling the session stops it.';
+  return null;
+}
+
+/**
+ * Asks before settling a session whose agent is still working. `ask` runs `settle` at once when
+ * the agent has finished; render `dialog` somewhere in the component.
+ */
+export function useSettleConfirm() {
+  const [asking, setAsking] = useState<{ text: string; settle: () => void; cancel?: () => void } | null>(null);
+  const ask = (status: SessionStatus, settle: () => void, cancel?: () => void) => {
+    const text = settleWarning(status);
+    if (text) setAsking({ text, settle, ...(cancel ? { cancel } : {}) });
+    else settle();
+  };
+  const no = () => {
+    asking?.cancel?.();
+    setAsking(null);
+  };
+  const dialog = asking && (
+    <Dialog
+      title="Are you sure?"
+      testid="settle-confirm"
+      onDismiss={no}
+      actions={
+        <>
+          <button type="button" class="text-button" data-testid="settle-confirm-no" onClick={no}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="text-button"
+            data-testid="settle-confirm-yes"
+            onClick={() => {
+              setAsking(null);
+              asking.settle();
+            }}
+          >
+            Settle
+          </button>
+        </>
+      }
+    >
+      {asking.text}
+    </Dialog>
+  );
+  return { ask, dialog };
 }
 
 export function RenameDialog(props: { current: string; onDismiss: () => void; onSave: (v: string) => void }) {

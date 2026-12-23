@@ -53,6 +53,7 @@ import com.johnbillion.confidence.Hub
 import com.johnbillion.confidence.ServerState
 import com.johnbillion.confidence.protocol.OperationKind
 import com.johnbillion.confidence.protocol.Operations
+import com.johnbillion.confidence.protocol.SessionStatus
 import com.johnbillion.confidence.sync.ConnectionStatus
 import com.johnbillion.confidence.sync.OutboxStatus
 import kotlinx.coroutines.CoroutineScope
@@ -213,6 +214,26 @@ fun ConfirmationDialog(server: ServerState?) {
         text = { Text(c.text) },
         confirmButton = { TextButton(onClick = { hub.confirm(true, server.key) }, modifier = Modifier.testTag("confirm-yes")) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { hub.confirm(false, server.key) }, modifier = Modifier.testTag("confirm-no")) { Text("Cancel") } },
+    )
+}
+
+/** Why settling a session would cut its agent off, or null when the agent isn't mid-turn. */
+fun settleWarning(status: SessionStatus): String? = when (status) {
+    SessionStatus.Running, SessionStatus.Background -> "The agent is still working. Settling the session stops it."
+    SessionStatus.Waiting -> "The agent is waiting for your answer. Settling the session stops it."
+    else -> null
+}
+
+/** Asks before settling a session whose agent is still working. */
+@Composable
+fun SettleConfirmDialog(text: String, onSettle: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Are you sure?") },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onSettle, modifier = Modifier.testTag("settle-confirm-yes")) { Text("Settle") } },
+        dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("settle-confirm-no")) { Text("Cancel") } },
+        modifier = Modifier.testTag("settle-confirm"),
     )
 }
 

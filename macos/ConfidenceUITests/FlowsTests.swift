@@ -105,6 +105,24 @@ final class FlowsTests: XCTestCase {
         XCTAssertTrue(waitGone(app.buttons["Undo"]))
     }
 
+    func testSettlingAWorkingSessionAsksFirst() {
+        let app = launchApp()
+        app.startSession("approve: ls")
+        XCTAssertTrue(app.id("option-allow").waitForExistence(timeout: 10))
+        app.id("session-menu").click()
+        app.menuItems["Settle"].click()
+        XCTAssertTrue(app.text("The agent is waiting for your answer. Settling the session stops it.").waitForExistence(timeout: 5))
+        app.buttons["Cancel"].click()
+        XCTAssertFalse(app.buttons["Undo"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.id("option-allow").exists)
+
+        app.id("session-menu").click()
+        app.menuItems["Settle"].click()
+        XCTAssertTrue(app.buttons["Settle"].waitForExistence(timeout: 5))
+        app.buttons["Settle"].click()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+    }
+
     func testRepliesAreRenderedAsMarkdown() {
         let app = launchApp()
         app.startSession("some **bold** text")
