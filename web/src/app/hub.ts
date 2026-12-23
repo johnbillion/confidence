@@ -788,6 +788,14 @@ export class Hub {
     if (this.removePrefNow(sessionDraftPrefix(serverKey) + id)) this.schedulePublish();
   }
 
+  /** The unsent text and files of an existing session's message box. Current even before `state` is published. */
+  messageDraft(serverKey: string, sessionId: string): { text: string; files: DraftAttachment[] } {
+    return {
+      text: this.prefs.get(messageDraftKey(serverKey, sessionId)) ?? '',
+      files: decodeFiles(this.prefs.get(messageDraftFilesKey(serverKey, sessionId))),
+    };
+  }
+
   /** Saves the unsent text and files of an existing session's message box. */
   saveMessageDraft(serverKey: string, sessionId: string, text: string, files: DraftAttachment[] = []) {
     const key = messageDraftKey(serverKey, sessionId);
