@@ -818,6 +818,7 @@ $defs:
         description: The server's major API version (`x-protocol-version`). A client warns when this is newer than its own.
       serverId: {type: string}
       serverName: {type: string}
+      timeZone: {type: string, description: "Server IANA time zone; clients still format timestamps in their own zone."}
       deviceId: {type: string}
       user: {type: string}
     required: [type, protocol, serverId, serverName, deviceId, user]

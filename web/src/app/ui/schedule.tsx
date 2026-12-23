@@ -115,9 +115,18 @@ function dayLabel(at: number, now: number): string {
   return t.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(t.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
 }
 
+/** Include the client's IANA identifier only when the server uses a different zone. */
+export function timeZoneSuffix(serverZone?: string, clientZone = localZone()): string {
+  if (!serverZone) return '';
+  try {
+    const canonical = (zone: string) => new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone;
+    return canonical(serverZone) === canonical(clientZone) ? '' : ` ${clientZone}`;
+  } catch { return ''; }
+}
+
 /** "Mon 21 Dec, 09:00", or "Today, 09:00" and "Tomorrow, 09:00" when close. */
-export function describeTime(at: number, now = Date.now()): string {
-  return `${dayLabel(at, now)}, ${clock(new Date(at))}`;
+export function describeTime(at: number, now = Date.now(), serverZone?: string): string {
+  return `${dayLabel(at, now)}, ${clock(new Date(at))}${timeZoneSuffix(serverZone)}`;
 }
 
 /** "Starts when "Fix the build" is settled", or that the session it waited for is gone. */
@@ -125,22 +134,22 @@ export function describeAfterSettled(target: SettleTarget, started: boolean): st
   return target === 'gone' ? GONE_TEXT : `${started ? 'Sends' : 'Starts'} when "${target.title}" is settled`;
 }
 
-export function describeSchedule(s: Schedule, started: boolean, target: SettleTarget = 'gone'): string {
+export function describeSchedule(s: Schedule, started: boolean, target: SettleTarget = 'gone', serverZone?: string): string {
   if (s.afterSettled !== undefined) return describeAfterSettled(target, started);
   if (!s.recurrence) {
-    const t = describeTime(s.runAt);
+    const t = describeTime(s.runAt, Date.now(), serverZone);
     return `${started ? 'Sends' : 'Starts'} ${t.charAt(0).toLowerCase()}${t.slice(1)}`;
   }
   const where = s.repeat === 'newSession' ? 'a new session each time' : 'in this session';
-  return `${describeRecurrence(s.recurrence)}, ${where}. Next: ${describeTime(s.runAt)}`;
+  return `${describeRecurrence(s.recurrence)}, ${where}. Next: ${describeTime(s.runAt, Date.now(), serverZone)}`;
 }
 
 /** The picker's label in New session. `target` is the session an `afterSettled` choice waits for. */
-export function describeChoice(c: ScheduleChoice, target: SettleTarget = 'gone'): string {
+export function describeChoice(c: ScheduleChoice, target: SettleTarget = 'gone', serverZone?: string): string {
   if (c.afterUsageReset) return `After the current ${c.afterUsageReset} usage limit resets`;
   if (c.afterSettled !== undefined) return target === 'gone' ? 'When a session is settled' : `When "${target.title}" is settled`;
   const r = choiceRecurrence(c);
-  const t = describeTime(c.runAt);
+  const t = describeTime(c.runAt, Date.now(), serverZone);
   if (!r) return t;
   return `${describeRecurrence(r)} from ${startsNow(c) ? 'now' : /^(Today|Tomorrow)/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t}`;
 }
@@ -164,6 +173,7 @@ function fromInputs(date: string, time: string): number | null {
  */
 export function ScheduleDialog(props: {
   initial: ScheduleChoice;
+  serverTimeZone?: string;
   allowNewSession: boolean;
   candidates: Session[];
   prompt?: string;
@@ -219,6 +229,7 @@ export function ScheduleDialog(props: {
       }
     >
       <div class="schedule-form">
+        {timeZoneSuffix(props.serverTimeZone) && <small data-testid="schedule-time-zone">Times in {localZone()}.</small>}
         {prompt !== undefined && (
           <label class="field">
             <span class="label">Message</span>
@@ -322,7 +333,7 @@ export function ScheduleDialog(props: {
  * What a session's schedule will send and when, with its actions. `target` is the session an
  * `afterSettled` schedule waits for; its title opens it with `onOpenTarget`.
  */
-export function ScheduleCard(props: { schedule: Schedule; started: boolean; target?: SettleTarget; onOpenTarget?: () => void; onEdit: () => void; onStop: () => void; onRunNow?: () => void; runningNow?: boolean }) {
+export function ScheduleCard(props: { schedule: Schedule; started: boolean; target?: SettleTarget; onOpenTarget?: () => void; onEdit: () => void; onStop: () => void; serverTimeZone?: string; onRunNow?: () => void; runningNow?: boolean }) {
   const s = props.schedule;
   const target = props.target ?? 'gone';
   return (
@@ -344,7 +355,7 @@ export function ScheduleCard(props: { schedule: Schedule; started: boolean; targ
             is settled
           </>
         ) : (
-          describeSchedule(s, props.started, target)
+          describeSchedule(s, props.started, target, props.serverTimeZone)
         )}
       </strong>
       {!!s.prompt.trim() && <p class="schedule-prompt">{s.prompt}</p>}

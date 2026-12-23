@@ -1530,6 +1530,10 @@
         "serverName": {
           "type": "string"
         },
+        "timeZone": {
+          "type": "string",
+          "description": "Server IANA time zone; clients still format timestamps in their own zone."
+        },
         "deviceId": {
           "type": "string"
         },

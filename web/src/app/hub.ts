@@ -46,6 +46,7 @@ export interface ServerState {
   events: Map<string, StoredEvent[]>;
   /** The server speaks a newer major API version than this app. */
   serverNewer: boolean;
+  timeZone?: string;
 }
 
 export interface AppState {
@@ -439,6 +440,7 @@ export class Hub {
       this.o.persistence.put('servers', key, renamed);
     }
     this.setPrefNow(`deviceId:${key}`, welcome.deviceId);
+    if (welcome.timeZone) this.setPrefNow(`serverTimeZone:${key}`, welcome.timeZone);
     // Agents are cached so a session can be configured while offline.
     this.engines.get(key)?.request('agents.list', {}, (r) => {
       if (r.ok && r.output) this.setPref(`agents:${key}`, JSON.stringify(r.output));
@@ -520,6 +522,7 @@ export class Hub {
         confirmation: e.pendingConfirmation,
         events: new Map([...opened.keys()].map((id) => [id, [...this.cache.events(e.serverKey, id)]])),
         serverNewer: e.serverNewer,
+        ...(this.prefs.get(`serverTimeZone:${e.serverKey}`) ? { timeZone: this.prefs.get(`serverTimeZone:${e.serverKey}`)! } : {}),
       };
     });
     this.collectFiles([...servers.flatMap((s) => s.outbox), ...this.disconnectedServers().flatMap(s => this.outbox.all(s.key))]);

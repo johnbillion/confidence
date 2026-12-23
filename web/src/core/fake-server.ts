@@ -126,7 +126,7 @@ export class FakeServer implements Transport {
     this.clock.schedule(this.latencyMs, () => {
       if (!c.open) return;
       listener.onOpen(c);
-      this.send(c, { type: 'welcome', protocol: this.protocol, serverId: 'fake', serverName: 'fake', deviceId: 'device-1', user: 'me@example.com' });
+      this.send(c, { type: 'welcome', protocol: this.protocol, serverId: 'fake', serverName: 'fake', timeZone: 'UTC', deviceId: 'device-1', user: 'me@example.com' });
     });
     return c;
   }
