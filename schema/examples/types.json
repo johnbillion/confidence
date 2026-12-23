@@ -15,7 +15,7 @@
   "ModelTier": ["mostCapable", "balanced", "fast"],
   "AgentModel": [
     {"id": "claude-opus-5-5", "name": "Opus 5.5", "tier": "mostCapable"},
-    {"id": "fake-large", "name": "Fake large", "tier": "mostCapable", "tags": ["Security"]},
+    {"id": "fake-large", "name": "Fake large 2.1", "tier": "mostCapable", "tags": ["Security"]},
     {"id": "gpt-7-preview", "name": "GPT-7 Preview"}
   ],
   "AgentInfo": [

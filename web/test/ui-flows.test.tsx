@@ -965,11 +965,13 @@ await run('the model list is grouped by tier, with tags as badges', async (t) =>
     'header: Model',
     'item: Default',
     'subheader: Most capable',
-    'item: Opus [Security]',
+    'item: Fable 5.2',
+    'item: Opus 5.6 [Security]',
+    'item: Opus 5.5',
     'subheader: Balanced',
-    'item: Sonnet',
+    'item: Sonnet 5.6',
     'subheader: Fast and cheap',
-    'item: Haiku',
+    'item: Haiku 5.5',
   ]);
 
   // Codex's model has no tier, so it is under Other.

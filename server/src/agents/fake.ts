@@ -208,10 +208,11 @@ export function fakeFactory(options: FakeOptions): AgentFactory {
       available: true,
       // One of each kind, so clients can show every tier, Other and a tag badge.
       models: [
-        { id: 'fake-large', name: 'Fake large', tier: 'mostCapable', tags: ['Security'] },
-        { id: 'fake-medium', name: 'Fake medium', tier: 'balanced' },
-        { id: 'fake-small', name: 'Fake small', tier: 'fast' },
-        { id: 'fake-preview', name: 'Fake preview' },
+        { id: 'fake-large', name: 'Fake large 2.1', tier: 'mostCapable', tags: ['Security'] },
+        { id: 'fake-large-2-0', name: 'Fake large 2.0', tier: 'mostCapable' },
+        { id: 'fake-medium', name: 'Fake medium 2.1', tier: 'balanced' },
+        { id: 'fake-small', name: 'Fake small 2.1', tier: 'fast' },
+        { id: 'fake-preview', name: 'Fake preview 3.0' },
       ],
       efforts: ['low', 'high'],
       canSteer: options.canSteer,
