@@ -10,6 +10,7 @@ existing section and item references stay valid.
 ## Pull request follow-through
 
 1. [x] App-wide agent guidance and `workflows.watch/list/cancel` tools monitor GitHub PR checks independently of repository instruction files. Watches are tied to a full head SHA, persist in SQLite across server restarts, and deliver a follow-up turn when the session is free. Failures, stable observed completion, changed heads, missing checks, query failures and timeouts have distinct results. Settled/trashed/deleted sessions are not reopened. Cancellation has Undo. Pending watches drive the shared CI status for every provider, preserve busy/user-waiting states and restore remaining native background status when the last watch ends. Requires authenticated `gh` on the server; currently github.com only. Registration remains the agent's responsibility; shell PR creation is not intercepted. Tests cover schema/contracts, check parsing, session isolation, cancellation races, stable success, failures and restart recovery of watches and pending notifications.
+1. [x] A watched PR that closes no longer ends as "blocked". A merged PR whose reported checks all passed ends the watch as passed at once, with no follow-up turn: the session that merged it has nothing left to do. A merged PR with failing checks still sends a failed result, and one with checks still running keeps being watched. A PR closed without merging ends the watch as cancelled, with no turn. A watch registered on an already merged or closed PR gets the same result on its first poll
 
 ## Scope
 

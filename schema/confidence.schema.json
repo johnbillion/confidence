@@ -3680,7 +3680,7 @@
       "kind": "create",
       "agent": "allow",
       "removedBy": "workflows.cancel",
-      "description": "Watch a GitHub PR's checks persistently, including after this turn or a server restart. Use after opening or updating a PR, and again after a CI retry. Requires authenticated gh on the Confidence server. Supply owner/repo, PR number and the full latest head SHA. Confidence sends a follow-up message to this session on failure, stable completion, changed head, missing checks or blocked access. Registration is not a CI pass; report it as pending until the result is verified.",
+      "description": "Watch a GitHub PR's checks persistently, including after this turn or a server restart. Use after opening or updating a PR, and again after a CI retry. Requires authenticated gh on the Confidence server. Supply owner/repo, PR number and the full latest head SHA. Confidence sends a follow-up message to this session on failure, stable completion, changed head, missing checks or blocked access. A PR that is merged with passing checks, or closed without merging, ends the watch with no message; a merged PR with failing checks still sends one. Registration is not a CI pass; report it as pending until the result is verified.",
       "input": {
         "type": "object",
         "properties": {
