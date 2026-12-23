@@ -178,6 +178,11 @@ export const handlers: Handlers = {
 
   'agents.list': async ({}, { app }) => ({ output: { agents: await app.agentInfos() } }),
 
+  'agents.update': ({ agent }, { app }) => {
+    const update = app.updates.update(agent);
+    return { output: update ? { update } : {} };
+  },
+
   'fs.list': ({ path, showHidden }, { app }) => {
     const dir = requireDir(path ?? app.config.home);
     const entries = readdirSync(dir, { withFileTypes: true })

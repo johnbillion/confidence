@@ -247,6 +247,10 @@
         },
         "canFork": {
           "type": "boolean"
+        },
+        "update": {
+          "$ref": "#/$defs/AgentUpdate",
+          "description": "Set while a newer version is out, being installed, or failed to install. Absent when the agent is up to date or the server can't update it."
         }
       },
       "required": [
@@ -257,6 +261,40 @@
         "efforts",
         "canSteer",
         "canFork"
+      ]
+    },
+    "AgentUpdateState": {
+      "type": "string",
+      "description": "`available` means a newer version is out. `updating` means the agent's own updater is running. `failed` means the last update didn't install it; `error` says why.",
+      "enum": [
+        "available",
+        "updating",
+        "failed"
+      ]
+    },
+    "AgentUpdate": {
+      "type": "object",
+      "description": "A newer version of the agent, found by the server's hourly check.",
+      "properties": {
+        "installed": {
+          "type": "string",
+          "description": "The version installed on the server."
+        },
+        "latest": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/AgentUpdateState"
+        },
+        "error": {
+          "type": "string",
+          "description": "Only when `state` is `failed`."
+        }
+      },
+      "required": [
+        "installed",
+        "latest",
+        "state"
       ]
     },
     "ProjectKind": {
@@ -1822,7 +1860,7 @@
         },
         "topic": {
           "type": "string",
-          "description": "`projects`, `sessions`, `settings`, `undo` or `terminals`."
+          "description": "`projects`, `sessions`, `settings`, `undo`, `terminals` or `agents`."
         },
         "id": {
           "type": "string"
@@ -2064,6 +2102,32 @@
         "required": [
           "agents"
         ]
+      }
+    },
+    "agents.update": {
+      "kind": "change",
+      "agent": "ask",
+      "description": "Install the newer version of an agent with the agent's own updater (`claude update`, `codex update`). Returns at once; the update runs on the server and clients get a `changed` message for `agents` when it ends. Running sessions keep their version until their agent restarts.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "Agent id, for example `claude` or `codex`."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "update": {
+            "$ref": "#/$defs/AgentUpdate",
+            "description": "Absent when the agent is already up to date, for example because another device updated it."
+          }
+        }
       }
     },
     "fs.list": {

@@ -14,6 +14,7 @@ import { Runtime } from './runtime.ts';
 import { readUsageReset } from './usage-limits.ts';
 import { CONFIDENCE_INSTRUCTIONS } from './agents/instructions.ts';
 import { WorkflowWatches, type ReadPullRequestChecks } from './workflow-watches.ts';
+import { AgentUpdates, claudeUpdater, codexUpdater, fakeUpdater, type AgentUpdater } from './agent-updates.ts';
 import { Scheduler } from './scheduler.ts';
 import { removeSessionAttachments } from './attachments.ts';
 import { Dispatcher } from './ops/dispatch.ts';
@@ -37,6 +38,8 @@ export interface AppOptions {
   clock?: Clock;
   usageReset?: typeof readUsageReset;
   workflowChecks?: ReadPullRequestChecks;
+  /** Replace the agent updaters (tests). */
+  agentUpdaters?: Map<string, AgentUpdater>;
   eventLog?: Partial<EventLogOptions>;
   /** Replace the agent list (tests). */
   agents?: Map<string, AgentFactory>;
@@ -57,6 +60,7 @@ export class App {
   readonly runtime: Runtime;
   readonly scheduler: Scheduler;
   readonly workflows: WorkflowWatches;
+  readonly updates: AgentUpdates;
   readonly dispatcher: Dispatcher;
   readonly push: PushSender;
   readonly tailscale: Tailscale;
@@ -126,6 +130,12 @@ export class App {
     });
     this.scheduler = new Scheduler(this);
     this.workflows = new WorkflowWatches(this, o.workflowChecks);
+    this.updates = new AgentUpdates({
+      updaters: o.agentUpdaters ?? this.defaultUpdaters(),
+      agentIds: () => [...this.agents.keys()],
+      changed: () => this.changed('agents'),
+      log: (m) => console.warn(m),
+    });
     this.dispatcher = new Dispatcher(this);
   }
 
@@ -148,6 +158,12 @@ export class App {
         { id: 'fake-late-id', name: 'Fake agent that reports its session id late', canSteer: false, canFork: false, lateId: true },
       ]) add(options.id, fakeFactory(options), { kind: 'fake', options });
     }
+    return m;
+  }
+
+  private defaultUpdaters(): Map<string, AgentUpdater> {
+    const m = new Map<string, AgentUpdater>([['claude', claudeUpdater], ['codex', codexUpdater]]);
+    if (this.config.testMode) m.set('fake', fakeUpdater());
     return m;
   }
 
@@ -183,6 +199,7 @@ export class App {
     this.purgeTimer.unref();
     this.scheduler.start();
     this.workflows.start();
+    this.updates.start();
   }
 
   get homeProjectPath(): string {
@@ -217,7 +234,10 @@ export class App {
   }
 
   async agentInfos(): Promise<AgentInfo[]> {
-    return Promise.all([...this.agents.values()].map((f) => f.info()));
+    return Promise.all([...this.agents].map(async ([id, f]) => {
+      const update = this.updates.status(id);
+      return { ...(await f.info()), ...(update ? { update } : {}) };
+    }));
   }
 
   async requireAgent(id: string): Promise<void> {
@@ -344,6 +364,7 @@ export class App {
     if (this.purgeTimer) clearInterval(this.purgeTimer);
     this.notifications.close();
     this.scheduler.stop();
+    this.updates.stop();
     await this.workflows.stop();
     await this.runtime.shutdown(options.detachAgents);
     this.terminals.closeAll();

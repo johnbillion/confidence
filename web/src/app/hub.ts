@@ -403,6 +403,7 @@ export class Hub {
       onUndoOffer: (offer) => this.undoListeners.forEach((l) => l({ serverKey: row.key, offer })),
       onTopicChanged: (topic) => {
         if (topic === 'settings') this.refreshSettingsNow(row.key);
+        if (topic === 'agents') this.refreshAgents(row.key);
         this.topicListeners.forEach((l) => l(topic));
       },
       onTerminal: (message) => this.terminalListeners.forEach((l) => l({ serverKey: row.key, message })),

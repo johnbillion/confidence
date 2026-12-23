@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AgentInfo, AgentUsageWindow } from '../../core/protocol.ts';
 import { accountWindow, agentsWithUsage, percent, usageLevel, windowName } from '../../core/usage.ts';
 import { cachedAgents, type ServerState } from '../hub.ts';
@@ -49,9 +49,45 @@ function UsageEntry({ agent }: { agent: AgentInfo }) {
   );
 }
 
+/** A newer agent version the server found, with a button that installs it with the agent's own updater. */
+function UpdateNotice({ agent, server }: { agent: AgentInfo; server: ServerState }) {
+  const hub = useHub();
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const u = agent.update!;
+  const updating = u.state === 'updating' || sending;
+  const start = () => {
+    setSending(true);
+    setSendError(null);
+    hub.request('agents.update', { agent: agent.id }, server.key, (r) => {
+      setSending(false);
+      if (!r.ok) setSendError(r.error?.code === 'offline' ? 'Not connected to the server.' : r.error?.message ?? 'The update didn’t start.');
+      hub.refreshAgents(server.key);
+    });
+  };
+  const failed = u.state === 'failed' && !updating;
+  const error = sendError ?? (failed ? u.error : undefined);
+  return (
+    <div class={`agent-update${failed || sendError ? ' agent-update-failed' : ''}`} data-testid="agent-update" role="status">
+      <span class="agent-update-text">
+        <span class="agent-update-title">
+          {updating ? `Updating ${agent.name} to ${u.latest}…` : failed ? `${agent.name} ${u.latest} didn’t install` : `${agent.name} ${u.latest} is available`}
+        </span>
+        {error ? <span class="agent-update-detail">{error}</span> : !updating && <span class="agent-update-detail">Installed: {u.installed}</span>}
+      </span>
+      {!updating && (
+        <button type="button" class="text-button" data-testid="agent-update-button" disabled={!server.connected}
+          title={server.connected ? undefined : 'Connect to the server to update'} onClick={start}>
+          {failed ? 'Try again' : 'Update'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
- * Each agent's account usage, at the bottom of the session list. Read again when it is shown, on a
- * timer while the page is visible, and whenever a running turn ends.
+ * Each agent's account usage, at the bottom of the session list, under any agent updates. Read
+ * again when it is shown, on a timer while the page is visible, and whenever a running turn ends.
  */
 export function UsageBar({ server }: { server: ServerState }) {
   const state = useAppState();
@@ -69,10 +105,15 @@ export function UsageBar({ server }: { server: ServerState }) {
     if (running < before.current) hub.refreshAgents(server.key);
     before.current = running;
   }, [running]);
-  const agents = agentsWithUsage(cachedAgents(state, server.key));
-  if (!agents.length) return null;
+  const all = cachedAgents(state, server.key);
+  const agents = agentsWithUsage(all);
+  const updates = all.filter((a) => a.update);
+  if (!agents.length && !updates.length) return null;
   return (
     <footer class="usage-bar" data-testid="usage-bar">
+      {updates.map((a) => (
+        <UpdateNotice key={`update-${a.id}`} agent={a} server={server} />
+      ))}
       {agents.map((a) => (
         <UsageEntry key={a.id} agent={a} />
       ))}

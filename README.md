@@ -59,6 +59,14 @@ Pulling doesn't change the web app the server sends until it's rebuilt, and the 
 running the old code until it restarts. After a rebuild, reload the web app in the browser.
 Sessions keep running through a restart.
 
+### Update the agents
+
+The server checks every hour for newer versions of the `claude` and `codex` CLIs. When there is
+one, the apps show an Update button above the usage at the bottom of the session list. It runs
+`claude update` or `codex update` on the server. New sessions use the new version; running ones
+keep theirs until their agent restarts. Claude sessions use the installed `claude` when it is at
+least as new as the copy that comes with the Agent SDK, and that copy otherwise.
+
 ### Pair your phone
 
 ```sh
