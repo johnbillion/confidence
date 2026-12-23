@@ -192,10 +192,14 @@ min height). They sit in one row under the session title:
 On the new session screen the same row has the project picker first, then the agent options. The
 agent options are never inside or attached to the message box.
 
-In the agent options dropdown, Model lists Default, then the models under tier headings: Most
-capable, Balanced, Fast and cheap and Other, in that order, leaving out empty ones. A tier heading
-is label size (SemiBold, `onSurfaceVariant`), smaller than the section headings and lined up with
-the choices' text. A model's tags follow its name as tag badges.
+In the agent options dropdown, Model lists every available agent's models under an agent heading,
+in the order supplied by that agent. Selecting a model selects its agent too. Each group starts
+with Default (resolved model name); the toolbar also shows that name when the default is selected.
+Account usage appears once in the agent heading as “42% session · 18% week”, when reported.
+A model with a limit of its own, such as Claude's Opus weekly limit, shows that percentage as a
+badge ("23% week") alongside any specialty tags.
+Effort follows the model list and applies to the selected agent. Agents without a model list still
+have a Default choice. Unknown defaults are labelled Default until the agent reports a name.
 
 ### Tag badge
 
@@ -252,6 +256,31 @@ Schedule only.
 
 Connection and version banners run full width under the top bar, as today:
 `secondaryContainer` for connection states, `errorContainer` for the version warning.
+
+### Usage bar
+
+One small entry per agent that reports account usage, such as "**Claude** 42% · 18% wk": the
+session window, then the weekly one, leaving out any the agent doesn't report. Entries are
+`extraSmall` shape, `surfaceContainerHigh` with `onSurfaceVariant` text at label size 12, with
+the agent's name SemiBold and tabular figures. An entry is a native disclosure: tapping it (or
+hovering, through its tooltip) lists every window with its reset time, including windows of
+their own for some models, such as "Opus week: 23%". An entry where any window is at 90% or more
+uses the waiting tone's container colours, and at 100% `errorContainer` with
+`onErrorContainer`. Agents that don't report usage have no entry, and with none the bar is gone.
+
+In the wide layout the bar sits at the bottom of the sidebar, above a 1 `outlineVariant` line.
+On narrow screens, including the phone app, it is the last thing in the home screen's list,
+under the projects, since the bottom edge belongs to the New session button.
+
+### Usage limit card
+
+When a session's latest turn failed because the agent's account ran out of usage, a card like
+the schedule card sits above the composer: "Claude reached its session limit", the reset time
+when the agent gave one, and a "Resume when usage resets" text button. A limit that belongs to
+some models only also suggests picking another model. Resuming schedules "Continue." in the
+same session for that reset, so the schedule card takes its place; stopping that schedule brings
+the usage limit card back. The card only shows for agents that report usage, since the server
+can't read a reset time for the others.
 
 ## Interaction
 

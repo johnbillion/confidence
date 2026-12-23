@@ -17,6 +17,19 @@
     {"id": "fake-large", "name": "Fake large 2.1", "tier": "mostCapable", "tags": ["Security"]},
     {"id": "gpt-7-preview", "name": "GPT-7 Preview"}
   ],
+  "AgentUsageWindow": [
+    {"period": "periodic", "percent": 42, "resetsAt": 1766199600000},
+    {"period": "weekly", "percent": 23, "resetsAt": 1766534400000, "label": "Opus", "models": ["claude-opus-5-5"]},
+    {"period": "weekly", "percent": 0}
+  ],
+  "AgentUsage": [
+    {"windows": [{"period": "periodic", "percent": 42, "resetsAt": 1766199600000}, {"period": "weekly", "percent": 18, "resetsAt": 1766534400000}], "readAt": 1766192400000}
+  ],
+  "UsageLimitHit": [
+    {"period": "periodic", "resetsAt": 1766199600000},
+    {"period": "weekly", "resetsAt": 1766534400000, "label": "Opus"},
+    {}
+  ],
   "AgentInfo": [
     {
       "id": "claude",
@@ -24,6 +37,17 @@
       "available": true,
       "models": [{"id": "claude-opus-5-5", "name": "Opus 5.5", "tier": "mostCapable"}, {"id": "claude-sonnet-5-5", "name": "Sonnet 5.5", "tier": "balanced"}],
       "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "canSteer": true,
+      "canFork": true
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "available": true,
+      "models": [{"id": "gpt-6", "name": "GPT-6"}],
+      "defaultModel": "gpt-6",
+      "usage": {"windows": [{"period": "weekly", "percent": 5, "resetsAt": 1766534400000}], "readAt": 1766192400000},
+      "efforts": ["low", "medium", "high"],
       "canSteer": true,
       "canFork": true
     }

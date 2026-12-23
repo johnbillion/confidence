@@ -615,6 +615,63 @@ button.filter-chip:hover {
   padding-bottom: 16px;
 }
 
+/* ------------------------------------------------------------------ usage */
+
+.usage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 14px;
+}
+
+.sidebar-inner > .usage-bar {
+  border-top: 1px solid var(--outline-variant);
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+
+.content > .usage-bar {
+  margin-top: 16px;
+}
+
+.usage-entry {
+  border-radius: var(--radius-xs);
+  background: var(--surface-container-high);
+  color: var(--on-surface-variant);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-entry summary {
+  padding: 3px 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.usage-entry summary::-webkit-details-marker {
+  display: none;
+}
+
+.usage-agent {
+  font-weight: 600;
+}
+
+.usage-entry.usage-near {
+  background: var(--status-waiting-container);
+  color: var(--status-waiting-on-container);
+}
+
+.usage-entry.usage-full {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+
+.usage-detail {
+  margin: 0;
+  padding: 0 8px 6px 8px;
+  list-style: none;
+}
+
 .segmented {
   display: flex;
   margin: 0 14px 12px;

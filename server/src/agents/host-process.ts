@@ -52,9 +52,9 @@ const host: AgentHost = {
       push({ kind: 'approval', id, request });
     });
   },
-  turnEnded: (outcome, error) => {
+  turnEnded: (outcome, error, usageLimit) => {
     busy = false;
-    push({ kind: 'turnEnded', outcome, ...(error ? { error } : {}) });
+    push({ kind: 'turnEnded', outcome, ...(error ? { error } : {}), ...(usageLimit ? { usageLimit } : {}) });
   },
   backgroundWork: (active) => {
     background = active;

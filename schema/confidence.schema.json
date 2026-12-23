@@ -88,6 +88,77 @@
         "name"
       ]
     },
+    "AgentUsageWindow": {
+      "type": "object",
+      "description": "One usage limit window of the agent's account.",
+      "properties": {
+        "period": {
+          "$ref": "#/$defs/UsagePeriod"
+        },
+        "percent": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Percentage of the window used, 0 to 100."
+        },
+        "resetsAt": {
+          "type": "integer",
+          "description": "When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window."
+        },
+        "label": {
+          "type": "string",
+          "description": "Only for a window of its own for some models, such as `Opus`."
+        },
+        "models": {
+          "type": "array",
+          "description": "Only for a window of its own for some models. The ids of the models it applies to. Absent for a window that covers the whole account.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "period",
+        "percent"
+      ]
+    },
+    "AgentUsage": {
+      "type": "object",
+      "description": "The agent's account usage, read from the agent without starting a model turn.",
+      "properties": {
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentUsageWindow"
+          }
+        },
+        "readAt": {
+          "type": "integer",
+          "description": "When the server read it, in milliseconds since the epoch."
+        }
+      },
+      "required": [
+        "windows",
+        "readAt"
+      ]
+    },
+    "UsageLimitHit": {
+      "type": "object",
+      "description": "The turn failed because the agent's account ran out of usage.",
+      "properties": {
+        "period": {
+          "$ref": "#/$defs/UsagePeriod",
+          "description": "The window that ran out. Absent when the agent didn't say."
+        },
+        "resetsAt": {
+          "type": "integer",
+          "description": "When that window resets, in milliseconds since the epoch, when the agent said."
+        },
+        "label": {
+          "type": "string",
+          "description": "Set when the window that ran out belongs to some models only, such as `Opus`."
+        }
+      }
+    },
     "AgentInfo": {
       "type": "object",
       "properties": {
@@ -105,6 +176,14 @@
           "items": {
             "$ref": "#/$defs/AgentModel"
           }
+        },
+        "defaultModel": {
+          "type": "string",
+          "description": "Resolved default model id, when reported by the agent."
+        },
+        "usage": {
+          "$ref": "#/$defs/AgentUsage",
+          "description": "Absent for agents that don't report usage, such as API key accounts."
         },
         "efforts": {
           "type": "array",
@@ -677,6 +756,9 @@
         },
         "error": {
           "type": "string"
+        },
+        "usageLimit": {
+          "$ref": "#/$defs/UsageLimitHit"
         }
       },
       "required": [

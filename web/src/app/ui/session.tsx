@@ -30,12 +30,15 @@ import {
   defaultChoice,
   describeChoice,
   restoredChoice,
+  RESUME_PROMPT,
   ScheduleCard,
   ScheduleDialog,
   settleCandidates,
   settleTarget,
+  UsageLimitCard,
   type ScheduleChoice,
 } from './schedule.tsx';
+import { resumePeriod } from '../../core/usage.ts';
 
 /** Typed text is saved this long after the last keystroke, and again when the screen closes. */
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -151,7 +154,7 @@ export function NewSessionScreen({ projectId, draftId }: { projectId?: string; d
             </button>
           )}
         />
-        <AgentMenu config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
+        <AgentMenu onOpen={() => hub.refreshAgents(server.key)} config={config} pending={false} agents={cachedAgents(state, server.key)} onPatch={(p) => setPatch((old) => mergePatch(old, p))} />
         <button type="button" class="pill" data-testid="schedule-picker" onClick={() => setScheduling(true)}>
           <Icon name="schedule" size={18} />
           {schedule ? describeChoice(schedule, schedule.afterSettled !== undefined ? settleTarget(server.sessions, schedule.afterSettled) : 'gone') : 'Start now'}
@@ -503,6 +506,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   };
 
   const pending = session.status === 'scheduled';
+  const limitAgent = cachedAgents(state, server.key).find((a) => a.id === session.config.agent);
 
   const scheduleMessage = () => {
     if (files.length) return actions.tell('Files can only be scheduled when starting a new session.');
@@ -571,6 +575,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
       </TopBar>
       <div class="pills">
         <AgentMenu
+          onOpen={() => hub.refreshAgents(server.key)}
           config={session.nextConfig ?? session.config}
           pending={!!session.nextConfig}
           agents={cachedAgents(state, server.key)}
@@ -626,6 +631,22 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
               actions.run('sessions.schedule', { sessionId }, 'Schedule stopped', server.key);
             }
           }}
+        />
+      )}
+      {/* Only for agents that report usage: without it the server can't read when the limit resets. */}
+      {!session.schedule && !view.turnRunning && view.usageLimit && limitAgent?.usage && (
+        <UsageLimitCard
+          limit={view.usageLimit}
+          agentName={limitAgent.name}
+          resuming={server.outbox.some((o) => o.op === 'sessions.schedule' && o.input.sessionId === sessionId && (o.status === 'queued' || o.status === 'sending'))}
+          onResume={() =>
+            actions.run(
+              'sessions.schedule',
+              { sessionId, schedule: { afterUsageReset: resumePeriod(view.usageLimit!, limitAgent), repeat: 'sameSession' }, prompt: RESUME_PROMPT },
+              'Resumes when usage resets',
+              server.key,
+            )
+          }
         />
       )}
       {/* A session that hasn't started takes no messages; its schedule card says what it will send. */}

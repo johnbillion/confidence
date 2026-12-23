@@ -6,6 +6,13 @@ schedule and saves its reported reset timestamp as a one-off scheduled start.
 The saved time appears on the session and survives server restarts. An overdue
 start runs once when the server returns. You can edit the time or run it early.
 
+When a turn fails because the account ran out of usage, the session offers
+**Resume when usage resets**. It schedules "Continue." in the same session the
+same way, for the window that ran out.
+
+The same account metadata is shown in the model list and the usage bar. Clients
+fetch it through `agents.list`, which the server caches for a minute.
+
 Reset windows belong to the provider account, including usage outside Confidence.
 Message counts and token estimates cannot determine the boundary. Some plans have
 no periodic window. An unused window may have no reset yet. In either case, or

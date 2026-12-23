@@ -6,6 +6,7 @@ import { ago, ConnectionBanner, copyText, Dialog, IconButton, Menu, opLabel, Ren
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
+import { UsageBar } from './usage-bar.tsx';
 
 /** Stable ordering: agent output never moves a session above the user's last interaction. */
 export const interactionOrder = (a: Session, b: Session) => Number(!!b.pinned) - Number(!!a.pinned) || (b.lastInteractedAt ?? b.createdAt) - (a.lastInteractedAt ?? a.createdAt) || b.createdAt - a.createdAt || a.id.localeCompare(b.id);
@@ -221,6 +222,7 @@ export function Sidebar() {
           ))}
         </div>
       </div>
+      <UsageBar server={server} />
       {renaming && (
         <RenameDialog
           current={renaming.name}
@@ -278,6 +280,7 @@ export function HomeScreen() {
             );
           })}
         </div>
+        <UsageBar server={server} />
       </main>
       <button type="button" class="fab" data-testid="new-session" onClick={() => nav.go({ name: 'newSession' })}>
         <Icon name="add" />

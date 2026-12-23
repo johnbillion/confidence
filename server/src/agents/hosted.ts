@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import type { AcpAgentConfig } from '../config.ts';
-import type { AgentConfig, EventBody, TurnOutcome } from '../generated/protocol.ts';
+import type { AgentConfig, EventBody, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
 import { sleep } from '../util.ts';
 import type { FakeOptions } from './fake.ts';
 import type { AgentAdapter, AgentHost, AgentStartOptions, ApprovalAnswer, ApprovalRequest } from './types.ts';
@@ -33,7 +33,7 @@ export interface HostArgs {
 export type HostEvent =
   | { kind: 'emit'; body: EventBody; ref?: string }
   | { kind: 'approval'; id: string; request: ApprovalRequest }
-  | { kind: 'turnEnded'; outcome: TurnOutcome; error?: string }
+  | { kind: 'turnEnded'; outcome: TurnOutcome; error?: string; usageLimit?: UsageLimitHit }
   | { kind: 'background'; active: boolean }
   | { kind: 'titled'; title: string }
   | { kind: 'exited'; detail: string };
@@ -209,7 +209,7 @@ export class RemoteAgent implements AgentAdapter {
         );
         break;
       case 'turnEnded':
-        host.turnEnded(e.outcome, e.error);
+        host.turnEnded(e.outcome, e.error, e.usageLimit);
         break;
       case 'background':
         host.backgroundWork(e.active);

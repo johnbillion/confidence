@@ -6,33 +6,71 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { JsonRpcProcess } from './agents/jsonrpc.ts';
 import { SERVER_VERSION } from './config.ts';
+import type { AgentUsage } from './generated/protocol.ts';
 
 export type UsagePeriod = 'periodic' | 'weekly';
-export interface UsageWindow { period: UsagePeriod; resetsAt: number; usedPercent: number }
+/** `resetsAt` is absent for a window the agent gave no reset for, such as an unused one. `label` marks a window for some models only. */
+export interface UsageWindow { period: UsagePeriod; resetsAt?: number; usedPercent: number; label?: string }
 
 /** Choose the reported boundary, allowing any other exhausted window to refill too. */
 export function resetTime(windows: UsageWindow[], period: UsagePeriod, now: number): number {
-  const selected = windows.filter((w) => w.period === period && w.resetsAt > now);
+  const future = windows.filter((w): w is UsageWindow & { resetsAt: number } => w.resetsAt !== undefined && w.resetsAt > now);
+  const selected = future.filter((w) => w.period === period);
   if (!selected.length) throw new Error(`No active ${period} usage window with a known reset time. Check the agent's usage screen.`);
-  return Math.max(...selected.map((w) => w.resetsAt), ...windows.filter((w) => w.usedPercent >= 100 && w.resetsAt > now).map((w) => w.resetsAt));
+  return Math.max(...selected.map((w) => w.resetsAt), ...future.filter((w) => w.usedPercent >= 100).map((w) => w.resetsAt));
 }
 
 export function codexWindows(data: any): UsageWindow[] {
   // primary is not always the short window (some plans have only a weekly window).
-  const limits = data.rateLimitsByLimitId?.codex ?? data.rateLimits;
+  const limits = data?.rateLimitsByLimitId?.codex ?? data?.rateLimits;
   return [limits?.primary, limits?.secondary].flatMap((w) => {
-    if (!w || !Number.isFinite(w.resetsAt) || !Number.isFinite(w.windowDurationMins) || !Number.isFinite(w.usedPercent)) return [];
-    return [{ period: w.windowDurationMins >= 10080 ? 'weekly' as const : 'periodic' as const, resetsAt: w.resetsAt * 1000, usedPercent: w.usedPercent }];
+    if (!w || !Number.isFinite(w.windowDurationMins) || !Number.isFinite(w.usedPercent)) return [];
+    return [{ period: codexPeriod(w.windowDurationMins), usedPercent: w.usedPercent, ...(Number.isFinite(w.resetsAt) ? { resetsAt: w.resetsAt * 1000 } : {}) }];
   });
 }
 
+const codexPeriod = (mins: number): UsagePeriod => (mins >= 10080 ? 'weekly' : 'periodic');
+
+const claudeKeys: Record<string, { period: UsagePeriod; label?: string }> = {
+  five_hour: { period: 'periodic' },
+  seven_day: { period: 'weekly' },
+  seven_day_sonnet: { period: 'weekly', label: 'Sonnet' },
+  seven_day_opus: { period: 'weekly', label: 'Opus' },
+};
+
 export function claudeWindows(data: any): UsageWindow[] {
-  return ['five_hour', 'seven_day', 'seven_day_sonnet', 'seven_day_opus'].flatMap((key) => {
-    const w = data[key];
-    const resetsAt = typeof w?.resets_at === 'string' ? Date.parse(w.resets_at) : NaN;
-    return Number.isFinite(resetsAt) && Number.isFinite(w?.utilization)
-      ? [{ period: key === 'five_hour' ? 'periodic' as const : 'weekly' as const, resetsAt, usedPercent: w.utilization }] : [];
+  return Object.entries(claudeKeys).flatMap(([key, { period, label }]) => {
+    const w = data?.[key];
+    if (!Number.isFinite(w?.utilization)) return [];
+    const resetsAt = typeof w.resets_at === 'string' ? Date.parse(w.resets_at) : NaN;
+    return [{ period, usedPercent: w.utilization, ...(Number.isFinite(resetsAt) ? { resetsAt } : {}), ...(label ? { label } : {}) }];
   });
+}
+
+/** The window a Claude rate limit type names, as `SDKRateLimitInfo.rateLimitType` and `api_retry.usage_limit` give it. */
+export function claudeLimitType(type: string | undefined): { period?: UsagePeriod; label?: string } {
+  const known = type ? claudeKeys[type] : undefined;
+  if (known) return known;
+  return type?.startsWith('seven_day') ? { period: 'weekly' } : {};
+}
+
+/**
+ * Usage for the wire. A model window applies to the models whose id contains its label, such as
+ * every Opus model for Claude's `seven_day_opus`.
+ */
+export function agentUsage(windows: UsageWindow[], modelIds: string[], now: number): AgentUsage {
+  return {
+    readAt: now,
+    windows: windows.map((w) => {
+      const models = w.label ? modelIds.filter((id) => id.toLowerCase().includes(w.label!.toLowerCase())) : [];
+      return {
+        period: w.period,
+        percent: w.usedPercent,
+        ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}),
+        ...(w.label ? { label: w.label, models } : {}),
+      };
+    }),
+  };
 }
 
 export async function readUsageReset(agent: string, period: UsagePeriod, now: number): Promise<number> {

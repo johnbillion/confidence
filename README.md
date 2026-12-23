@@ -194,5 +194,9 @@ the session shows as Scheduled; open it to edit the schedule or cancel it. In a 
 started, pick "Schedule…" from the menu next to Send to send the typed message later or on a
 repeat; the card above the message box edits or stops it.
 
+When Claude or Codex stops because your account has used up its usage limit, the session offers
+"Resume when usage resets", which sends "Continue." in that session once the limit resets. The
+bottom of the session list shows how much of each agent's session and weekly limits you have used.
+
 Schedules are kept on the server. If the server is off when a run is due, it runs once when the
 server starts and skips any other runs it missed.

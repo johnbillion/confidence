@@ -3,8 +3,10 @@ import { parseSearchResults } from './web-search.ts';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { z } from 'zod';
-import type { AgentConfig, AgentInfo, PlanEntry } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
 import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { cachedAgentInfo } from './info-cache.ts';
+import { agentUsage, claudeLimitType, claudeWindows } from '../usage-limits.ts';
 import { claudeModels } from './model-tiers.ts';
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -63,6 +65,9 @@ export class ClaudeAgent implements AgentAdapter {
   private streamIndex = new Map<number, string>();
   private readonly searchCalls = new Set<string>();
   private currentMessageId = '';
+  /** Set when the account's usage ran out during this turn; `limitHit` says which window when Claude said. */
+  private rateLimited = false;
+  private limitHit: UsageLimitHit = {};
   private cwd = '';
   private titled = false;
   private titleChecks = 0;
@@ -255,6 +260,12 @@ export class ClaudeAgent implements AgentAdapter {
     }
   }
 
+  /** `resetsAt` is in unix seconds, as the SDK gives it. */
+  private noteLimit(type: string | undefined, resetsAt: number | undefined) {
+    this.rateLimited = true;
+    this.limitHit = { ...claudeLimitType(type), ...(resetsAt ? { resetsAt: resetsAt * 1000 } : {}) };
+  }
+
   private setBackground(active: boolean) {
     if (active === this.background) return;
     this.background = active;
@@ -289,7 +300,13 @@ export class ClaudeAgent implements AgentAdapter {
         }
         return;
       }
+      case 'rate_limit_event': {
+        const info = m.rate_limit_info;
+        if (info.status === 'rejected') this.noteLimit(info.rateLimitType, info.resetsAt);
+        return;
+      }
       case 'assistant': {
+        if (m.error === 'rate_limit') this.rateLimited = true;
         const msg = m.message as any;
         for (const block of msg.content as any[]) {
           if (block.type === 'text') {
@@ -314,6 +331,7 @@ export class ClaudeAgent implements AgentAdapter {
         return;
       }
       case 'system': {
+        if (m.subtype === 'api_retry' && m.usage_limit) this.noteLimit(m.usage_limit.rate_limit_type, m.usage_limit.resets_at);
         if (m.subtype === 'background_tasks_changed') {
           const live = m.tasks.filter((t) => !t.ambient);
           this.liveTasks = new Map(live.map((t) => [t.task_id, t.description]));
@@ -327,8 +345,18 @@ export class ClaudeAgent implements AgentAdapter {
         // Not gated on inTurn: Claude also starts turns by itself (a background task finishing),
         // and those must end too. The runtime ignores an end when no turn is active.
         this.inTurn = false;
-        const outcome = this.interrupted ? 'interrupted' : m.subtype === 'success' ? 'completed' : 'failed';
-        this.host.turnEnded(outcome, m.subtype === 'success' || this.interrupted ? undefined : m.subtype);
+        // Claude reports a turn refused for usage as a successful result with is_error set.
+        const limited = !this.interrupted && this.rateLimited && m.is_error;
+        const limit = this.limitHit;
+        this.rateLimited = false;
+        this.limitHit = {};
+        if (limited) {
+          const text = m.subtype === 'success' && m.result.trim() ? m.result.trim() : 'Usage limit reached';
+          this.host.turnEnded('failed', text, limit);
+        } else {
+          const outcome = this.interrupted ? 'interrupted' : m.subtype === 'success' ? 'completed' : 'failed';
+          this.host.turnEnded(outcome, m.subtype === 'success' || this.interrupted ? undefined : m.subtype);
+        }
         this.interrupted = false;
         void this.lookForTitle();
         return;
@@ -358,14 +386,22 @@ export class ClaudeAgent implements AgentAdapter {
 }
 
 export const claudeFactory: AgentFactory = {
-  info: async (): Promise<AgentInfo> => ({
-    id: 'claude',
-    name: 'Claude',
-    available: true,
-    models: claudeModels,
-    efforts,
-    canSteer: true,
-    canFork: true,
+  info: cachedAgentInfo(async (): Promise<AgentInfo> => {
+    const base: AgentInfo = { id: 'claude', name: 'Claude', available: true, models: claudeModels, efforts, canSteer: true, canFork: true };
+    const inbox = new Inbox();
+    const q = query({ prompt: inbox, options: { settingSources: ['user'], persistSession: false } });
+    const timer = setTimeout(() => q.close(), 15000);
+    try {
+      const models = await q.supportedModels();
+      const defaultModel = models.find((m) => m.value === 'default')?.resolvedModel;
+      const result = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }).catch(() => null);
+      const limits = result?.rate_limits_available ? result.rate_limits : null;
+      const listed = models.filter((m) => m.value !== 'default').map((m) => ({ id: m.resolvedModel ?? m.value, name: m.displayName }));
+      return { ...base, models: listed,
+        ...(defaultModel ? { defaultModel } : {}),
+        ...(limits ? { usage: agentUsage(claudeWindows(limits), listed.map((m) => m.id), Date.now()) } : {}) };
+    } catch { return base; }
+    finally { clearTimeout(timer); inbox.end(); q.close(); }
   }),
   create: (host) => new ClaudeAgent(host),
 };

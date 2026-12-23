@@ -1,6 +1,6 @@
 // Runs agents for sessions: turns, steering and queueing, stop and force stop, approvals,
 // config changes, agent switches by replay, settling and forking.
-import type { AgentConfig, Attachment, EventBody, Session, StoredEvent, TurnOutcome } from './generated/protocol.ts';
+import type { AgentConfig, Attachment, EventBody, Session, StoredEvent, TurnOutcome, UsageLimitHit } from './generated/protocol.ts';
 import { promptWithAttachments } from './attachments.ts';
 import type { EventLog } from './db/eventlog.ts';
 import type { SessionRecord, Store } from './db/store.ts';
@@ -167,9 +167,9 @@ export class Runtime {
         this.emit(sessionId, body, ref && native ? `${native}|${ref}` : undefined);
       },
       requestApproval: (request) => this.requestApproval(sessionId, request),
-      turnEnded: (outcome, error) => {
+      turnEnded: (outcome, error, usageLimit) => {
         if (self && !isCurrent(self)) return;
-        void this.turnEnded(sessionId, outcome, error);
+        void this.turnEnded(sessionId, outcome, error, usageLimit);
       },
       backgroundWork: (active) => {
         if (self && !isCurrent(self)) return;
@@ -371,7 +371,7 @@ export class Runtime {
     return this.session(session.id);
   }
 
-  private async turnEnded(sessionId: string, outcome: TurnOutcome, error?: string) {
+  private async turnEnded(sessionId: string, outcome: TurnOutcome, error?: string, usageLimit?: UsageLimitHit) {
     const run = this.run(sessionId);
     if (!run.turnActive) return;
     run.turnActive = false;
@@ -381,7 +381,7 @@ export class Runtime {
     }
     this.cancelApprovals(sessionId, run);
     this.saveNative(sessionId, run);
-    this.emit(sessionId, { type: 'turnEnded', turnId: run.turnId, outcome, ...(error ? { error } : {}) });
+    this.emit(sessionId, { type: 'turnEnded', turnId: run.turnId, outcome, ...(error ? { error } : {}), ...(usageLimit && outcome === 'failed' ? { usageLimit } : {}) });
     this.deps.events.sync(sessionId);
     const session = this.session(sessionId);
     // A queued message is the answer already, so the question doesn't wait for one.

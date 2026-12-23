@@ -3,17 +3,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ClaudeAgent } from '../src/agents/claude.ts';
 import { readableMcpName, type AgentHost } from '../src/agents/types.ts';
-import type { EventBody, TurnOutcome } from '../src/generated/protocol.ts';
+import type { EventBody, TurnOutcome, UsageLimitHit } from '../src/generated/protocol.ts';
 
 function fakeHost() {
   const events: EventBody[] = [];
-  const ended: { outcome: TurnOutcome; error?: string }[] = [];
+  const ended: { outcome: TurnOutcome; error?: string; usageLimit?: UsageLimitHit }[] = [];
   const background: boolean[] = [];
   const titles: string[] = [];
   const host: AgentHost = {
     emit: (body) => void events.push(body),
     requestApproval: () => Promise.reject(new Error('not used')),
-    turnEnded: (outcome, error) => void ended.push({ outcome, ...(error ? { error } : {}) }),
+    turnEnded: (outcome, error, usageLimit) => void ended.push({ outcome, ...(error ? { error } : {}), ...(usageLimit ? { usageLimit } : {}) }),
     backgroundWork: (active) => void background.push(active),
     titled: (title) => void titles.push(title),
     exited: () => {},
@@ -56,6 +56,40 @@ test('every self-started turn ends, and an earlier interrupt does not leak into 
   feed(agent, assistant('msg_3', 'And once more.'));
   feed(agent, result('error_max_turns'));
   assert.deepEqual(ended, [{ outcome: 'interrupted' }, { outcome: 'completed' }, { outcome: 'failed', error: 'error_max_turns' }]);
+});
+
+// Claude reports a turn refused for usage as a successful result with is_error set.
+const limitedResult = (text: string) => ({ ...result(), is_error: true, result: text });
+
+test('a turn refused for usage fails with the window Claude named and when it resets', () => {
+  const { host, ended } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day_opus', resetsAt: 1766534400 }, uuid: 'u-rl', session_id: 'native-1' });
+  feed(agent, { ...assistant('msg_1', "You've hit your limit"), error: 'rate_limit' });
+  feed(agent, limitedResult("You've hit your limit · resets Monday"));
+  assert.deepEqual(ended, [{ outcome: 'failed', error: "You've hit your limit · resets Monday", usageLimit: { period: 'weekly', label: 'Opus', resetsAt: 1766534400000 } }]);
+
+  // The next turn starts clean.
+  feed(agent, assistant('msg_2', 'Done.'));
+  feed(agent, result());
+  assert.deepEqual(ended.at(-1), { outcome: 'completed' });
+});
+
+test('a usage refusal Claude gives no window for still counts as a usage limit', () => {
+  const { host, ended } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, { ...assistant('msg_1', 'Limit reached'), error: 'rate_limit' });
+  feed(agent, limitedResult(''));
+  assert.deepEqual(ended, [{ outcome: 'failed', error: 'Usage limit reached', usageLimit: {} }]);
+});
+
+test('a rejected rate limit that Claude gets past with extra usage does not fail the turn', () => {
+  const { host, ended } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1 }, uuid: 'u-rl', session_id: 'native-1' });
+  feed(agent, assistant('msg_1', 'Done.'));
+  feed(agent, result());
+  assert.deepEqual(ended, [{ outcome: 'completed' }]);
 });
 
 const tasksChanged = (tasks: { task_id: string; ambient?: boolean; task_type?: string }[]) => ({
