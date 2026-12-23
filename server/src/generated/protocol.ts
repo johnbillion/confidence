@@ -23,9 +23,16 @@ export type AgentConfigPatch = {
   effort?: string;
 };
 
+/** What a model is good for, used to group the model list. `mostCapable` is the strongest, `balanced` trades some of that for speed and cost, `fast` is fast and cheap. */
+export type ModelTier = "mostCapable" | "balanced" | "fast";
+
 export type AgentModel = {
   id: string;
   name: string;
+  /** Missing for a model the server doesn't know yet; clients list it under Other. */
+  tier?: ModelTier;
+  /** Short labels for what the model is especially good at, such as `Security`, shown as badges. Free text, so a new tag needs no client change. */
+  tags?: string[];
 };
 
 export type AgentInfo = {
@@ -1100,6 +1107,15 @@ export const schemaTypes: Record<string, unknown> = {
       }
     }
   },
+  "ModelTier": {
+    "type": "string",
+    "description": "What a model is good for, used to group the model list. `mostCapable` is the strongest, `balanced` trades some of that for speed and cost, `fast` is fast and cheap.",
+    "enum": [
+      "mostCapable",
+      "balanced",
+      "fast"
+    ]
+  },
   "AgentModel": {
     "type": "object",
     "properties": {
@@ -1108,6 +1124,17 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "name": {
         "type": "string"
+      },
+      "tier": {
+        "$ref": "#/$defs/ModelTier",
+        "description": "Missing for a model the server doesn't know yet; clients list it under Other."
+      },
+      "tags": {
+        "type": "array",
+        "description": "Short labels for what the model is especially good at, such as `Security`, shown as badges. Free text, so a new tag needs no client change.",
+        "items": {
+          "type": "string"
+        }
       }
     },
     "required": [

@@ -33,10 +33,22 @@ data class AgentConfigPatch(
     val effort: String? = null,
 )
 
+/** What a model is good for, used to group the model list. `mostCapable` is the strongest, `balanced` trades some of that for speed and cost, `fast` is fast and cheap. */
+@Serializable
+enum class ModelTier(val wire: String) {
+    @SerialName("mostCapable") MostCapable("mostCapable"),
+    @SerialName("balanced") Balanced("balanced"),
+    @SerialName("fast") Fast("fast");
+}
+
 @Serializable
 data class AgentModel(
     val id: String,
     val name: String,
+    /** Missing for a model the server doesn't know yet; clients list it under Other. */
+    val tier: ModelTier? = null,
+    /** Short labels for what the model is especially good at, such as `Security`, shown as badges. Free text, so a new tag needs no client change. */
+    val tags: List<String>? = null,
 )
 
 @Serializable
@@ -1320,6 +1332,7 @@ val serializersByTypeName: Map<String, KSerializer<*>> = mapOf(
     "ErrorInfo" to ErrorInfo.serializer(),
     "AgentConfig" to AgentConfig.serializer(),
     "AgentConfigPatch" to AgentConfigPatch.serializer(),
+    "ModelTier" to ModelTier.serializer(),
     "AgentModel" to AgentModel.serializer(),
     "AgentInfo" to AgentInfo.serializer(),
     "ProjectKind" to ProjectKind.serializer(),
