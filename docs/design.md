@@ -39,7 +39,8 @@ code.
 | `errorContainer` | `#FFDAD6` | `#93000A` |
 | `onErrorContainer` | `#410002` | `#FFDAD6` |
 
-Every client follows the system light or dark setting. There is no in-app theme switch.
+Every client follows the system light or dark setting. CSS uses `color-scheme` and `light-dark()`
+for the base palette. There is no in-app theme switch.
 
 ### Status tones
 
@@ -305,7 +306,7 @@ can't read a reset time for the others.
 
 ## Platform notes
 
-- **Web:** CSS custom properties on `:root`, with a `prefers-color-scheme: dark` block. Name them
+- **Web:** CSS custom properties on `:root`, using `light-dark()` color pairs. Name them
   after the roles in kebab case (`--primary`, `--on-primary`, `--surface-container-high`,
   `--status-waiting-accent`, `--status-waiting-container` and so on) and the radii `--radius-sm`
   (12), `--radius-md` (16), `--radius-lg` (24) and `--radius-xl` (28). A `tone-<name>` class
@@ -336,3 +337,8 @@ Background work uses the purple status tone, an hourglass in a rounded square wi
 Session lists use the latest user interaction (creation, message, answer or Run now), newest first. Streaming, tool results, agent completion and automatic scheduled runs leave the order stable.
 
 Pinned sessions appear first in each session list with a small pin beside the title. Pin and Unpin live in the row menu, sync across devices, work offline and offer Undo. Within each group, user-interaction ordering stays stable.
+
+WebSearch chips use the query as their title. Expanded results show the search mode, linked page titles with their site names, and the summary as Markdown. Links stay outside the disclosure summary so they can be selected and opened independently.
+
+Settings with a fixed set of values use native selects. The schedule session picker uses native
+radio inputs with clickable row labels and browser-provided arrow-key navigation.

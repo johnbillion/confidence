@@ -302,12 +302,18 @@ export type ReasoningEvent = {
   text: string;
 };
 
+export type SearchResult = {
+  title: string;
+  url: string;
+};
+
 export type ToolCallEvent = {
   type: "toolCall";
   itemId: string;
   /** The tool's name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as "<server>: <tool>" with underscores as spaces and the server's first word in bold. */
   name: string;
   title?: string;
+  searchMode?: string;
   input?: unknown;
 };
 
@@ -315,6 +321,7 @@ export type ToolResultEvent = {
   type: "toolResult";
   itemId: string;
   output?: string;
+  searchResults?: SearchResult[];
   isError?: boolean;
 };
 
@@ -1993,6 +2000,21 @@ export const schemaTypes: Record<string, unknown> = {
       "text"
     ]
   },
+  "SearchResult": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "title",
+      "url"
+    ]
+  },
   "ToolCallEvent": {
     "type": "object",
     "properties": {
@@ -2007,6 +2029,9 @@ export const schemaTypes: Record<string, unknown> = {
         "description": "The tool's name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as \"<server>: <tool>\" with underscores as spaces and the server's first word in bold."
       },
       "title": {
+        "type": "string"
+      },
+      "searchMode": {
         "type": "string"
       },
       "input": {
@@ -2030,6 +2055,12 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "output": {
         "type": "string"
+      },
+      "searchResults": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/SearchResult"
+        }
       },
       "isError": {
         "type": "boolean"

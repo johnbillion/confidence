@@ -1204,6 +1204,14 @@ await run('background work has a distinct row shape, explicit label and explanat
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting on background work'));
 });
 
+await run('search cards show query, mode, safe linked titles and Markdown summary outside the summary',async(t)=>{
+ await startSession('search docs');await said('search docs');const id=[...t.server.sessions.keys()][0]!;
+ t.server.emit(id,{type:'toolCall',itemId:'search',name:'WebSearch',title:'Preact hooks',searchMode:'Only preactjs.com'});
+ t.server.emit(id,{type:'toolResult',itemId:'search',output:'**Use hooks.**',searchResults:[{title:'Hooks guide',url:'https://preactjs.com/guide/v10/hooks/'},{title:'Unsafe',url:'javascript:alert(1)'}]});
+ const card=await eventually(()=>byTestId('search-results').closest('details') as HTMLDetailsElement);card.open=true;const results=byTestId('search-results');
+ const link=within(results).getByRole('link',{name:'Hooks guide'});assert.equal(link.getAttribute('href'),'https://preactjs.com/guide/v10/hooks/');assert.ok(!link.closest('summary'));assert.ok(results.textContent?.includes('Only preactjs.com'));assert.ok(results.querySelector('strong'));assert.equal(within(results).queryAllByRole('link').length,1);
+});
+
 await run('pinning a session reorders it immediately offline and Undo cancels the pin', async(t)=>{
  await startSession('pin this older session');await said('pin this older session');back();
  await startSession('newer session');await said('newer session');back();
@@ -1241,4 +1249,13 @@ await run('native chat disclosures keep their open state as content streams', as
   assert.equal(reasoning.open, true);
   assert.match(reasoning.textContent ?? '', /Considering the files carefully/);
   assert.equal(tool.classList.contains('tool-error'), true);
+});
+
+await run('enum settings use a labelled native select and save the chosen value', async (t) => {
+  fireEvent.click(await eventually(() => byTestId('open-settings')));
+  const select = await eventually(() => screen.getByRole('combobox', { name: 'Agent used for new sessions.' })) as HTMLSelectElement;
+  assert.equal(select.value, 'claude');
+  assert.deepEqual([...select.options].map((o) => o.value), ['claude', 'codex']);
+  fireEvent.change(select, { target: { value: 'codex' } });
+  await eventually(() => assert.equal(t.server.settings.get('server:defaults.agent'), 'codex'));
 });

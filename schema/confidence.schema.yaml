@@ -541,6 +541,13 @@ $defs:
       text: {type: string}
     required: [type, itemId, text]
 
+  SearchResult:
+    type: object
+    properties:
+      title: {type: string}
+      url: {type: string}
+    required: [title, url]
+
   ToolCallEvent:
     type: object
     properties:
@@ -550,6 +557,7 @@ $defs:
         type: string
         description: 'The tool''s name. An MCP tool is `mcp__<server>__<tool>` from every agent, which clients show as "<server>: <tool>" with underscores as spaces and the server''s first word in bold.'
       title: {type: string}
+      searchMode: {type: string}
       input: {x-any: true}
     required: [type, itemId, name]
 
@@ -559,6 +567,9 @@ $defs:
       type: {const: toolResult}
       itemId: {type: string}
       output: {type: string}
+      searchResults:
+        type: array
+        items: {$ref: '#/$defs/SearchResult'}
       isError: {type: boolean}
     required: [type, itemId]
 

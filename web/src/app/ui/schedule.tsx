@@ -1,7 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { Recurrence, RecurrenceUnit, Schedule, ScheduleInput, ScheduleRepeat, Session, UsageLimitHit } from '../../core/protocol.ts';
 import { Dialog } from './common.tsx';
-import { Icon } from './icons.tsx';
 
 /**
  * A schedule being picked. `unit` is absent for a single run. Weekdays use the server's numbering, 0 for Sunday.
@@ -239,17 +238,17 @@ export function ScheduleDialog(props: {
             {props.candidates.length ? (
               <div class="schedule-sessions" role="radiogroup" aria-label="Session">
                 {props.candidates.map((s) => (
-                  <button
-                    type="button"
-                    role="radio"
-                    class={`schedule-session${choice.afterSettled === s.id ? ' selected' : ''}`}
-                    aria-checked={choice.afterSettled === s.id}
-                    data-testid={`schedule-after-${s.id}`}
-                    onClick={() => set({ afterSettled: s.id })}
-                  >
-                    <Icon name={choice.afterSettled === s.id ? 'radioChecked' : 'radioUnchecked'} size={20} />
+                  <label class="schedule-session">
+                    <input
+                      type="radio"
+                      name="schedule-after-session"
+                      value={s.id}
+                      checked={choice.afterSettled === s.id}
+                      data-testid={`schedule-after-${s.id}`}
+                      onChange={() => set({ afterSettled: s.id })}
+                    />
                     <span>{s.title}</span>
-                  </button>
+                  </label>
                 ))}
               </div>
             ) : (

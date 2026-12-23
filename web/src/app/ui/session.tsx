@@ -19,6 +19,7 @@ import { DraftAttachmentRow, FileIcon, useAttachmentPicker } from './attachments
 import { ConnectionBanner, copyText, formatSize, IconButton, Menu, Note, RenameDialog, statusLabel, ToolName, TopBar, useSettleConfirm } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
+import { SearchResults } from './search-results.tsx';
 import { Markdown } from './markdown.tsx';
 import { usePlatform } from './platform.ts';
 import { sessionStatusPhrase, statusTone } from './home.tsx';
@@ -780,6 +781,12 @@ function ChatRow({ item, sessionId, server }: { item: ChatItem; sessionId: strin
         </details>
       );
     case 'tool':
+      if (item.searchResults !== undefined) return <div class="row" data-key={item.key}>
+        <details class={`tool search-card${item.isError ? ' tool-error' : ''}`} data-testid="tool">
+          <summary class="tool-head"><span class="ellipsis"><ToolName name={item.name} title={item.title} /></span></summary>
+          <SearchResults results={item.searchResults} summary={item.output ?? ''} mode={item.searchMode} />
+        </details>
+      </div>;
       return (
         <div class="row" data-key={item.key}>
           <details class={`tool${item.isError ? ' tool-error' : ''}`} data-testid="tool">

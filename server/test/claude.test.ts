@@ -209,3 +209,11 @@ test("the approval for another server's MCP tool names it readably", async () =>
   await (agent as unknown as { canUseTool(n: string, i: object, s: unknown): Promise<unknown> }).canUseTool('mcp__github__create_issue', { title: 'x' }, []);
   assert.deepEqual(titles, ['Use github: create issue?']);
 });
+
+test('WebSearch cards use query, mode and structured linked results',()=>{
+ const {host,events}=fakeHost();const agent=new ClaudeAgent(host);
+ feed(agent,{type:'assistant',message:{id:'search-message',content:[{type:'tool_use',id:'search',name:'WebSearch',input:{query:'Preact hooks',allowed_domains:['preactjs.com']}}]},parent_tool_use_id:null});
+ feed(agent,{type:'user',message:{content:[{type:'tool_result',tool_use_id:'search',content:'Links: [{"title":"Hooks","url":"https://preactjs.com/guide/v10/hooks/"}]\n**Use hooks.**'}]},parent_tool_use_id:null});
+ const call=events.find(e=>e.type==='toolCall');assert.ok(call?.type==='toolCall');assert.equal(call.title,'Preact hooks');assert.equal(call.searchMode,'Only preactjs.com');
+ const result=events.find(e=>e.type==='toolResult');assert.ok(result?.type==='toolResult');assert.equal(result.searchResults?.[0]?.title,'Hooks');assert.equal(result.output,'**Use hooks.**');
+});
