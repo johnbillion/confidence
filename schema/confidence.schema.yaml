@@ -114,6 +114,10 @@ $defs:
       resetsAt:
         type: integer
         description: When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window.
+      durationMs:
+        type: integer
+        minimum: 1
+        description: How long the window lasts, such as five hours or a week. With `resetsAt`, clients show whether usage is ahead of or behind the time gone. Absent when unknown.
       label:
         type: string
         description: Only for a window of its own for some models, such as `Opus`.
@@ -136,6 +140,32 @@ $defs:
         type: integer
         description: When the server read it, in milliseconds since the epoch.
     required: [windows, readAt]
+
+  StorageLimit:
+    type: string
+    description: "`quota` when the server user's disk quota is reached before the volume is full, else `volume`."
+    enum: [quota, volume]
+
+  StorageSpace:
+    type: object
+    description: Space used in a folder on the server, against whichever limit is reached first.
+    properties:
+      path:
+        type: string
+      usedBytes:
+        type: integer
+        minimum: 0
+        description: With a quota, what the server's user has stored on the volume. Otherwise what everyone has.
+      totalBytes:
+        type: integer
+        minimum: 0
+        description: The most that `usedBytes` can reach.
+      limit:
+        $ref: '#/$defs/StorageLimit'
+      readAt:
+        type: integer
+        description: When the server read it, in milliseconds since the epoch.
+    required: [path, usedBytes, totalBytes, limit, readAt]
 
   UsageLimitHit:
     type: object
@@ -178,7 +208,31 @@ $defs:
         type: boolean
       canFork:
         type: boolean
+      update:
+        $ref: '#/$defs/AgentUpdate'
+        description: Set while a newer version is out, being installed, or failed to install. Absent when the agent is up to date or the server can't update it.
     required: [id, name, available, models, efforts, canSteer, canFork]
+
+  AgentUpdateState:
+    type: string
+    description: "`available` means a newer version is out. `updating` means the agent's own updater is running. `failed` means the last update didn't install it; `error` says why."
+    enum: [available, updating, failed]
+
+  AgentUpdate:
+    type: object
+    description: A newer version of the agent, found by the server's hourly check.
+    properties:
+      installed:
+        type: string
+        description: The version installed on the server.
+      latest:
+        type: string
+      state:
+        $ref: '#/$defs/AgentUpdateState'
+      error:
+        type: string
+        description: Only when `state` is `failed`.
+    required: [installed, latest, state]
 
   # ---------------------------------------------------------------- projects
 
@@ -972,7 +1026,7 @@ $defs:
       type: {const: changed}
       topic:
         type: string
-        description: "`projects`, `sessions`, `settings`, `undo` or `terminals`."
+        description: "`projects`, `sessions`, `settings`, `undo`, `terminals` or `agents`."
       id: {type: string}
     required: [type, topic]
 
@@ -1061,6 +1115,19 @@ x-operations:
         home: {type: string}
       required: [serverId, serverName, version, user, home]
 
+  server.storage:
+    kind: read
+    agent: allow
+    description: Space used in the server's temporary folder, where agents keep command output. A full temporary folder makes every agent command fail.
+    input:
+      type: object
+      properties: {}
+    output:
+      type: object
+      properties:
+        temp: {$ref: '#/$defs/StorageSpace'}
+      required: [temp]
+
   server.pair:
     kind: read
     agent: allow
@@ -1099,6 +1166,24 @@ x-operations:
           type: array
           items: {$ref: '#/$defs/AgentInfo'}
       required: [agents]
+
+  agents.update:
+    kind: change
+    agent: ask
+    description: Install the newer version of an agent with the agent's own updater (`claude update`, `codex update`). Returns at once; the update runs on the server and clients get a `changed` message for `agents` when it ends. Running sessions keep their version until their agent restarts.
+    input:
+      type: object
+      properties:
+        agent:
+          type: string
+          description: Agent id, for example `claude` or `codex`.
+      required: [agent]
+    output:
+      type: object
+      properties:
+        update:
+          $ref: '#/$defs/AgentUpdate'
+          description: Absent when the agent is already up to date, for example because another device updated it.
 
   fs.list:
     kind: read

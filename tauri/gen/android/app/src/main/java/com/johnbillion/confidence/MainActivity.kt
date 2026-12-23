@@ -1,6 +1,7 @@
 package com.johnbillion.confidence
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -13,6 +14,7 @@ import com.johnbillion.confidence.device.DeviceState
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
+    setIntent(shareLink(intent))
     super.onCreate(savedInstanceState)
     val content = findViewById<View>(android.R.id.content)
     // The WebView doesn't get the system bars or the keyboard as CSS insets, so the content view is
@@ -37,11 +39,25 @@ class MainActivity : TauriActivity() {
     })
   }
 
+  // Reuse the deep-link delivery path for cold starts and an already running WebView.
+  // URLs arrive in EXTRA_TEXT too; leave the content intact for the session composer.
+  private fun shareLink(intent: Intent): Intent {
+    if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return intent
+    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: return intent
+    if (text.isBlank()) return intent
+    val uri = Uri.Builder().scheme("confidence").authority("new")
+      .appendQueryParameter("text", text).build()
+    return Intent(intent).setAction(Intent.ACTION_VIEW).setData(uri).apply {
+      removeExtra(Intent.EXTRA_TEXT)
+    }
+  }
+
   // After the process dies, a link (from a notification, say) recreates this activity with the task's
   // old intent and brings the link here, often before the deep-link plugin has loaded to hear it. Taking
   // it as the activity's intent means the plugin reads it when it loads.
   override fun onNewIntent(intent: Intent) {
-    setIntent(intent)
-    super.onNewIntent(intent)
+    val link = shareLink(intent)
+    setIntent(link)
+    super.onNewIntent(link)
   }
 }

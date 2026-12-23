@@ -676,6 +676,7 @@ button.filter-chip:hover {
 .usage-ring svg { display: block; width: 100%; height: 100%; fill: none; stroke-width: 3; }
 .usage-track { stroke: var(--outline-variant); }
 .usage-progress { stroke: var(--usage-brand); }
+.usage-pace { stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .usage-percent {
   position: absolute;
   inset: 0;
@@ -703,6 +704,42 @@ button.filter-chip:hover {
   margin: 0;
   padding: 0 8px 6px 8px;
   list-style: none;
+}
+
+.agent-update {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-container-high);
+  color: var(--on-surface-variant);
+  font-size: 0.75rem;
+}
+
+.agent-update-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.agent-update-title {
+  font-weight: 600;
+}
+
+.agent-update-detail {
+  overflow-wrap: anywhere;
+}
+
+.agent-update.agent-update-failed {
+  background: var(--error-container);
+  color: var(--on-error-container);
+}
+
+.agent-update.agent-update-failed .text-button {
+  color: var(--on-error-container);
 }
 
 .segmented {

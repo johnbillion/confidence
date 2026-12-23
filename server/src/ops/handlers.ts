@@ -15,6 +15,7 @@ import { SERVER_VERSION } from '../config.ts';
 import { pairing, sessionLink } from '../pairing.ts';
 import { findProjectIcon, readProjectIcon } from '../project-icon.ts';
 import { qrText } from '../qr.ts';
+import { readStorage } from '../storage.ts';
 import type { App } from '../app.ts';
 
 const run = promisify(execFile);
@@ -172,12 +173,19 @@ export const handlers: Handlers = {
     output: { serverId: app.serverId, serverName: app.settings.get<string>('server.name') || app.config.serverName, version: SERVER_VERSION, user: app.ownerLogin, home: app.config.home },
   }),
 
+  'server.storage': async () => ({ output: { temp: await readStorage() } }),
+
   'server.pair': async ({ url }, { app }) => {
     const p = await pairing(app, url);
     return { output: { ...p, qr: qrText(p.link) } };
   },
 
   'agents.list': async ({}, { app }) => ({ output: { agents: await app.agentInfos() } }),
+
+  'agents.update': ({ agent }, { app }) => {
+    const update = app.updates.update(agent);
+    return { output: update ? { update } : {} };
+  },
 
   'fs.list': ({ path, showHidden }, { app }) => {
     const dir = requireDir(path ?? app.config.home);

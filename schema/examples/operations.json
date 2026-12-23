@@ -2,11 +2,16 @@
   "ServerInfoInput": [{}],
   "ServerInfoOutput": [{"serverId": "srv-1", "serverName": "ralph", "version": "0.1.0", "user": "me@example.com", "home": "/home/me"}],
 
+  "ServerStorageInput": [{}],
+  "ServerStorageOutput": [{"temp": {"path": "/tmp", "usedBytes": 6012954214, "totalBytes": 6436368384, "limit": "quota", "readAt": 1}}, {"temp": {"path": "/tmp", "usedBytes": 14065664, "totalBytes": 8045461504, "limit": "volume", "readAt": 1}}],
+
   "ServerPairInput": [{}, {"url": "https://ralph.tail1234.ts.net:7443"}],
   "ServerPairOutput": [{"link": "confidence://pair?v=1&url=https%3A%2F%2Fralph.tail1234.ts.net&name=ralph&id=srv-1", "url": "https://ralph.tail1234.ts.net", "serverId": "srv-1", "serverName": "ralph", "qr": "█▀▀▀▀▀█\n█ ███ █\n"}],
 
   "AgentsListInput": [{}],
   "AgentsListOutput": [{"agents": [{"id": "codex", "name": "Codex", "available": true, "models": [{"id": "gpt-6", "name": "gpt-6"}], "efforts": ["low", "medium", "high"], "canSteer": true, "canFork": true}]}],
+  "AgentsUpdateInput": [{"agent": "codex"}],
+  "AgentsUpdateOutput": [{"update": {"installed": "0.178.0", "latest": "0.180.0", "state": "updating"}}, {}],
 
   "FsListInput": [{}, {"path": "/home/me/code", "showHidden": true}],
   "FsListOutput": [{"path": "/home/me", "parent": "/home", "home": "/home/me", "entries": [{"name": "code", "path": "/home/me/code", "isDir": true}]}],

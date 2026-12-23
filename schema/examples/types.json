@@ -18,12 +18,17 @@
     {"id": "gpt-7-preview", "name": "GPT-7 Preview"}
   ],
   "AgentUsageWindow": [
-    {"period": "periodic", "percent": 42, "resetsAt": 1766199600000},
-    {"period": "weekly", "percent": 23, "resetsAt": 1766534400000, "label": "Opus", "models": ["claude-opus-5-5"]},
+    {"period": "periodic", "percent": 42, "resetsAt": 1766199600000, "durationMs": 18000000},
+    {"period": "weekly", "percent": 23, "resetsAt": 1766534400000, "durationMs": 604800000, "label": "Opus", "models": ["claude-opus-5-5"]},
     {"period": "weekly", "percent": 0}
   ],
   "AgentUsage": [
     {"windows": [{"period": "periodic", "percent": 42, "resetsAt": 1766199600000}, {"period": "weekly", "percent": 18, "resetsAt": 1766534400000}], "readAt": 1766192400000}
+  ],
+  "StorageLimit": ["quota", "volume"],
+  "StorageSpace": [
+    {"path": "/tmp", "usedBytes": 6012954214, "totalBytes": 6436368384, "limit": "quota", "readAt": 1766192400000},
+    {"path": "/tmp", "usedBytes": 14065664, "totalBytes": 8045461504, "limit": "volume", "readAt": 1766192400000}
   ],
   "UsageLimitHit": [
     {"period": "periodic", "resetsAt": 1766199600000},
@@ -49,8 +54,14 @@
       "usage": {"windows": [{"period": "weekly", "percent": 5, "resetsAt": 1766534400000}], "readAt": 1766192400000},
       "efforts": ["low", "medium", "high"],
       "canSteer": true,
-      "canFork": true
+      "canFork": true,
+      "update": {"installed": "0.178.0", "latest": "0.180.0", "state": "available"}
     }
+  ],
+  "AgentUpdateState": ["available", "updating", "failed"],
+  "AgentUpdate": [
+    {"installed": "2.1.353", "latest": "2.1.357", "state": "available"},
+    {"installed": "0.178.0", "latest": "0.180.0", "state": "failed", "error": "codex update exited with status 1: permission denied"}
   ],
   "ProjectKind": ["project", "home"],
   "ProjectIconInfo": [{"hash": "3f2a9c01b7d4e865", "mimeType": "image/png"}],

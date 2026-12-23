@@ -1,4 +1,4 @@
-import type { AgentInfo, AgentUsageWindow, UsageLimitHit, UsagePeriod } from './protocol.ts';
+import type { AgentInfo, AgentUsageWindow, StorageSpace, UsageLimitHit, UsagePeriod } from './protocol.ts';
 
 /** A window close enough to its limit to call out. */
 export const NEAR_LIMIT = 90;
@@ -15,16 +15,63 @@ export function modelWindow(a: AgentInfo, modelId: string): AgentUsageWindow | u
 
 export const percent = (n: number) => `${Math.round(n)}%`;
 
-/** "42% session", "18% week": the account-wide figures, in that order, for those reported. */
+/** What is left of a window, 0 to 100. */
+export const left = (w: AgentUsageWindow) => Math.min(100, Math.max(0, 100 - w.percent));
+
+/** "58% session left", "82% week left": the account-wide figures, in that order, for those reported. */
 export function accountUsage(a: AgentInfo): string[] {
   const session = accountWindow(a, 'periodic');
   const week = accountWindow(a, 'weekly');
-  return [session ? `${percent(session.percent)} session` : '', week ? `${percent(week.percent)} week` : ''].filter(Boolean);
+  return [session ? `${percent(left(session))} session left` : '', week ? `${percent(left(week))} week left` : ''].filter(Boolean);
+}
+
+/** Usage this far from the time gone still counts as on pace. */
+export const PACE_SLACK = 5;
+
+export type PaceState = 'on' | 'under' | 'over';
+
+export interface Pace {
+  /** What would be left if usage kept step with the time gone, 0 to 100. */
+  expectedLeft: number;
+  state: PaceState;
+}
+
+/**
+ * Usage against the time gone in its window: half way through the week with 80% used is over
+ * pace. Unknown without both the window's length and its reset time.
+ */
+export function pace(w: AgentUsageWindow, now: number): Pace | undefined {
+  if (w.resetsAt === undefined || !w.durationMs) return undefined;
+  const gone = Math.min(100, Math.max(0, (1 - (w.resetsAt - now) / w.durationMs) * 100));
+  const ahead = w.percent - gone;
+  return { expectedLeft: 100 - gone, state: Math.abs(ahead) <= PACE_SLACK ? 'on' : ahead > 0 ? 'over' : 'under' };
+}
+
+export function paceName(state: PaceState): string {
+  return state === 'on' ? 'On pace' : state === 'over' ? 'Over pace' : 'Under pace';
 }
 
 export function usageLevel(windows: AgentUsageWindow[]): 'full' | 'near' | 'ok' {
-  const top = Math.max(0, ...windows.map((w) => w.percent));
-  return top >= 100 ? 'full' : top >= NEAR_LIMIT ? 'near' : 'ok';
+  return percentLevel(Math.max(0, ...windows.map((w) => w.percent)));
+}
+
+export function percentLevel(p: number): 'full' | 'near' | 'ok' {
+  return p >= 100 ? 'full' : p >= NEAR_LIMIT ? 'near' : 'ok';
+}
+
+export function storagePercent(s: StorageSpace): number {
+  return s.totalBytes > 0 ? (s.usedBytes / s.totalBytes) * 100 : 100;
+}
+
+/** "5.6 GB", in binary units to match `df -h`. */
+export function bytes(n: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${i === 0 ? n : n.toFixed(1)} ${units[i]}`;
 }
 
 /** "Session", "Week", or "Opus week" for a window of its own for some models. */

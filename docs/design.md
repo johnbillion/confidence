@@ -195,9 +195,9 @@ agent options are never inside or attached to the message box.
 In the agent options dropdown, Model lists every available agent's models under an agent heading,
 in the order supplied by that agent. Selecting a model selects its agent too. Each group starts
 with Default (resolved model name); the toolbar also shows that name when the default is selected.
-Account usage appears once in the agent heading as “42% session · 18% week”, when reported.
-A model with a limit of its own, such as Claude's Opus weekly limit, shows that percentage as a
-badge ("23% week") alongside any specialty tags.
+Account usage appears once in the agent heading as “58% session left · 82% week left”, when
+reported. A model with a limit of its own, such as Claude's Opus weekly limit, shows what is left
+as a badge ("77% week left") alongside any specialty tags.
 Effort follows the model list and applies to the selected agent. Agents without a model list still
 have a Default choice. Unknown defaults are labelled Default until the agent reports a name.
 
@@ -267,10 +267,17 @@ Connection and version banners run full width under the top bar, as today:
 ### Usage bar
 
 One small disclosure per agent shows its SemiBold name and one 44 px circular usage ring per
-reported account window (Session, then Week). A 3 px arc starts at twelve o'clock and fills
-clockwise with the percentage used, clamped to 0–100 for drawing. The percentage remains
-visible inside in 12 px tabular figures, with an 11 px window label below. If only model
-windows are reported, show the fullest window with its label.
+reported account window (Session, then Week). Figures count down: a 3 px arc starts at twelve
+o'clock and runs clockwise for the percentage left, clamped to 0–100, so it shrinks back
+towards twelve as the window is used. The percentage left is inside in 12 px tabular figures,
+with an 11 px window label below. If only model windows are reported, show the fullest window
+with its label.
+
+When the window's length and reset time are known, a 2 px round-capped tick in the entry's
+text colour crosses the ring at what would be left if usage kept step with the time gone. An
+arc that stops short of the tick is over pace; one that runs past it is under pace. Within 5
+points of the tick is on pace. The label and the opened detail say "On pace", "Under pace" or
+"Over pace".
 
 The Claude brand role is rusty orange (#C15F3C light, #E49B7E dark); the Codex role is black
 (#000000 light, #FFFFFF dark). Other agents use primary. Tracks use outlineVariant. These
@@ -278,8 +285,22 @@ brand roles remain fixed when Android supplies dynamic base colours. Entries use
 shape, surfaceContainerHigh and onSurfaceVariant text. Tapping or keyboard activation opens
 every window with reset times, including model windows; hovering shows the same tooltip.
 At 90% the entry uses the waiting container tone, and at 100% errorContainer and
-onErrorContainer, preserving brand arcs. Agents without usage have no entry. With none, the
-bar is gone.
+onErrorContainer, preserving brand arcs. Agents without usage have no entry.
+
+After the agents, a "Temp" entry shows the server's temporary folder with one ring labelled
+"Quota" when the user's disk quota is the limit, or "Disk" when free space on the volume is.
+Like agent usage it counts down: the arc and figure show the percentage free. It uses primary
+for the arc, has no pace tick, and takes the same 90% and 100% tones from the space used.
+Opening it shows "/tmp: 0.4 GB free of 6.0 GB" and which limit applies. With no agent usage, no update and no storage read
+yet, the bar is gone.
+
+When the server has found a newer agent version, a full-width row per agent sits above the
+usage entries, with the same shape, colours and type size: "Codex 0.180.0 is available" in
+SemiBold, "Installed: 0.178.0" under it, and an Update text button on the right. While it
+installs, the row says "Updating Codex to 0.180.0…" with no button. A failed update uses
+errorContainer and onErrorContainer, says "Codex 0.180.0 didn’t install" with the reason under
+it, and the button reads "Try again". The button is disabled while the server isn't connected.
+With an update and no usage, the bar shows just the update.
 
 In the wide layout the bar sits at the bottom of the sidebar, above a 1 `outlineVariant` line.
 On narrow screens, including the phone app, it is the last thing in the home screen's list,

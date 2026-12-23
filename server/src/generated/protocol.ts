@@ -56,6 +56,8 @@ export type AgentUsageWindow = {
   percent: number;
   /** When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window. */
   resetsAt?: number;
+  /** How long the window lasts, such as five hours or a week. With `resetsAt`, clients show whether usage is ahead of or behind the time gone. Absent when unknown. */
+  durationMs?: number;
   /** Only for a window of its own for some models, such as `Opus`. */
   label?: string;
   /** Only for a window of its own for some models. The ids of the models it applies to. Absent for a window that covers the whole account. */
@@ -65,6 +67,21 @@ export type AgentUsageWindow = {
 /** The agent's account usage, read from the agent without starting a model turn. */
 export type AgentUsage = {
   windows: AgentUsageWindow[];
+  /** When the server read it, in milliseconds since the epoch. */
+  readAt: number;
+};
+
+/** `quota` when the server user's disk quota is reached before the volume is full, else `volume`. */
+export type StorageLimit = "quota" | "volume";
+
+/** Space used in a folder on the server, against whichever limit is reached first. */
+export type StorageSpace = {
+  path: string;
+  /** With a quota, what the server's user has stored on the volume. Otherwise what everyone has. */
+  usedBytes: number;
+  /** The most that `usedBytes` can reach. */
+  totalBytes: number;
+  limit: StorageLimit;
   /** When the server read it, in milliseconds since the epoch. */
   readAt: number;
 };
@@ -91,6 +108,21 @@ export type AgentInfo = {
   efforts: string[];
   canSteer: boolean;
   canFork: boolean;
+  /** Set while a newer version is out, being installed, or failed to install. Absent when the agent is up to date or the server can't update it. */
+  update?: AgentUpdate;
+};
+
+/** `available` means a newer version is out. `updating` means the agent's own updater is running. `failed` means the last update didn't install it; `error` says why. */
+export type AgentUpdateState = "available" | "updating" | "failed";
+
+/** A newer version of the agent, found by the server's hourly check. */
+export type AgentUpdate = {
+  /** The version installed on the server. */
+  installed: string;
+  latest: string;
+  state: AgentUpdateState;
+  /** Only when `state` is `failed`. */
+  error?: string;
 };
 
 /** `home` is the shared folder used by sessions with no project. */
@@ -580,7 +612,7 @@ export type PongMessage = {
 /** Tells clients a list changed so they can refetch it. */
 export type ChangedMessage = {
   type: "changed";
-  /** `projects`, `sessions`, `settings`, `undo` or `terminals`. */
+  /** `projects`, `sessions`, `settings`, `undo`, `terminals` or `agents`. */
   topic: string;
   id?: string;
 };
@@ -628,6 +660,12 @@ export type ServerInfoOutput = {
   home: string;
 };
 
+export type ServerStorageInput = Record<string, never>;
+
+export type ServerStorageOutput = {
+  temp: StorageSpace;
+};
+
 export type ServerPairInput = {
   /** The server's https address. Default is the address `tailscale serve` publishes for this server. */
   url?: string;
@@ -647,6 +685,16 @@ export type AgentsListInput = Record<string, never>;
 
 export type AgentsListOutput = {
   agents: AgentInfo[];
+};
+
+export type AgentsUpdateInput = {
+  /** Agent id, for example `claude` or `codex`. */
+  agent: string;
+};
+
+export type AgentsUpdateOutput = {
+  /** Absent when the agent is already up to date, for example because another device updated it. */
+  update?: AgentUpdate;
 };
 
 export type FsListInput = {
@@ -1094,8 +1142,10 @@ export type AgentPolicy = "allow" | "ask" | "deny";
 
 export interface OperationMap {
   "server.info": { input: ServerInfoInput; output: ServerInfoOutput };
+  "server.storage": { input: ServerStorageInput; output: ServerStorageOutput };
   "server.pair": { input: ServerPairInput; output: ServerPairOutput };
   "agents.list": { input: AgentsListInput; output: AgentsListOutput };
+  "agents.update": { input: AgentsUpdateInput; output: AgentsUpdateOutput };
   "fs.list": { input: FsListInput; output: FsListOutput };
   "projects.list": { input: ProjectsListInput; output: ProjectsListOutput };
   "projects.icon": { input: ProjectsIconInput; output: ProjectsIconOutput };
@@ -1159,8 +1209,10 @@ export interface OperationSpec {
 
 export const operations: Record<OperationName, OperationSpec> = {
   "server.info": {"name":"server.info","kind":"read","agent":"allow","setting":false,"description":"Server name, version and the signed-in Tailscale user.","inputType":"ServerInfoInput","outputType":"ServerInfoOutput"},
+  "server.storage": {"name":"server.storage","kind":"read","agent":"allow","setting":false,"description":"Space used in the server's temporary folder, where agents keep command output. A full temporary folder makes every agent command fail.","inputType":"ServerStorageInput","outputType":"ServerStorageOutput"},
   "server.pair": {"name":"server.pair","kind":"read","agent":"allow","setting":false,"description":"The link a phone opens or scans to pair with this server, and its QR code. The link is not secret; Tailscale still checks every connection.","inputType":"ServerPairInput","outputType":"ServerPairOutput"},
   "agents.list": {"name":"agents.list","kind":"read","agent":"allow","setting":false,"description":"Agents this server can run, with their models and effort levels.","inputType":"AgentsListInput","outputType":"AgentsListOutput"},
+  "agents.update": {"name":"agents.update","kind":"change","agent":"ask","setting":false,"description":"Install the newer version of an agent with the agent's own updater (`claude update`, `codex update`). Returns at once; the update runs on the server and clients get a `changed` message for `agents` when it ends. Running sessions keep their version until their agent restarts.","inputType":"AgentsUpdateInput","outputType":"AgentsUpdateOutput"},
   "fs.list": {"name":"fs.list","kind":"read","agent":"allow","setting":false,"description":"List folders on the server, for the folder picker. Starts in the home folder.","inputType":"FsListInput","outputType":"FsListOutput"},
   "projects.list": {"name":"projects.list","kind":"read","agent":"allow","setting":false,"description":"List projects, including \"No project\". Trashed projects are listed only when asked.","inputType":"ProjectsListInput","outputType":"ProjectsListOutput"},
   "projects.icon": {"name":"projects.icon","kind":"read","agent":"allow","setting":false,"description":"Get a project's icon, base64 encoded. Fails with not_found when the project has none.","inputType":"ProjectsIconInput","outputType":"ProjectsIconOutput"},
@@ -1361,6 +1413,11 @@ export const schemaTypes: Record<string, unknown> = {
         "type": "integer",
         "description": "When the window resets, in milliseconds since the epoch. Absent when the agent didn't report it, such as for an unused window."
       },
+      "durationMs": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "How long the window lasts, such as five hours or a week. With `resetsAt`, clients show whether usage is ahead of or behind the time gone. Absent when unknown."
+      },
       "label": {
         "type": "string",
         "description": "Only for a window of its own for some models, such as `Opus`."
@@ -1395,6 +1452,47 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "windows",
+      "readAt"
+    ]
+  },
+  "StorageLimit": {
+    "type": "string",
+    "description": "`quota` when the server user's disk quota is reached before the volume is full, else `volume`.",
+    "enum": [
+      "quota",
+      "volume"
+    ]
+  },
+  "StorageSpace": {
+    "type": "object",
+    "description": "Space used in a folder on the server, against whichever limit is reached first.",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "usedBytes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "With a quota, what the server's user has stored on the volume. Otherwise what everyone has."
+      },
+      "totalBytes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "The most that `usedBytes` can reach."
+      },
+      "limit": {
+        "$ref": "#/$defs/StorageLimit"
+      },
+      "readAt": {
+        "type": "integer",
+        "description": "When the server read it, in milliseconds since the epoch."
+      }
+    },
+    "required": [
+      "path",
+      "usedBytes",
+      "totalBytes",
+      "limit",
       "readAt"
     ]
   },
@@ -1453,6 +1551,10 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "canFork": {
         "type": "boolean"
+      },
+      "update": {
+        "$ref": "#/$defs/AgentUpdate",
+        "description": "Set while a newer version is out, being installed, or failed to install. Absent when the agent is up to date or the server can't update it."
       }
     },
     "required": [
@@ -1463,6 +1565,40 @@ export const schemaTypes: Record<string, unknown> = {
       "efforts",
       "canSteer",
       "canFork"
+    ]
+  },
+  "AgentUpdateState": {
+    "type": "string",
+    "description": "`available` means a newer version is out. `updating` means the agent's own updater is running. `failed` means the last update didn't install it; `error` says why.",
+    "enum": [
+      "available",
+      "updating",
+      "failed"
+    ]
+  },
+  "AgentUpdate": {
+    "type": "object",
+    "description": "A newer version of the agent, found by the server's hourly check.",
+    "properties": {
+      "installed": {
+        "type": "string",
+        "description": "The version installed on the server."
+      },
+      "latest": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/$defs/AgentUpdateState"
+      },
+      "error": {
+        "type": "string",
+        "description": "Only when `state` is `failed`."
+      }
+    },
+    "required": [
+      "installed",
+      "latest",
+      "state"
     ]
   },
   "ProjectKind": {
@@ -3035,7 +3171,7 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "topic": {
         "type": "string",
-        "description": "`projects`, `sessions`, `settings`, `undo` or `terminals`."
+        "description": "`projects`, `sessions`, `settings`, `undo`, `terminals` or `agents`."
       },
       "id": {
         "type": "string"
@@ -3206,6 +3342,21 @@ export const schemaTypes: Record<string, unknown> = {
       "home"
     ]
   },
+  "ServerStorageInput": {
+    "type": "object",
+    "properties": {}
+  },
+  "ServerStorageOutput": {
+    "type": "object",
+    "properties": {
+      "temp": {
+        "$ref": "#/$defs/StorageSpace"
+      }
+    },
+    "required": [
+      "temp"
+    ]
+  },
   "ServerPairInput": {
     "type": "object",
     "properties": {
@@ -3261,6 +3412,27 @@ export const schemaTypes: Record<string, unknown> = {
     "required": [
       "agents"
     ]
+  },
+  "AgentsUpdateInput": {
+    "type": "object",
+    "properties": {
+      "agent": {
+        "type": "string",
+        "description": "Agent id, for example `claude` or `codex`."
+      }
+    },
+    "required": [
+      "agent"
+    ]
+  },
+  "AgentsUpdateOutput": {
+    "type": "object",
+    "properties": {
+      "update": {
+        "$ref": "#/$defs/AgentUpdate",
+        "description": "Absent when the agent is already up to date, for example because another device updated it."
+      }
+    }
   },
   "FsListInput": {
     "type": "object",

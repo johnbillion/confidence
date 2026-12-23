@@ -7,7 +7,7 @@ import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, webAppU
 import { modelGroups } from '../src/core/model-groups.ts';
 import { Network } from '../src/core/platform.ts';
 import { PROTOCOL_VERSION, type AgentInfo, type AgentUsageWindow, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
-import { accountUsage, modelWindow, resumePeriod, usageLevel, windowName } from '../src/core/usage.ts';
+import { accountUsage, left, modelWindow, pace, paceName, resumePeriod, usageLevel, windowName } from '../src/core/usage.ts';
 import { buildSessionView } from '../src/core/session-view.ts';
 import { openLink } from '../src/app/native.ts';
 import { InMemoryCache, InMemoryOutbox, type OutboxItem, type OutboxStatus } from '../src/core/stores.ts';
@@ -261,15 +261,16 @@ test('app links: a session link opens the session, confidence://new a new sessio
   const target = {
     pair: (t: string) => seen.push(`pair ${t}`),
     openSession: (s: string, id: string) => seen.push(`open ${s} ${id}`),
-    newSession: () => seen.push('new'),
+    newSession: (text?: string) => seen.push(text === undefined ? 'new' : `new ${text}`),
   };
   const pairLink = 'confidence://pair?v=1&url=https%3A%2F%2Fbox.t.ts.net&name=box&id=srv-abc';
   openLink('confidence://session?server=srv-abc&id=s-1', target);
   openLink(pairLink, target);
   openLink('confidence://new', target);
+  openLink('confidence://new?text=' + encodeURIComponent('A URL https://example.com/?a=1&b=2\nMore + # text'), target);
   openLink('confidence://pair?v=1', target);
   openLink('https://example.com', target);
-  assert.deepEqual(seen, ['open srv-abc s-1', `pair ${pairLink}`, 'new']);
+  assert.deepEqual(seen, ['open srv-abc s-1', `pair ${pairLink}`, 'new', 'new A URL https://example.com/?a=1&b=2\nMore + # text']);
 });
 
 test('session view: a usage limit shows until the next turn starts, and only on a failed turn', () => {
@@ -285,11 +286,29 @@ test('session view: a usage limit shows until the next turn starts, and only on 
   assert.equal(buildSessionView(completed, [], 's-1').usageLimit, undefined);
 });
 
+test('usage pace compares what is used with the time gone in the window', () => {
+  const week = 168 * 3_600_000;
+  // Half way through the week.
+  const w = (percent: number): AgentUsageWindow => ({ period: 'weekly', percent, resetsAt: week / 2, durationMs: week });
+  assert.deepEqual(pace(w(80), 0), { expectedLeft: 50, state: 'over' });
+  assert.deepEqual(pace(w(20), 0), { expectedLeft: 50, state: 'under' });
+  assert.equal(pace(w(54), 0)!.state, 'on');
+  assert.equal(pace(w(46), 0)!.state, 'on');
+  assert.equal(left(w(80)), 20);
+  assert.equal(left(w(130)), 0);
+  // A reset time already passed, or further away than the window is long, is clamped.
+  assert.equal(pace(w(0), week)!.expectedLeft, 0);
+  assert.equal(pace(w(0), -week)!.expectedLeft, 100);
+  assert.equal(pace({ period: 'weekly', percent: 10, durationMs: week }, 0), undefined);
+  assert.equal(pace({ period: 'weekly', percent: 10, resetsAt: 1 }, 0), undefined);
+  assert.equal(paceName('over'), 'Over pace');
+});
+
 test('usage: account and model windows, and which reset to resume at', () => {
   const agent = (windows: AgentUsageWindow[]): AgentInfo => ({ id: 'a', name: 'A', available: true, models: [], efforts: [], canSteer: true, canFork: true, usage: { windows, readAt: 0 } });
   const opus = { period: 'weekly' as const, percent: 100, label: 'Opus', models: ['opus'] };
   const a = agent([{ period: 'periodic', percent: 41.6 }, { period: 'weekly', percent: 100 }, opus]);
-  assert.deepEqual(accountUsage(a), ['42% session', '100% week']);
+  assert.deepEqual(accountUsage(a), ['58% session left', '0% week left']);
   assert.equal(modelWindow(a, 'opus'), opus);
   assert.equal(modelWindow(a, 'sonnet'), undefined);
   assert.equal(usageLevel(a.usage!.windows), 'full');

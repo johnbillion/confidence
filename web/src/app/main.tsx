@@ -84,7 +84,7 @@ void hub.start().then(() => {
   void native.watchLinks({
     pair: (text) => hub.offerPair(text),
     openSession,
-    newSession: () => router.open(screenPath({ name: 'newSession' })),
+    newSession: (text) => router.open(screenPath({ name: 'newSession', ...(text ? { initialText: text, draftId: crypto.randomUUID() } : {}) })),
   });
 });
 render(<App hub={hub} router={router} platform={platform} />, document.getElementById('app')!);

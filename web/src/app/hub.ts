@@ -13,11 +13,13 @@ import type {
   ResultMessage,
   ScheduleInput,
   ServerMessage,
+  ServerStorageOutput,
   Session,
   SessionsAttachmentOutput,
   SessionsFileOutput,
   SettingEntry,
   SettingsListOutput,
+  StorageSpace,
   StoredEvent,
   WelcomeMessage,
 } from '../core/protocol.ts';
@@ -207,6 +209,10 @@ export function parseJson<T>(raw: string | undefined): T | null {
 
 export function cachedAgents(state: AppState, serverKey: string): AgentInfo[] {
   return parseJson<AgentsListOutput>(state.prefs.get(`agents:${serverKey}`))?.agents ?? [];
+}
+
+export function cachedTempStorage(state: AppState, serverKey: string): StorageSpace | null {
+  return parseJson<StorageSpace>(state.prefs.get(`storage:${serverKey}`));
 }
 
 export function cachedSettings(state: AppState, serverKey: string): SettingEntry[] {
@@ -414,6 +420,7 @@ export class Hub {
       onUndoOffer: (offer) => this.undoListeners.forEach((l) => l({ serverKey: row.key, offer })),
       onTopicChanged: (topic) => {
         if (topic === 'settings') this.refreshSettingsNow(row.key);
+        if (topic === 'agents') this.refreshAgents(row.key);
         this.topicListeners.forEach((l) => l(topic));
       },
       onTerminal: (message) => this.terminalListeners.forEach((l) => l({ serverKey: row.key, message })),
@@ -445,6 +452,12 @@ export class Hub {
   refreshAgents(key: string) {
     this.engines.get(key)?.request('agents.list', {}, (r) => {
       if (r.ok && r.output) this.setPref(`agents:${key}`, JSON.stringify(r.output));
+    });
+  }
+
+  refreshStorage(key: string) {
+    this.engines.get(key)?.request('server.storage', {}, (r) => {
+      if (r.ok && r.output) this.setPref(`storage:${key}`, JSON.stringify((r.output as ServerStorageOutput).temp));
     });
   }
 
