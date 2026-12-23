@@ -76,7 +76,7 @@ await run('an unsent new session is kept as a draft', async (t) => {
   fireEvent.click(byTestId('new-session'));
   type('message-input', 'half a thought');
   back();
-  await eventually(() => screen.getByText(/Draft/));
+  await eventually(() => screen.getAllByText(/Draft/)[0]!);
   fireEvent.click(screen.getByText('half a thought'));
   await eventually(() => assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, 'half a thought'));
   fireEvent.click(byTestId('send'));
@@ -658,7 +658,7 @@ await run('a picked schedule is kept in the draft', async (t) => {
   fireEvent.click(byTestId('schedule-save'));
   await eventually(() => gone('schedule-dialog'));
   back();
-  await eventually(() => screen.getByText(/Draft/));
+  await eventually(() => screen.getAllByText(/Draft/)[0]!);
   fireEvent.click(screen.getByText('nightly report'));
   await eventually(() => assert.match(byTestId('schedule-picker').textContent ?? '', /^Tomorrow, /));
   fireEvent.click(byTestId('send'));
@@ -820,7 +820,7 @@ await run('schedule a new session to start when another is settled', async (t) =
 await run('a schedule that waits for a session is kept in the draft', async (t) => {
   const first = await pickAfterSettled(t, 'after the first');
   back();
-  await eventually(() => screen.getByText(/Draft/));
+  await eventually(() => screen.getAllByText(/Draft/)[0]!);
   fireEvent.click(screen.getByText('after the first'));
   await eventually(() => assert.equal(byTestId('schedule-picker').textContent, 'When "first" is settled'));
   fireEvent.click(byTestId('send'));
@@ -1051,4 +1051,39 @@ await run('no notification for the session on screen', async (t) => {
   await eventually(() => byTestId('option-allow'));
   await settle(200);
   assert.deepEqual(t.notifier.shown, []);
+});
+
+await run('draft rows show Draft instead of a date and offer confirmed Discard', async (t) => {
+  await home(t);
+  fireEvent.click(byTestId('new-session'));
+  type('message-input', 'draft to discard');
+  back();
+  const row = await eventually(() => byTestId('session-row'));
+  assert.ok(row.querySelector('.session-sub')?.textContent?.includes('Draft'));
+  assert.ok(!row.querySelector('.session-sub')?.textContent?.includes('ago'));
+  fireEvent.click(byTestId('row-menu'));
+  await eventually(() => byTestId('row-discard-draft'));
+  gone('row-new-session');
+  fireEvent.click(byTestId('row-discard-draft'));
+  fireEvent.click(await eventually(() => screen.getByRole('button', { name: /^Cancel$/ })));
+  await eventually(() => gone('discard-draft-confirm'));
+  byTestId('session-row');
+  fireEvent.click(byTestId('row-menu'));
+  fireEvent.click(await eventually(() => byTestId('row-discard-draft')));
+  fireEvent.click(await eventually(() => byTestId('confirm-discard-draft')));
+  await eventually(() => gone('session-row'));
+  assert.equal(t.server.sessions.size, 0);
+});
+
+await run('an existing session row shows unsent text and attachment drafts', async (t) => {
+  await startSession('existing session');
+  await said('existing session');
+  const id = [...t.server.sessions.keys()][0]!;
+  type('message-input', 'still writing');
+  back();
+  await eventually(() => assert.ok(byTestId('session-row').querySelector('.session-sub')?.textContent?.includes('Draft')));
+  t.hub.saveMessageDraft('fake', id, '', [{ id: 'f', name: 'image.png', mimeType: 'image/png', size: 1 }]);
+  await eventually(() => assert.ok(byTestId('session-row').querySelector('.session-sub')?.textContent?.includes('Draft')));
+  t.hub.saveMessageDraft('fake', id, '');
+  await eventually(() => assert.ok(!byTestId('session-row').querySelector('.session-sub')?.textContent?.includes('Draft')));
 });
