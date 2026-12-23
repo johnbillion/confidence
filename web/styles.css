@@ -364,6 +364,36 @@ h2 {
   color: var(--primary);
 }
 
+.filled-button:hover:not(:disabled),
+.send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--on-primary) 8%, var(--primary));
+}
+
+.outlined-button:hover:not(:disabled),
+.toast-undo:hover {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+button.chip:hover:not(.selected) {
+  background: color-mix(in srgb, var(--on-surface) 8%, var(--surface-container-lowest));
+}
+
+button.chip.selected:hover {
+  background: color-mix(in srgb, var(--on-surface) 8%, var(--primary-container));
+}
+
+.jump:hover {
+  background: color-mix(in srgb, var(--on-surface) 8%, var(--surface-container-high));
+}
+
+.chip-remove {
+  border-radius: 50%;
+}
+
+.chip-remove:hover {
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+}
+
 .button-row {
   display: flex;
   flex-wrap: wrap;
