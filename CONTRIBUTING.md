@@ -161,6 +161,8 @@ the repo's TypeScript with no bundler.
 npm run build -w web       # builds web/dist, which the server serves at /
 npm run typecheck -w web
 npm test -w web            # sync core, shared scenarios and the screens
+npx playwright install chromium
+npm run test:indexeddb -w web  # persistence against Chromium’s real IndexedDB
 ```
 
 The server serves `web/dist`. Rebuild after a change and reload the page. Every request has the

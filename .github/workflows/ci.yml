@@ -38,6 +38,10 @@ jobs:
         run: npm run typecheck
       - name: Build the web app
         run: npm run build
+      - name: Install Chromium for IndexedDB tests
+        run: npx playwright install --with-deps chromium
+      - name: Test real IndexedDB persistence
+        run: npm run test:indexeddb -w web
       - name: Server and web app tests
         run: npm test
 
