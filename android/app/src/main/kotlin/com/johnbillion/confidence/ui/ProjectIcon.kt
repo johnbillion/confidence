@@ -39,10 +39,10 @@ private val loading = mutableSetOf<String>()
 
 /**
  * The icon the server found in the project folder, cached on the device by its hash. Shows
- * [fallback] (a folder by default) while there is none, or nothing when [fallback] is false.
+ * [placeholder] while there is none, else [fallback] (a folder by default), or nothing when [fallback] is false.
  */
 @Composable
-fun ProjectIcon(project: Project?, size: Dp, modifier: Modifier = Modifier, fallback: Boolean = true) {
+fun ProjectIcon(project: Project?, size: Dp, modifier: Modifier = Modifier, fallback: Boolean = true, placeholder: (@Composable () -> Unit)? = null) {
     val info = project?.icon
     val context = LocalContext.current
     val hub = LocalHub.current
@@ -78,6 +78,7 @@ fun ProjectIcon(project: Project?, size: Dp, modifier: Modifier = Modifier, fall
     val b = key?.let { decoded[it] }
     when {
         b != null -> Image(b, null, modifier.size(size).clip(RoundedCornerShape(size / 5)).testTag("project-icon"))
+        placeholder != null -> placeholder()
         fallback -> Icon(Icons.Outlined.Folder, null, modifier.size(size), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> Box(modifier)
     }

@@ -398,9 +398,17 @@ fun ProjectBadge(p: Project, size: Dp) {
         return
     }
     val bg = badgeColors[Math.floorMod(p.name.hashCode(), badgeColors.size)]
-    Box(Modifier.size(size).clip(shape).background(bg), contentAlignment = Alignment.Center) {
-        Text(p.name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-        if (p.icon != null) ProjectIcon(p, size, fallback = false)
+    val letter = @Composable {
+        Box(Modifier.size(size).clip(shape).background(bg), contentAlignment = Alignment.Center) {
+            Text(p.name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+    if (p.icon == null) {
+        letter()
+        return
+    }
+    Box(Modifier.size(size).clip(shape)) {
+        ProjectIcon(p, size, placeholder = letter)
     }
 }
 

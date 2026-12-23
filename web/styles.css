@@ -552,12 +552,6 @@ button.filter-chip:hover {
   color: var(--on-secondary-container);
 }
 
-.project-badge-icon {
-  position: absolute;
-  inset: 0;
-  display: grid;
-}
-
 /* ------------------------------------------------------------------ wide window: sidebar and detail */
 
 .split {
