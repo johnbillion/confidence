@@ -854,6 +854,71 @@
         "kind"
       ]
     },
+    "SecretDelivery": {
+      "type": "string",
+      "description": "`stdin` sends the value and a newline to the command's standard input, then closes it. `env` sets the environment variable called `name`.",
+      "enum": [
+        "stdin",
+        "env"
+      ]
+    },
+    "SecretField": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Letters, digits and underscores. With `env`, the environment variable to set."
+        },
+        "label": {
+          "type": "string",
+          "description": "What the user sees above the field, such as `Password`."
+        },
+        "deliver": {
+          "$ref": "#/$defs/SecretDelivery"
+        }
+      },
+      "required": [
+        "name",
+        "label",
+        "deliver"
+      ]
+    },
+    "SecretRequest": {
+      "type": "object",
+      "description": "What a card that asks for secrets shows, besides the command.",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SecretField"
+          }
+        }
+      },
+      "required": [
+        "reason",
+        "cwd",
+        "secrets"
+      ]
+    },
+    "SecretsRunStatus": {
+      "type": "string",
+      "description": "`failed` means the command could not be started. A command that ran and reported an error is `ran`, with its exit code.",
+      "enum": [
+        "ran",
+        "declined",
+        "cancelled",
+        "failed"
+      ]
+    },
     "Question": {
       "type": "object",
       "properties": {
@@ -1213,6 +1278,10 @@
           "items": {
             "$ref": "#/$defs/Question"
           }
+        },
+        "secret": {
+          "$ref": "#/$defs/SecretRequest",
+          "description": "Set when the request asks for secrets to run the command in `detail` with. Answer it with `secrets.answer`, or decline it with `approvals.answer`."
         }
       },
       "required": [
@@ -3462,6 +3531,135 @@
           "sessionId",
           "requestId",
           "optionId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "resolved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resolved"
+        ]
+      }
+    },
+    "secrets.run": {
+      "kind": "change",
+      "agent": "allow",
+      "waitsForUser": true,
+      "description": "Run a command that needs a password, token, PIN or other value only the user has. Use it when the user says to prompt for a password. The user types the value into a private card that shows the command; the server runs the command with it and returns the exit code and output, with the value redacted. You never see the value. Never ask for one in chat or with a question. Waits as long as the user takes. Make the program read the value from stdin or an environment variable, never from its arguments, and turn off its own password saving. For svn: [\"svn\", \"commit\", \"--username\", \"<user>\", \"--non-interactive\", \"--no-auth-cache\", \"--password-from-stdin\", \"-m\", \"<message>\", \"<path>\"]. For sudo: [\"sudo\", \"-S\", \"-k\", \"-p\", \"\", \"<command>\"]. After a wrong password you may call this again.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Agents can leave this out. It is their own session."
+          },
+          "label": {
+            "type": "string",
+            "description": "The title of the card, such as `svn password`."
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the value is for."
+          },
+          "url": {
+            "type": "string",
+            "description": "An http or https page where the user can get the value."
+          },
+          "command": {
+            "type": "array",
+            "description": "The program and its arguments. No shell reads them, so use `[\"sh\", \"-c\", \"...\"]` for a pipe or a variable.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cwd": {
+            "type": "string",
+            "description": "The folder to run it in. The session's folder when absent."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "How long the command may run once it has started. 600 when absent, 3600 at most."
+          },
+          "secrets": {
+            "type": "array",
+            "description": "The values to ask for. At most one can go to stdin.",
+            "items": {
+              "$ref": "#/$defs/SecretField"
+            }
+          }
+        },
+        "required": [
+          "label",
+          "reason",
+          "command",
+          "secrets"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/$defs/SecretsRunStatus"
+          },
+          "exitCode": {
+            "type": "integer"
+          },
+          "signal": {
+            "type": "string",
+            "description": "The signal that ended the command."
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Only the end of the output is here."
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      }
+    },
+    "secrets.answer": {
+      "kind": "change",
+      "agent": "deny",
+      "sensitive": true,
+      "description": "Send the values a `secrets.run` request asked for, which runs its command. Only a paired device can.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "description": "A value for each secret, by its name.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "sessionId",
+          "requestId",
+          "values"
         ]
       },
       "output": {

@@ -9,7 +9,7 @@ import { compareVersions, findOnPath, parseVersion, run } from '../agent-updates
 import { z } from 'zod';
 import type { AgentConfig, AgentInfo, Attachment, EventBody, PlanEntry, Subagent, UsageLimitHit } from '../generated/protocol.ts';
 import { fileKind, readForAgent, saveAgentImage } from '../attachments.ts';
-import { allowDenyOptions, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { allowDenyOptions, MCP_TIMEOUT_MS, readableMcpName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { fileToolTitle } from './file-title.ts';
 import { cachedAgentInfo, type CachedAgentInfo } from './info-cache.ts';
 import { agentUsage, claudeLimitType, claudeWindows } from '../usage-limits.ts';
@@ -208,7 +208,7 @@ export class ClaudeAgent implements AgentAdapter {
         resume: o.resume,
         canUseTool,
         settingSources: ['user', 'project', 'local'],
-        mcpServers: { confidence: { type: 'stdio', command: o.mcp.command, args: o.mcp.args, env: o.mcp.env }, [SESSION_TOOLS]: this.sessionTools() },
+        mcpServers: { confidence: { type: 'stdio', command: o.mcp.command, args: o.mcp.args, env: o.mcp.env, timeout: MCP_TIMEOUT_MS }, [SESSION_TOOLS]: this.sessionTools() },
         env: { ...process.env, ...o.env } as Record<string, string>,
         ...(o.instructions ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const, append: o.instructions } } : {}),
       },

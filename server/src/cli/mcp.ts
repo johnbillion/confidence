@@ -72,7 +72,7 @@ export async function runMcp(): Promise<void> {
         const c = await connect();
         lostAt = undefined;
         // An operation that waits for the user to answer can take as long as they do.
-        return await c.command(spec.name, input, commandId, asksUser(spec) ? undefined : Math.max(0, started + ANSWER_MS - Date.now()));
+        return await c.command(spec.name, input, commandId, asksUser(spec) || spec.waitsForUser ? undefined : Math.max(0, started + ANSWER_MS - Date.now()));
       } catch (e) {
         if (e instanceof ClientError && e.code !== 'disconnected') throw e;
         lostAt ??= Date.now();

@@ -1,4 +1,4 @@
-import type { SearchResult, ApprovalOption, FileChange, NoticeLevel, PlanEntry, Question, StoredEvent, UsageLimitHit } from './protocol.ts';
+import type { SearchResult, ApprovalOption, FileChange, NoticeLevel, PlanEntry, Question, SecretRequest, StoredEvent, UsageLimitHit } from './protocol.ts';
 import type { OutboxItem, OutboxStatus } from './stores.ts';
 
 /** A file shown on a message. `size` is unknown for a message still in the outbox. */
@@ -27,7 +27,11 @@ export type ChatItem =
       detail?: string;
       options: ApprovalOption[];
       questions: Question[];
+      /** Set when the request asks for secrets to run the command in `detail` with. */
+      secret?: SecretRequest;
       resolvedWith?: string;
+      /** It ended without the user, for example because the turn was stopped. */
+      closed?: true;
       answers?: Record<string, string>;
     }
   | { kind: 'notice'; key: string; sequence: number; text: string; level: NoticeLevel };
@@ -136,13 +140,14 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
           ...(b.detail ? { detail: b.detail } : {}),
           options: b.options,
           questions: b.questions ?? [],
+          ...(b.secret ? { secret: b.secret } : {}),
           sequence: seq,
         });
         break;
       case 'approvalResolved': {
         pendingApprovals.delete(b.requestId);
         const prev = find(`ap:${b.requestId}`, 'approval');
-        if (prev) upsert({ ...prev, resolvedWith: b.optionId, ...(b.answers ? { answers: b.answers } : {}) });
+        if (prev) upsert({ ...prev, resolvedWith: b.optionId, ...(b.by === 'system' ? { closed: true } : {}), ...(b.answers ? { answers: b.answers } : {}) });
         break;
       }
       case 'turnStarted':

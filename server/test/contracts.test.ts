@@ -616,6 +616,34 @@ const contracts: Contracts = {
       error: 'busy',
     },
   ],
+  'secrets.run': [
+    {
+      name: 'runs the command with the value and redacts it from the output',
+      input: async (c) => {
+        const sessionId = await c.session();
+        void waitForEvent(c.server.app, sessionId, (b) => b.type === 'approvalRequested').then((e) =>
+          c.run('secrets.answer', { sessionId, requestId: (e.body as { requestId: string }).requestId, values: { password: 'correct horse' } }),
+        );
+        return { sessionId, label: 'Test password', reason: 'To test', command: ['cat'], secrets: [{ name: 'password', label: 'Password', deliver: 'stdin' }] };
+      },
+      expect: (o) => assert.deepEqual(o, { status: 'ran', exitCode: 0, stdout: '[redacted]\n', stderr: '' }),
+    },
+    { name: 'needs a command', input: async (c) => ({ sessionId: await c.session(), label: 'x', reason: 'x', command: [], secrets: [{ name: 'p', label: 'P', deliver: 'stdin' }] }), error: 'invalid_input' },
+    { name: 'opens only web pages', input: async (c) => ({ sessionId: await c.session(), label: 'x', reason: 'x', url: 'javascript:alert(1)', command: ['true'], secrets: [{ name: 'p', label: 'P', deliver: 'stdin' }] }), error: 'invalid_input' },
+  ],
+  'secrets.answer': [
+    {
+      name: 'answers a request for a secret',
+      input: async (c) => {
+        const sessionId = await c.session();
+        void c.run('secrets.run', { sessionId, label: 'Token', reason: 'To test', command: ['true'], secrets: [{ name: 'TOKEN', label: 'Token', deliver: 'env' }] });
+        const e = await waitForEvent(c.server.app, sessionId, (b) => b.type === 'approvalRequested');
+        return { sessionId, requestId: (e.body as { requestId: string }).requestId, values: { TOKEN: 't' } };
+      },
+      expect: (o) => assert.equal(o.resolved, true),
+    },
+    { name: 'fails for a request that is gone', input: async (c) => ({ sessionId: await c.session(), requestId: 'nope', values: {} }), error: 'not_found' },
+  ],
   'approvals.answer': [
     {
       name: 'answers an approval',

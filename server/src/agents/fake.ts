@@ -2,9 +2,10 @@
 //
 // Send a prompt that starts with `script:` followed by a JSON list of steps to control exactly what
 // it emits. Any other prompt gets a short streamed echo.
-import type { AgentConfig, AgentInfo, AgentUsage, Attachment, EventBody, FileChange, PlanEntry, Question, Subagent, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, AgentUsage, Attachment, EventBody, FileChange, PlanEntry, Question, SecretsRunInput, Subagent, UsageLimitHit } from '../generated/protocol.ts';
+import { Client } from '../client.ts';
 import { newId, sleep } from '../util.ts';
-import { allowDenyOptions, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { allowDenyOptions, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 
 export type FakeStep =
   | { text: string; chunks?: number }
@@ -20,6 +21,8 @@ export type FakeStep =
   | { question: string; choices?: string[]; multiSelect?: boolean }
   /** Several questions in one request. */
   | { questions: Question[] }
+  /** Run a command with secrets, over the server's own API as real agents do. */
+  | { secret: SecretsRunInput }
   | { sleep: number }
   /** With `usageLimit`, fail as an agent does when its account has run out of usage. */
   | { fail: string; usageLimit?: UsageLimitHit }
@@ -82,6 +85,7 @@ export class FakeAgent implements AgentAdapter {
   private readonly options: FakeOptions;
   private id: string | undefined;
   private config!: AgentConfig;
+  private env: Record<string, string> = {};
   private abort: AbortController | null = null;
   /** Ends background subagents, which outlive their turn. */
   private readonly closed = new AbortController();
@@ -97,6 +101,7 @@ export class FakeAgent implements AgentAdapter {
 
   async start(o: AgentStartOptions): Promise<void> {
     this.config = o.config;
+    this.env = o.env;
     this.id = o.resume ?? (this.options.lateId ? undefined : newId('fake-'));
     this.host.emit({ type: 'agentState', state: 'ready' });
   }
@@ -164,6 +169,12 @@ export class FakeAgent implements AgentAdapter {
           });
           const text = questions.map((q) => `Answer: ${answer.answers?.[q.id] ?? '(skipped)'}`).join('\n');
           this.host.emit({ type: 'message', itemId: newId('m-'), text }, ref());
+        } else if ('secret' in step) {
+          const itemId = newId('tool-');
+          this.host.emit({ type: 'toolCall', itemId, name: mcpToolName('confidence', 'secrets_run'), input: step.secret });
+          const client = await Client.connect(this.env.CONFIDENCE_URL!, { authorization: `Bearer ${this.env.CONFIDENCE_TOKEN}` });
+          const r = await client.command('secrets.run', step.secret).finally(() => client.close());
+          this.host.emit({ type: 'toolResult', itemId, output: JSON.stringify(r.output ?? r.error, null, 2), ...(r.ok ? {} : { isError: true }) });
         } else if ('sleep' in step) {
           await abortableSleep(step.sleep, signal);
         } else if ('fail' in step) {
@@ -238,6 +249,7 @@ export class FakeAgent implements AgentAdapter {
   async forkFrom(o: AgentStartOptions, sourceId: string): Promise<boolean> {
     if (!this.options.canFork) return false;
     this.config = o.config;
+    this.env = o.env;
     this.id = `${sourceId}-fork-${newId().slice(0, 8)}`;
     this.host.emit({ type: 'agentState', state: 'ready' });
     return true;

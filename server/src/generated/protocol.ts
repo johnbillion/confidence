@@ -304,6 +304,28 @@ export type ApprovalOption = {
   kind: ApprovalOptionKind;
 };
 
+/** `stdin` sends the value and a newline to the command's standard input, then closes it. `env` sets the environment variable called `name`. */
+export type SecretDelivery = "stdin" | "env";
+
+export type SecretField = {
+  /** Letters, digits and underscores. With `env`, the environment variable to set. */
+  name: string;
+  /** What the user sees above the field, such as `Password`. */
+  label: string;
+  deliver: SecretDelivery;
+};
+
+/** What a card that asks for secrets shows, besides the command. */
+export type SecretRequest = {
+  reason: string;
+  url?: string;
+  cwd: string;
+  secrets: SecretField[];
+};
+
+/** `failed` means the command could not be started. A command that ran and reported an error is `ran`, with its exit code. */
+export type SecretsRunStatus = "ran" | "declined" | "cancelled" | "failed";
+
 export type Question = {
   id: string;
   prompt: string;
@@ -417,6 +439,8 @@ export type ApprovalRequestedEvent = {
   detail?: string;
   options: ApprovalOption[];
   questions?: Question[];
+  /** Set when the request asks for secrets to run the command in `detail` with. Answer it with `secrets.answer`, or decline it with `approvals.answer`. */
+  secret?: SecretRequest;
 };
 
 export type ApprovalResolvedEvent = {
@@ -1082,6 +1106,49 @@ export type ApprovalsAnswerOutput = {
   resolved: boolean;
 };
 
+export type SecretsRunInput = {
+  /** Agents can leave this out. It is their own session. */
+  sessionId?: string;
+  /** The title of the card, such as `svn password`. */
+  label: string;
+  /** What the value is for. */
+  reason: string;
+  /** An http or https page where the user can get the value. */
+  url?: string;
+  /** The program and its arguments. No shell reads them, so use `["sh", "-c", "..."]` for a pipe or a variable. */
+  command: string[];
+  /** The folder to run it in. The session's folder when absent. */
+  cwd?: string;
+  /** How long the command may run once it has started. 600 when absent, 3600 at most. */
+  timeoutSeconds?: number;
+  /** The values to ask for. At most one can go to stdin. */
+  secrets: SecretField[];
+};
+
+export type SecretsRunOutput = {
+  status: SecretsRunStatus;
+  exitCode?: number;
+  /** The signal that ended the command. */
+  signal?: string;
+  timedOut?: boolean;
+  stdout?: string;
+  stderr?: string;
+  /** Only the end of the output is here. */
+  truncated?: boolean;
+  message?: string;
+};
+
+export type SecretsAnswerInput = {
+  sessionId: string;
+  requestId: string;
+  /** A value for each secret, by its name. */
+  values: Record<string, string>;
+};
+
+export type SecretsAnswerOutput = {
+  resolved: boolean;
+};
+
 export type TerminalOpenInput = {
   sessionId: string;
   cols?: number;
@@ -1268,6 +1335,8 @@ export interface OperationMap {
   "sessions.purge": { input: SessionsPurgeInput; output: SessionsPurgeOutput };
   "sessions.fork": { input: SessionsForkInput; output: SessionsForkOutput };
   "approvals.answer": { input: ApprovalsAnswerInput; output: ApprovalsAnswerOutput };
+  "secrets.run": { input: SecretsRunInput; output: SecretsRunOutput };
+  "secrets.answer": { input: SecretsAnswerInput; output: SecretsAnswerOutput };
   "terminal.open": { input: TerminalOpenInput; output: TerminalOpenOutput };
   "terminal.close": { input: TerminalCloseInput; output: TerminalCloseOutput };
   "terminal.list": { input: TerminalListInput; output: TerminalListOutput };
@@ -1295,6 +1364,10 @@ export interface OperationSpec {
   undo?: OperationName;
   removedBy?: OperationName;
   confirm?: string;
+  /** The operation itself waits for the user, however long they take. */
+  waitsForUser?: true;
+  /** The input holds a secret, so a client must never store it. */
+  sensitive?: true;
   description: string;
   inputType: string;
   outputType: string;
@@ -1339,6 +1412,8 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.purge": {"name":"sessions.purge","kind":"permanent","agent":"ask","setting":false,"confirm":"Are you sure? This deletes the session and its history for good.","description":"Delete a trashed session for good.","inputType":"SessionsPurgeInput","outputType":"SessionsPurgeOutput"},
   "sessions.fork": {"name":"sessions.fork","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history. With text or attachments, sends them as the fork's first message.","inputType":"SessionsForkInput","outputType":"SessionsForkOutput"},
   "approvals.answer": {"name":"approvals.answer","kind":"change","agent":"deny","setting":false,"description":"Answer an approval request or question.","inputType":"ApprovalsAnswerInput","outputType":"ApprovalsAnswerOutput"},
+  "secrets.run": {"name":"secrets.run","kind":"change","agent":"allow","setting":false,"waitsForUser":true,"description":"Run a command that needs a password, token, PIN or other value only the user has. Use it when the user says to prompt for a password. The user types the value into a private card that shows the command; the server runs the command with it and returns the exit code and output, with the value redacted. You never see the value. Never ask for one in chat or with a question. Waits as long as the user takes. Make the program read the value from stdin or an environment variable, never from its arguments, and turn off its own password saving. For svn: [\"svn\", \"commit\", \"--username\", \"<user>\", \"--non-interactive\", \"--no-auth-cache\", \"--password-from-stdin\", \"-m\", \"<message>\", \"<path>\"]. For sudo: [\"sudo\", \"-S\", \"-k\", \"-p\", \"\", \"<command>\"]. After a wrong password you may call this again.","inputType":"SecretsRunInput","outputType":"SecretsRunOutput"},
+  "secrets.answer": {"name":"secrets.answer","kind":"change","agent":"deny","setting":false,"sensitive":true,"description":"Send the values a `secrets.run` request asked for, which runs its command. Only a paired device can.","inputType":"SecretsAnswerInput","outputType":"SecretsAnswerOutput"},
   "terminal.open": {"name":"terminal.open","kind":"change","agent":"deny","setting":false,"description":"Open the session's terminal, or return it if it is already running.","inputType":"TerminalOpenInput","outputType":"TerminalOpenOutput"},
   "terminal.close": {"name":"terminal.close","kind":"change","agent":"deny","setting":false,"description":"Close a terminal and end its shell.","inputType":"TerminalCloseInput","outputType":"TerminalCloseOutput"},
   "terminal.list": {"name":"terminal.list","kind":"read","agent":"allow","setting":false,"description":"List open terminals.","inputType":"TerminalListInput","outputType":"TerminalListOutput"},
@@ -2209,6 +2284,71 @@ export const schemaTypes: Record<string, unknown> = {
       "kind"
     ]
   },
+  "SecretDelivery": {
+    "type": "string",
+    "description": "`stdin` sends the value and a newline to the command's standard input, then closes it. `env` sets the environment variable called `name`.",
+    "enum": [
+      "stdin",
+      "env"
+    ]
+  },
+  "SecretField": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "Letters, digits and underscores. With `env`, the environment variable to set."
+      },
+      "label": {
+        "type": "string",
+        "description": "What the user sees above the field, such as `Password`."
+      },
+      "deliver": {
+        "$ref": "#/$defs/SecretDelivery"
+      }
+    },
+    "required": [
+      "name",
+      "label",
+      "deliver"
+    ]
+  },
+  "SecretRequest": {
+    "type": "object",
+    "description": "What a card that asks for secrets shows, besides the command.",
+    "properties": {
+      "reason": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "cwd": {
+        "type": "string"
+      },
+      "secrets": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/SecretField"
+        }
+      }
+    },
+    "required": [
+      "reason",
+      "cwd",
+      "secrets"
+    ]
+  },
+  "SecretsRunStatus": {
+    "type": "string",
+    "description": "`failed` means the command could not be started. A command that ran and reported an error is `ran`, with its exit code.",
+    "enum": [
+      "ran",
+      "declined",
+      "cancelled",
+      "failed"
+    ]
+  },
   "Question": {
     "type": "object",
     "properties": {
@@ -2568,6 +2708,10 @@ export const schemaTypes: Record<string, unknown> = {
         "items": {
           "$ref": "#/$defs/Question"
         }
+      },
+      "secret": {
+        "$ref": "#/$defs/SecretRequest",
+        "description": "Set when the request asks for secrets to run the command in `detail` with. Answer it with `secrets.answer`, or decline it with `approvals.answer`."
       }
     },
     "required": [
@@ -4611,6 +4755,123 @@ export const schemaTypes: Record<string, unknown> = {
     ]
   },
   "ApprovalsAnswerOutput": {
+    "type": "object",
+    "properties": {
+      "resolved": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "resolved"
+    ]
+  },
+  "SecretsRunInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string",
+        "description": "Agents can leave this out. It is their own session."
+      },
+      "label": {
+        "type": "string",
+        "description": "The title of the card, such as `svn password`."
+      },
+      "reason": {
+        "type": "string",
+        "description": "What the value is for."
+      },
+      "url": {
+        "type": "string",
+        "description": "An http or https page where the user can get the value."
+      },
+      "command": {
+        "type": "array",
+        "description": "The program and its arguments. No shell reads them, so use `[\"sh\", \"-c\", \"...\"]` for a pipe or a variable.",
+        "items": {
+          "type": "string"
+        }
+      },
+      "cwd": {
+        "type": "string",
+        "description": "The folder to run it in. The session's folder when absent."
+      },
+      "timeoutSeconds": {
+        "type": "integer",
+        "description": "How long the command may run once it has started. 600 when absent, 3600 at most."
+      },
+      "secrets": {
+        "type": "array",
+        "description": "The values to ask for. At most one can go to stdin.",
+        "items": {
+          "$ref": "#/$defs/SecretField"
+        }
+      }
+    },
+    "required": [
+      "label",
+      "reason",
+      "command",
+      "secrets"
+    ]
+  },
+  "SecretsRunOutput": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "$ref": "#/$defs/SecretsRunStatus"
+      },
+      "exitCode": {
+        "type": "integer"
+      },
+      "signal": {
+        "type": "string",
+        "description": "The signal that ended the command."
+      },
+      "timedOut": {
+        "type": "boolean"
+      },
+      "stdout": {
+        "type": "string"
+      },
+      "stderr": {
+        "type": "string"
+      },
+      "truncated": {
+        "type": "boolean",
+        "description": "Only the end of the output is here."
+      },
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "status"
+    ]
+  },
+  "SecretsAnswerInput": {
+    "type": "object",
+    "properties": {
+      "sessionId": {
+        "type": "string"
+      },
+      "requestId": {
+        "type": "string"
+      },
+      "values": {
+        "type": "object",
+        "description": "A value for each secret, by its name.",
+        "additionalProperties": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "sessionId",
+      "requestId",
+      "values"
+    ]
+  },
+  "SecretsAnswerOutput": {
     "type": "object",
     "properties": {
       "resolved": {

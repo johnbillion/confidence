@@ -18,10 +18,11 @@ export class Dispatcher {
   }
 
   async dispatch(caller: Caller, commandId: string, op: string, input: unknown): Promise<ResultMessage> {
-    const stored = this.app.store.getReceipt(commandId);
-    if (stored) return { ...stored, duplicate: true };
+    // Before the receipt: secrets.run writes one that says it was interrupted while it still runs.
     const running = this.inflight.get(commandId);
     if (running) return running.then((r) => ({ ...r, duplicate: true }));
+    const stored = this.app.store.getReceipt(commandId);
+    if (stored) return { ...stored, duplicate: true };
     const p = this.execute(caller, commandId, op, input, false);
     this.inflight.set(commandId, p);
     try {

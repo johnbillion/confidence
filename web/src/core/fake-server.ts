@@ -364,6 +364,19 @@ export class FakeServer implements Transport {
       this.notify(sessionId, text.slice('approve:'.length).trim(), 'approval');
       return;
     }
+    if (text.startsWith('secret:')) {
+      this.sessions.set(sessionId, { ...this.session(sessionId), status: 'waiting' });
+      this.emit(sessionId, {
+        type: 'approvalRequested',
+        requestId: `a-${messageId}`,
+        kind: 'command',
+        title: 'svn password',
+        detail: text.slice('secret:'.length).trim(),
+        options: [{ id: 'decline', label: 'Decline', kind: 'deny' }],
+        secret: { reason: 'Commit the change to svn', cwd: '/home/me/code/plugin', secrets: [{ name: 'password', label: 'Password', deliver: 'stdin' }] },
+      });
+      return;
+    }
     if (text.startsWith('limit:')) {
       const usageLimit = { period: 'periodic' as const, resetsAt: this.clock.now() + FAKE_RESET_MS };
       this.emit(sessionId, { type: 'turnEnded', turnId: `turn-${messageId}`, outcome: 'failed', error: "You've hit your usage limit", usageLimit });
@@ -720,6 +733,13 @@ export class FakeServer implements Transport {
         this.emit(sid, { type: 'message', itemId: `m-${requestId}`, text: option === 'deny' ? 'Denied' : 'Approved' });
         this.emit(sid, { type: 'turnEnded', turnId: `turn-${requestId}`, outcome: 'completed' });
         this.sessions.set(sid, { ...this.session(sid), status: 'idle', lastInteractedAt: now });
+        this.announceChanged('sessions');
+        return [{ resolved: true }, null];
+      }
+      case 'secrets.answer': {
+        const sid = req('sessionId');
+        this.emit(sid, { type: 'approvalResolved', requestId: req('requestId'), optionId: 'run', by: 'user' });
+        this.sessions.set(sid, { ...this.session(sid), status: 'running', lastInteractedAt: now });
         this.announceChanged('sessions');
         return [{ resolved: true }, null];
       }

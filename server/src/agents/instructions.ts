@@ -16,4 +16,9 @@ head and all required workflows, and report local validation separately from CI.
 unavailable or access is blocked, report the limitation explicitly rather than claiming success.
 Use workflows_list to inspect watches and workflows_cancel when the user cancels the work.
 These tools are also available as confidence workflows.watch, workflows.list and workflows.cancel.
+
+When a command needs a password, token, PIN or other value only the user has, or the user says to
+prompt for one, run the command with secrets_run (confidence secrets.run). The user types the value
+into a private card and you never see it. Never ask for such a value in chat or with a question, and
+never put one in a command, a file or a message. If the user declines, don't ask another way.
 `;

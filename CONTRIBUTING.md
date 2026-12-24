@@ -129,6 +129,10 @@ seconds to install, to try the Update button with.
   the session's own token, so the agent guard rails apply.
 - Every agent runs without asking before edits and commands. Sessions that run Codex or ACP
   agents don't get the settings tools.
+- `secrets.run` (`server/src/secrets.ts`) runs a command with a value the user types into a card. The
+  value must never be stored or logged. An operation that takes one is marked `sensitive` in the
+  schema, which keeps it out of the client's outbox. To try the card with the fake agent, send
+  `script:[{"secret":{"label":"Test password","reason":"To test","command":["cat"],"secrets":[{"name":"password","label":"Password","deliver":"stdin"}]}}]`.
 - The "No project" folder has its own `AGENTS.md` (Claude gets the same text as extra
   instructions, there is no `CLAUDE.md`), `skills/` and `memory/`. It is a git repository and the
   server commits after each turn.

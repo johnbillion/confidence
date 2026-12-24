@@ -354,6 +354,18 @@ agent message can be:
   fills with `surface` at 80% opacity, with its text in `accent`.
 - Once answered, the card turns to the neutral tone and shows "Answered: …".
 
+A request for a secret, such as a password, uses the same card:
+
+- After the title: the reason, the web page to get the value from (if any) as a link with its full
+  address, the command in the monospace block, and "In" with the folder it runs in (meta).
+- Each value has a label over a masked single-line field, with a `medium` Show button beside it in
+  the Deny colours. The label of a value sent as an environment variable names the variable.
+- Under the fields (meta): "Sent to this command only. Not saved, and not shown to the agent."
+  Offline, a line under that says a connection is needed.
+- The buttons are "Run command", off until every field has a value and the app is connected, and
+  "Decline". An error shows above them in `error`.
+- Afterwards it shows "Sent to the command", "Declined" or "Closed without an answer".
+
 ### Composer
 
 One pill (`extraLarge`, `surfaceContainerHigh`), 12 in from the screen edges. In order:
