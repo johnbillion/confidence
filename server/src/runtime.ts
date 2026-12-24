@@ -93,7 +93,7 @@ function openTurn(events: StoredEvent[]): { turnId: string; approvals: Map<strin
 function serverRequests(events: StoredEvent[]): Map<string, string> {
   const open = new Map<string, string>();
   for (const { body } of events) {
-    if (body.type === 'approvalRequested' && (body.secret || body.kind === 'operation' || body.kind === 'setting')) open.set(body.requestId, body.options.find((o) => o.kind === 'deny')?.id ?? 'deny');
+    if (body.type === 'approvalRequested' && (body.kind === 'secret' || body.kind === 'operation' || body.kind === 'setting')) open.set(body.requestId, body.options.find((o) => o.kind === 'deny')?.id ?? 'deny');
     else if (body.type === 'approvalResolved') open.delete(body.requestId);
   }
   return open;
@@ -332,7 +332,7 @@ export class Runtime {
       throw new OpError('invalid_input', 'Answer every question before sending');
     }
     // Answers are saved in the event log, so a secret request never takes them here.
-    const given = answers && !pending.request.secret ? { answers } : {};
+    const given = answers && pending.request.kind !== 'secret' ? { answers } : {};
     this.resolved(sessionId, run, requestId, { type: 'approvalResolved', requestId, optionId, ...given, by: 'user' });
     pending.resolve({ optionId, ...given });
     return true;
@@ -343,7 +343,7 @@ export class Runtime {
     const run = this.runs.get(sessionId);
     const pending = run?.approvals.get(requestId);
     if (!run || !pending) throw new OpError('not_found', 'That request was already answered or has expired');
-    if (!pending.request.secret) throw new OpError('invalid_input', 'That request does not ask for a secret');
+    if (pending.request.kind !== 'secret' || !pending.request.secret) throw new OpError('invalid_input', 'That request does not ask for a secret');
     checkValues(pending.request.secret.secrets.map((s) => s.name), values);
     this.resolved(sessionId, run, requestId, { type: 'approvalResolved', requestId, optionId: RUN_OPTION, by: 'user' });
     pending.resolve({ optionId: RUN_OPTION, answers: values });
@@ -360,7 +360,7 @@ export class Runtime {
   /** With `keepSecrets`, requests for secrets stay open: an agent can end its turn while its call waits in the background. */
   private cancelApprovals(sessionId: string, run: Run, keepSecrets = false) {
     for (const [requestId, p] of [...run.approvals]) {
-      if (keepSecrets && p.request.secret) continue;
+      if (keepSecrets && p.request.kind === 'secret') continue;
       run.approvals.delete(requestId);
       const deny = p.request.options.find((o) => o.kind === 'deny')?.id ?? 'deny';
       this.emit(sessionId, { type: 'approvalResolved', requestId, optionId: deny, by: 'system' });

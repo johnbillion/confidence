@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/johnbillion/confidence/schema/confidence.schema.json",
   "title": "Confidence wire protocol",
-  "x-protocol-version": 1,
+  "x-protocol-version": 2,
   "$defs": {
     "ErrorInfo": {
       "type": "object",
@@ -824,7 +824,8 @@
         "tool",
         "question",
         "operation",
-        "setting"
+        "setting",
+        "secret"
       ]
     },
     "ApprovalOptionKind": {
@@ -1281,7 +1282,7 @@
         },
         "secret": {
           "$ref": "#/$defs/SecretRequest",
-          "description": "Set when the request asks for secrets to run the command in `detail` with. Answer it with `secrets.answer`, or decline it with `approvals.answer`."
+          "description": "What a request of kind `secret` asks for, to run the command in `detail` with. Always set for that kind and never for another. Answer it with `secrets.answer`, or decline it with `approvals.answer`."
         }
       },
       "required": [

@@ -188,7 +188,7 @@
     {"path": "src/upload.ts", "kind": "update", "diff": "@@ -1 +1 @@\n-old\n+new\n"},
     {"path": "src/new.ts", "kind": "add"}
   ],
-  "ApprovalKind": ["command", "fileChange", "tool", "question", "operation", "setting"],
+  "ApprovalKind": ["command", "fileChange", "tool", "question", "operation", "setting", "secret"],
   "ApprovalOptionKind": ["allow", "allowAlways", "deny"],
   "ApprovalOption": [
     {"id": "allow", "label": "Allow", "kind": "allow"}

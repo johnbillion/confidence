@@ -369,7 +369,7 @@ export class FakeServer implements Transport {
       this.emit(sessionId, {
         type: 'approvalRequested',
         requestId: `a-${messageId}`,
-        kind: 'command',
+        kind: 'secret',
         title: 'svn password',
         detail: text.slice('secret:'.length).trim(),
         options: [{ id: 'decline', label: 'Decline', kind: 'deny' }],

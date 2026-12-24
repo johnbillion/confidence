@@ -55,6 +55,15 @@
       "title": "The agent has a question",
       "options": [{"id": "answer", "label": "Send", "kind": "allow"}, {"id": "skip", "label": "Skip", "kind": "deny"}],
       "questions": [{"id": "q1", "prompt": "Which database?", "choices": ["SQLite", "Postgres"]}]
+    },
+    {
+      "type": "approvalRequested",
+      "requestId": "a-3",
+      "kind": "secret",
+      "title": "svn password",
+      "detail": "svn commit --password-from-stdin --non-interactive",
+      "options": [{"id": "decline", "label": "Decline", "kind": "deny"}],
+      "secret": {"reason": "Commit the change to svn", "cwd": "/home/me/plugin", "secrets": [{"name": "password", "label": "Password", "deliver": "stdin"}]}
     }
   ],
   "ApprovalResolvedEvent": [

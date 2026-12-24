@@ -27,7 +27,7 @@ export type ChatItem =
       detail?: string;
       options: ApprovalOption[];
       questions: Question[];
-      /** Set when the request asks for secrets to run the command in `detail` with. */
+      /** Set for a request of kind `secret`. */
       secret?: SecretRequest;
       resolvedWith?: string;
       /** It ended without the user, for example because the turn was stopped. */
@@ -140,7 +140,7 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
           ...(b.detail ? { detail: b.detail } : {}),
           options: b.options,
           questions: b.questions ?? [],
-          ...(b.secret ? { secret: b.secret } : {}),
+          ...(b.kind === 'secret' && b.secret ? { secret: b.secret } : {}),
           sequence: seq,
         });
         break;

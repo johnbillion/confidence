@@ -42,7 +42,7 @@ async function agentSession(s = server, prompt = 'hello') {
 async function card(sessionId: string, s = server): Promise<Requested> {
   const open = () => {
     const bodies = s.app.events.read(sessionId, 0).map((e) => e.body);
-    return bodies.find((b): b is Requested => b.type === 'approvalRequested' && !!b.secret && !bodies.some((r) => r.type === 'approvalResolved' && r.requestId === b.requestId));
+    return bodies.find((b): b is Requested => b.type === 'approvalRequested' && b.kind === 'secret' && !bodies.some((r) => r.type === 'approvalResolved' && r.requestId === b.requestId));
   };
   await waitUntil(() => !!open());
   return open()!;

@@ -6,7 +6,7 @@ export interface ApprovalRequest {
   detail?: string;
   options: ApprovalOption[];
   questions?: Question[];
-  /** Asks for secrets, answered with `answerSecret`. */
+  /** What a request of kind `secret` asks for. Answered with `answerSecret`. */
   secret?: SecretRequest;
   /** The request id to use. Set by agents running in their own process, which pick it themselves. */
   id?: string;

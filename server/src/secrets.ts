@@ -83,7 +83,7 @@ export class SecretCommands {
     let values: Record<string, string>;
     try {
       const answer = await this.app.runtime.requestApproval(sessionId, {
-        kind: 'command',
+        kind: 'secret',
         title: input.label,
         detail: shellQuote(input.command),
         options: [{ id: 'decline', label: 'Decline', kind: 'deny' }],
