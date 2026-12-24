@@ -16,6 +16,7 @@ import { pairing, sessionLink } from '../pairing.ts';
 import { findProjectIcon, readProjectIcon } from '../project-icon.ts';
 import { qrText } from '../qr.ts';
 import { readStorage } from '../storage.ts';
+import { deviceOnly } from '../secrets.ts';
 import type { App } from '../app.ts';
 
 const run = promisify(execFile);
@@ -25,6 +26,8 @@ export interface HandlerContext {
   caller: Caller;
   commandId: string;
   actor: Actor;
+  /** The end of the caller's connection. */
+  gone?: AbortSignal;
 }
 
 export interface HandlerResult<N extends OperationName> {
@@ -93,10 +96,10 @@ function mergeConfig(base: AgentConfig, patch: AgentConfigPatch): AgentConfig {
 const asPatch = (c: AgentConfig): AgentConfigPatch => ({ agent: c.agent, model: c.model ?? '', effort: c.effort ?? '' });
 
 /** Agent tools cannot register work in, or inspect, a different session. */
-function workflowSession(ctx: HandlerContext, requested?: string): string {
+function ownSession(ctx: HandlerContext, requested?: string): string {
   const id = requested ?? (ctx.caller.kind === 'agent' ? ctx.caller.sessionId : undefined);
   if (!id) throw invalid('Provide sessionId');
-  if (ctx.caller.kind === 'agent' && id !== ctx.caller.sessionId) throw new OpError('denied', 'Agents may access only their own workflow watches');
+  if (ctx.caller.kind === 'agent' && id !== ctx.caller.sessionId) throw new OpError('denied', 'Agents may use this only in their own session');
   requireSession(ctx.app, id);
   return id;
 }
@@ -159,14 +162,14 @@ const scheduleInput = (s: StoredSchedule): ScheduleInput => ({
 });
 
 export const handlers: Handlers = {
-  'workflows.watch': (input, ctx) => ({ output: { watch: ctx.app.workflows.watch(workflowSession(ctx, input.sessionId), input) } }),
-  'workflows.list': (input, ctx) => ({ output: { watches: ctx.app.workflows.list(workflowSession(ctx, input.sessionId)) } }),
+  'workflows.watch': (input, ctx) => ({ output: { watch: ctx.app.workflows.watch(ownSession(ctx, input.sessionId), input) } }),
+  'workflows.list': (input, ctx) => ({ output: { watches: ctx.app.workflows.list(ownSession(ctx, input.sessionId)) } }),
   'workflows.cancel': ({ watchId }, ctx) => {
-    workflowSession(ctx, ctx.app.workflows.get(watchId).sessionId);
+    ownSession(ctx, ctx.app.workflows.get(watchId).sessionId);
     return { output: { watch: ctx.app.workflows.cancel(watchId) }, undo: { input: { watchId }, description: 'Cancel workflow watch' } };
   },
   'workflows.resume': ({ watchId }, ctx) => {
-    workflowSession(ctx, ctx.app.workflows.get(watchId).sessionId);
+    ownSession(ctx, ctx.app.workflows.get(watchId).sessionId);
     return { output: { watch: ctx.app.workflows.resume(watchId) } };
   },
   'server.info': ({}, { app }) => ({
@@ -538,6 +541,18 @@ export const handlers: Handlers = {
   'approvals.answer': ({ sessionId, requestId, optionId, answers }, { app }) => {
     requireSession(app, sessionId);
     const resolved = app.runtime.answer(sessionId, requestId, optionId, answers);
+    app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now() });
+    app.changed('sessions', sessionId);
+    return { output: { resolved } };
+  },
+
+  'secrets.run': async (input, ctx) => ({ output: await ctx.app.secrets.run(ownSession(ctx, input.sessionId), ctx.commandId, input, ctx.gone) }),
+
+  'secrets.answer': ({ sessionId, requestId, values }, { app, caller }) => {
+    // An agent can read the local token, since it runs as the server's user.
+    if (caller.kind !== 'device') throw deviceOnly();
+    requireSession(app, sessionId);
+    const resolved = app.runtime.answerSecret(sessionId, requestId, values);
     app.store.updateSession(sessionId, { lastInteractedAt: app.clock.now() });
     app.changed('sessions', sessionId);
     return { output: { resolved } };

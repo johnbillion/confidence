@@ -1,4 +1,4 @@
-import type { AgentConfig, AgentInfo, ApprovalKind, Attachment, ApprovalOption, EventBody, Question, Subagent, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
+import type { AgentConfig, AgentInfo, ApprovalKind, Attachment, ApprovalOption, EventBody, Question, SecretRequest, Subagent, TurnOutcome, UsageLimitHit } from '../generated/protocol.ts';
 
 export interface ApprovalRequest {
   kind: ApprovalKind;
@@ -6,6 +6,8 @@ export interface ApprovalRequest {
   detail?: string;
   options: ApprovalOption[];
   questions?: Question[];
+  /** What a request of kind `secret` asks for. Answered with `answerSecret`. */
+  secret?: SecretRequest;
   /** The request id to use. Set by agents running in their own process, which pick it themselves. */
   id?: string;
 }
@@ -96,6 +98,12 @@ export const allowDenyOptions = (allowAlways = true): ApprovalOption[] => [
   ...(allowAlways ? [{ id: 'always', label: 'Always allow', kind: 'allowAlways' as const }] : []),
   { id: 'deny', label: 'Deny', kind: 'deny' },
 ];
+
+/**
+ * How long an agent waits for a Confidence tool. Some wait for the user, who may be away for hours.
+ * The MCP server ends every other call itself.
+ */
+export const MCP_TIMEOUT_MS = 24 * 3_600_000;
 
 /** The name every adapter gives an MCP tool call, as Claude names them. The clients show it readably. */
 export const mcpToolName = (server: string, tool: string) => `mcp__${server}__${tool}`;

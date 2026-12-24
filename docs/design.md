@@ -354,6 +354,23 @@ agent message can be:
   fills with `surface` at 80% opacity, with its text in `accent`.
 - Once answered, the card turns to the neutral tone and shows "Answered: …".
 
+A request for a secret, such as a password, uses the same card:
+
+- After the title: the reason, the web page to get the value from (if any) as a link with its full
+  address, the command in the monospace block, and "In" with the folder it runs in (meta).
+- Each value has a label over a masked single-line field, with a `medium` Show button beside it in
+  the Deny colours. The label says how the value is delivered: "(sent to standard input)", or
+  "(sent as NAME)" with the environment variable in monospace.
+- Hidden characters in any text from the agent are shown as codes, such as `\u{202e}`.
+- Under the fields (meta): "This command can do anything with what you enter, so only continue if
+  you recognise it. Confidence doesn't save what you enter, and removes it from the output the agent
+  sees where it can." Offline, a line under that says a connection is needed.
+- The buttons are "Run command", off until every field has a value and the app is connected, and
+  "Decline". An error shows above them in `error`.
+- Afterwards it shows "The command is running", then "Sent to the command", or else "Declined" or
+  "Closed without an answer". A command still running after the turn ended has a "Stop command"
+  button in the Deny colours. During a turn the composer's Stop button stops it.
+
 ### Composer
 
 One pill (`extraLarge`, `surfaceContainerHigh`), 12 in from the screen edges. In order:

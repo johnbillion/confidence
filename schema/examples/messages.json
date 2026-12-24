@@ -1,6 +1,6 @@
 {
   "HelloMessage": [
-    {"type": "hello", "protocol": 1, "appVersion": "0.1.0"}
+    {"type": "hello", "protocol": 2, "appVersion": "0.1.0"}
   ],
   "CommandMessage": [
     {"type": "command", "commandId": "c-1", "op": "sessions.send", "input": {"sessionId": "s-1", "messageId": "c-1", "text": "Run the tests"}}
@@ -31,7 +31,7 @@
     {"type": "terminalDetach", "terminalId": "t-1"}
   ],
   "WelcomeMessage": [
-    {"type": "welcome", "protocol": 1, "serverId": "srv-1", "serverName": "ralph", "deviceId": "nAbc123CNTRL", "user": "me@example.com"}
+    {"type": "welcome", "protocol": 2, "serverId": "srv-1", "serverName": "ralph", "deviceId": "nAbc123CNTRL", "user": "me@example.com"}
   ],
   "ResultMessage": [
     {"type": "result", "commandId": "c-1", "op": "sessions.send", "ok": true, "output": {"delivery": "started"}},

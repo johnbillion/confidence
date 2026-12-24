@@ -18,6 +18,7 @@ class Connection {
   readonly caller: Caller;
   readonly subscriptions = new Set<string>();
   alive = true;
+  readonly gone = new AbortController();
   readonly terminal: TerminalListener;
 
   constructor(ws: WebSocket, caller: Caller) {
@@ -184,6 +185,7 @@ export class Hub {
     ws.on('message', (data) => void this.onMessage(c, data.toString()));
     ws.on('close', () => {
       this.connections.delete(c);
+      c.gone.abort();
       this.app.terminals.detachAll(c.terminal);
       // A device can have two sockets for a moment while it reconnects.
       if (caller.kind === 'device' && !this.deviceConnections().some((d) => d.deviceId === caller.deviceId)) {
@@ -226,7 +228,7 @@ export class Hub {
         }
         return;
       case 'command': {
-        const result = await this.app.dispatcher.dispatch(c.caller, msg.commandId, msg.op, msg.input);
+        const result = await this.app.dispatcher.dispatch(c.caller, msg.commandId, msg.op, msg.input, c.gone.signal);
         c.send(result);
         return;
       }

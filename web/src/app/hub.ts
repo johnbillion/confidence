@@ -26,6 +26,7 @@ import type {
   Subagent,
   WelcomeMessage,
 } from '../core/protocol.ts';
+import { PROTOCOL_VERSION } from '../core/protocol.ts';
 import { sessionShortcuts, type ShortcutItem } from '../core/shortcuts.ts';
 import type { OutboxItem } from '../core/stores.ts';
 import { fromBase64, RequestError, SyncEngine, type ConnectionState, type PendingConfirmation, type UndoOffer, type UndoResult } from '../core/sync-engine.ts';
@@ -376,7 +377,7 @@ export class Hub {
       return true;
     };
     const socket = this.o.transport({ key: 'probe', url, name: '', position: 0 }).connect(socketUrl(url, this.o.client), {
-      onOpen: (s) => s.send(JSON.stringify({ type: 'hello', protocol: 1 } satisfies ClientMessage)),
+      onOpen: (s) => s.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION } satisfies ClientMessage)),
       onMessage: (s, text) => {
         let m: ServerMessage;
         try {

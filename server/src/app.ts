@@ -12,6 +12,7 @@ import type { AgentConfig, AgentInfo, Project, Session } from './generated/proto
 import { Settings, settingDefinitions } from './settings.ts';
 import { Terminals } from './terminals.ts';
 import { Runtime } from './runtime.ts';
+import { SecretCommands } from './secrets.ts';
 import { readUsageReset } from './usage-limits.ts';
 import { CONFIDENCE_INSTRUCTIONS } from './agents/instructions.ts';
 import { WorkflowWatches, type ReadPullRequestChecks } from './workflow-watches.ts';
@@ -62,6 +63,7 @@ export class App {
   readonly settings: Settings;
   readonly terminals: Terminals;
   readonly runtime: Runtime;
+  readonly secrets = new SecretCommands(this);
   readonly scheduler: Scheduler;
   readonly workflows: WorkflowWatches;
   readonly updates: AgentUpdates;
@@ -132,6 +134,8 @@ export class App {
       closeTerminals: (id) => {
         if (this.terminals.closeForSession(id)) this.changed('terminals');
       },
+      stopSecretCommands: (id) => this.secrets.stop(id),
+      secretCommandRunning: (id) => this.secrets.runningRequests(id).length > 0,
       onApproval: (s, title, reply) => void this.notify(s, title, 'approval', { reply }),
       onTurnEnded: (s, outcome, question) => this.afterTurn(s, outcome, question),
     });
@@ -237,7 +241,8 @@ export class App {
     const waitingFor = this.runtime.waitingFor(s.id);
     const question = this.runtime.pendingQuestion(s.id);
     const ciChecks = s.status === 'ci' ? this.workflows.progress(s.id) : undefined;
-    const session: Session = { ...publicSession(s), ...(waitingFor ? { waitingFor } : {}), ...(question ? { question } : {}), ...(ciChecks ? { ciChecks } : {}) };
+    const runningSecrets = this.secrets.runningRequests(s.id);
+    const session: Session = { ...publicSession(s), ...(waitingFor ? { waitingFor } : {}), ...(runningSecrets.length ? { runningSecrets } : {}), ...(question ? { question } : {}), ...(ciChecks ? { ciChecks } : {}) };
     return { ...session, ...this.store.sessionPreview(session), lastSequence: this.events.currentSequence(s.id) };
   }
 
@@ -407,6 +412,7 @@ export class App {
     this.scheduler.stop();
     this.updates.stop();
     await this.workflows.stop();
+    await this.secrets.close();
     await this.runtime.shutdown(options.detachAgents);
     this.terminals.closeAll();
     this.events.close();

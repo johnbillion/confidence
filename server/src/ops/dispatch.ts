@@ -17,12 +17,17 @@ export class Dispatcher {
     this.app = app;
   }
 
-  async dispatch(caller: Caller, commandId: string, op: string, input: unknown): Promise<ResultMessage> {
+  /** `gone` is the end of the caller's connection. */
+  async dispatch(caller: Caller, commandId: string, op: string, input: unknown, gone?: AbortSignal): Promise<ResultMessage> {
+    // Before the receipt: secrets.run writes one that says it was interrupted while it still runs.
+    const running = this.inflight.get(commandId);
+    if (running) {
+      this.app.secrets.callerWaits(commandId, gone);
+      return running.then((r) => ({ ...r, duplicate: true }));
+    }
     const stored = this.app.store.getReceipt(commandId);
     if (stored) return { ...stored, duplicate: true };
-    const running = this.inflight.get(commandId);
-    if (running) return running.then((r) => ({ ...r, duplicate: true }));
-    const p = this.execute(caller, commandId, op, input, false);
+    const p = this.execute(caller, commandId, op, input, false, gone);
     this.inflight.set(commandId, p);
     try {
       return await p;
@@ -32,7 +37,7 @@ export class Dispatcher {
   }
 
   /** Runs an operation. `internal` skips the agent guard rails (used by undo.run after its own check). */
-  async execute(caller: Caller, commandId: string, op: string, input: unknown, internal: boolean): Promise<ResultMessage> {
+  async execute(caller: Caller, commandId: string, op: string, input: unknown, internal: boolean, gone?: AbortSignal): Promise<ResultMessage> {
     const spec = (operations as Record<string, OperationSpec>)[op];
     let result: ResultMessage;
     let audited = false;
@@ -45,7 +50,7 @@ export class Dispatcher {
         this.app.store.audit(this.app.clock.now(), caller.sessionId, op, input, outcome);
         audited = true;
       }
-      const ctx: HandlerContext = { app: this.app, caller, commandId, actor: actorOf(caller) };
+      const ctx: HandlerContext = { app: this.app, caller, commandId, actor: actorOf(caller), ...(gone ? { gone } : {}) };
       const handler = handlers[spec.name] as (input: unknown, ctx: HandlerContext) => Promise<{ output: unknown; undo?: { input: unknown; description: string } }>;
       const r = await handler(input, ctx);
       const outErrors = validate(spec.outputType, r.output);

@@ -498,6 +498,8 @@ export class SyncEngine {
 
   /** Writes the command to the outbox, then sends it when it can. */
   submit(op: string, input: Record<string, unknown>, commandId: string = this.idFactory()): string {
+    // The outbox is saved on the device. Secrets go through `request`.
+    if (operations[op as OperationName]?.sensitive) throw new Error(`${op} can't be stored in the outbox`);
     this.outbox.put({
       commandId,
       serverKey: this.serverKey,
@@ -661,7 +663,7 @@ export class SyncEngine {
 
   // ------------------------------------------------------------------ reads and subscriptions
 
-  /** A read that is not kept in the outbox. Fails at once when offline. */
+  /** Runs an operation that is not kept in the outbox: a read, or one with a secret. Fails at once when offline, and is never sent again. */
   request(op: string, input: Record<string, unknown>, callback: (r: ResultMessage) => void) {
     if (!this.socket || !this.welcomed) {
       callback(offlineResult(''));

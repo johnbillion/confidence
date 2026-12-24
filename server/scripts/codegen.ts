@@ -100,6 +100,8 @@ for (const [name, op] of Object.entries(ops)) {
   if (op.kind === 'permanent' && !(typeof op.confirm === 'string' && op.confirm.trim())) fail(`${name}: permanent operations must carry confirmation text`);
   if (op.kind !== 'reversible' && op.undo) fail(`${name}: only reversible operations have undo`);
   if (op.kind !== 'create' && op.removedBy) fail(`${name}: only create operations have removedBy`);
+  // The audit log keeps the input of every operation an agent runs.
+  if (op.sensitive && op.agent !== 'deny') fail(`${name}: agents can't run sensitive operations`);
 }
 
 // Every named type needs an example. Example files map type name -> list of examples.
@@ -173,6 +175,10 @@ function genTs(): string {
   out.push('  undo?: OperationName;');
   out.push('  removedBy?: OperationName;');
   out.push('  confirm?: string;');
+  out.push('  /** The operation itself waits for the user, however long they take. */');
+  out.push('  waitsForUser?: true;');
+  out.push('  /** The input holds a secret, so a client must never store it. */');
+  out.push('  sensitive?: true;');
   out.push('  description: string;');
   out.push('  inputType: string;');
   out.push('  outputType: string;');
@@ -184,6 +190,8 @@ function genTs(): string {
     if (op.undo) spec.undo = op.undo;
     if (op.removedBy) spec.removedBy = op.removedBy;
     if (op.confirm) spec.confirm = op.confirm;
+    if (op.waitsForUser) spec.waitsForUser = true;
+    if (op.sensitive) spec.sensitive = true;
     spec.description = op.description;
     spec.inputType = `${pascal(name)}Input`;
     spec.outputType = `${pascal(name)}Output`;

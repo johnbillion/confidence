@@ -22,6 +22,7 @@ import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { useLinkMenu } from './link-menu.tsx';
 import { SearchResults } from './search-results.tsx';
+import { SecretCard } from './secret-card.tsx';
 import { linked, Markdown } from './markdown.tsx';
 import { MediaContext, MediaPreview } from './media.tsx';
 import { usePlatform } from './platform.ts';
@@ -840,6 +841,7 @@ function ChatRow({ item, sessionId, server }: { item: ChatEntry;sessionId: strin
     case 'activity':
       return <Activity group={item} />;
     case 'approval':
+      if (item.secret) return <SecretCard item={{ ...item, secret: item.secret }} sessionId={sessionId} server={server} />;
       return <ApprovalCard item={item} sessionId={sessionId} server={server} />;
     case 'notice':
       return <ChatStatus text={item.text} level={item.level} itemKey={item.key} />;

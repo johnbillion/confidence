@@ -3,7 +3,7 @@ import process from 'node:process';
 import type { AgentConfig, AgentInfo, Attachment, FileChange, PlanEntry, UsageLimitHit } from '../generated/protocol.ts';
 import { copyAgentImage, fileKind, saveAgentImage, saveImageBlocks } from '../attachments.ts';
 import { JsonRpcProcess } from './jsonrpc.ts';
-import { allowDenyOptions, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
+import { allowDenyOptions, MCP_TIMEOUT_MS, mcpToolName, type AgentAdapter, type AgentFactory, type AgentHost, type AgentStartOptions } from './types.ts';
 import { SERVER_VERSION } from '../config.ts';
 import { cachedAgentInfo, type CachedAgentInfo } from './info-cache.ts';
 import { withCodexTiers } from './model-tiers.ts';
@@ -72,7 +72,7 @@ export class CodexAgent implements AgentAdapter {
       model: o.config.model || null,
       approvalPolicy,
       sandbox,
-      config: { 'mcp_servers.confidence': { command: o.mcp.command, args: o.mcp.args, env: o.mcp.env } },
+      config: { 'mcp_servers.confidence': { command: o.mcp.command, args: o.mcp.args, env: o.mcp.env, tool_timeout_sec: MCP_TIMEOUT_MS / 1000 } },
       ...(o.instructions ? { developerInstructions: o.instructions } : {}),
     };
   }

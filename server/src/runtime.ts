@@ -10,6 +10,7 @@ import type { AgentAdapter, AgentFactory, AgentHost, AgentStartOptions, Approval
 import { type AgentHosts, RemoteAgent } from './agents/hosted.ts';
 import { type Clock, newId, OpError, systemClock } from './util.ts';
 import { approvalText, endingQuestion, lastReply, quickReply, type QuickReply } from './questions.ts';
+import { checkValues, RUN_OPTION } from './secrets.ts';
 
 export const FORCE_STOP_MS = 2000;
 
@@ -25,6 +26,9 @@ export interface RuntimeDeps {
   launch(session: SessionRecord, config: AgentConfig): AgentStartOptions;
   sessionChanged(sessionId: string): void;
   closeTerminals(sessionId: string): void;
+  /** Stops commands started with secrets, which the server runs itself. */
+  stopSecretCommands(sessionId: string): void;
+  secretCommandRunning(sessionId: string): boolean;
   /** Server-side CI watches count even without a live agent process. */
   workflowPending(sessionId: string): boolean;
   /** `text` is what the notification says: the question when the agent asked one, or else the request's title. */
@@ -82,6 +86,16 @@ function openTurn(events: StoredEvent[]): { turnId: string; approvals: Map<strin
     else if (body.type === 'turnEnded') open = null;
     else if (body.type === 'approvalRequested') approvals.set(body.requestId, body.options.find((o) => o.kind === 'deny')?.id ?? 'deny');
     else if (body.type === 'approvalResolved') approvals.delete(body.requestId);
+  }
+  return open;
+}
+
+/** Unanswered requests the server itself was waiting on. Its restart ended them; the agent's own are still held by its host. */
+function serverRequests(events: StoredEvent[]): Map<string, string> {
+  const open = new Map<string, string>();
+  for (const { body } of events) {
+    if (body.type === 'approvalRequested' && (body.kind === 'secret' || body.kind === 'operation' || body.kind === 'setting')) open.set(body.requestId, body.options.find((o) => o.kind === 'deny')?.id ?? 'deny');
+    else if (body.type === 'approvalResolved') open.delete(body.requestId);
   }
   return open;
 }
@@ -146,14 +160,28 @@ export class Runtime {
 
   /** The status when no turn is running and nothing waits for the user. */
   private restingStatus(sessionId: string, run: Run): Session['status'] {
+    if (this.deps.secretCommandRunning(sessionId)) return 'background';
     if (this.deps.workflowPending(sessionId)) return 'ci';
     return run.adapter && run.background ? run.backgroundReason === 'ci' ? 'ci' : 'background' : 'idle';
+  }
+
+  /** The status when the last open request closes with no turn running. The agent's last reply can still wait for an answer. */
+  private answeredStatus(sessionId: string, run: Run): Session['status'] {
+    const last = this.deps.events.read(sessionId, 0).findLast((e) => e.body.type === 'turnEnded')?.body;
+    const asked = last?.type === 'turnEnded' && last.outcome === 'completed' && !!this.questionAsked(sessionId);
+    return asked ? 'waiting' : this.restingStatus(sessionId, run);
   }
 
   /** What a session in `background` waits for, when the agent said. */
   waitingFor(sessionId: string): string | undefined {
     const run = this.runs.get(sessionId);
-    return run?.adapter && this.deps.store.getSession(sessionId)?.status === 'background' ? run.waitingFor : undefined;
+    if (this.deps.store.getSession(sessionId)?.status !== 'background') return undefined;
+    return (run?.adapter && run.waitingFor) || (this.deps.secretCommandRunning(sessionId) ? 'a command' : undefined);
+  }
+
+  /** The status during a turn. A request can stay open from before the turn started. */
+  private busyStatus(run: Run): Session['status'] {
+    return run.approvals.size ? 'waiting' : 'running';
   }
 
   /** The question the agent's last reply ended with, asked in plain text rather than with its question tool. */
@@ -208,7 +236,7 @@ export class Runtime {
           run.turnActive = true;
           run.turnId = newId('turn-');
           this.emit(sessionId, { type: 'turnStarted', turnId: run.turnId });
-          this.setStatus(sessionId, 'running');
+          this.setStatus(sessionId, this.busyStatus(run));
         }
         const native = self?.nativeSessionId();
         // Saved at once: Claude only reports its id once the first turn is under way, and a
@@ -245,6 +273,9 @@ export class Runtime {
       exited: (detail) => {
         if (self && !isCurrent(self)) return;
         this.dropAdapter(sessionId, run);
+        const waiting = run.approvals.size > 0;
+        this.cancelApprovals(sessionId, run);
+        if (waiting && !run.turnActive) this.setStatus(sessionId, this.answeredStatus(sessionId, run));
         if (run.turnActive) void this.turnEnded(sessionId, 'failed', detail);
         else this.updateRestingStatus(sessionId, run);
         this.emit(sessionId, { type: 'agentState', state: 'stopped', detail });
@@ -299,6 +330,7 @@ export class Runtime {
       ...(request.detail ? { detail: request.detail } : {}),
       options: request.options,
       ...(request.questions ? { questions: request.questions } : {}),
+      ...(request.secret ? { secret: request.secret } : {}),
     });
     this.setStatus(sessionId, 'waiting');
     this.deps.onApproval(this.session(sessionId), approvalText(request), quickReply(requestId, request));
@@ -314,21 +346,52 @@ export class Runtime {
     if (option.kind === 'allow' && pending.request.questions?.some((q) => !answers?.[q.id]?.trim())) {
       throw new OpError('invalid_input', 'Answer every question before sending');
     }
-    run.approvals.delete(requestId);
-    this.emit(sessionId, { type: 'approvalResolved', requestId, optionId, ...(answers ? { answers } : {}), by: 'user' });
-    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.restingStatus(sessionId, run));
-    else this.deps.sessionChanged(sessionId);
-    pending.resolve({ optionId, ...(answers ? { answers } : {}) });
+    // Answers are saved in the event log, so a secret request never takes them here.
+    const given = answers && pending.request.kind !== 'secret' ? { answers } : {};
+    this.resolved(sessionId, run, requestId, { type: 'approvalResolved', requestId, optionId, ...given, by: 'user' });
+    pending.resolve({ optionId, ...given });
     return true;
   }
 
-  private cancelApprovals(sessionId: string, run: Run) {
-    for (const [requestId, p] of run.approvals) {
+  /** Answers a request for secrets. The values go only to the command that waits for them. */
+  answerSecret(sessionId: string, requestId: string, values: Record<string, string>): boolean {
+    const run = this.runs.get(sessionId);
+    const pending = run?.approvals.get(requestId);
+    if (!run || !pending) throw new OpError('not_found', 'That request was already answered or has expired');
+    if (pending.request.kind !== 'secret' || !pending.request.secret) throw new OpError('invalid_input', 'That request does not ask for a secret');
+    checkValues(pending.request.secret.secrets.map((s) => s.name), values);
+    this.resolved(sessionId, run, requestId, { type: 'approvalResolved', requestId, optionId: RUN_OPTION, by: 'user' });
+    pending.resolve({ optionId: RUN_OPTION, answers: values });
+    return true;
+  }
+
+  /** Closes a request nobody waits for any more. False when it isn't open. */
+  closeRequest(sessionId: string, requestId: string): boolean {
+    const run = this.runs.get(sessionId);
+    const pending = run?.approvals.get(requestId);
+    if (!run || !pending) return false;
+    const deny = pending.request.options.find((o) => o.kind === 'deny')?.id ?? 'deny';
+    this.resolved(sessionId, run, requestId, { type: 'approvalResolved', requestId, optionId: deny, by: 'system' });
+    pending.reject(new Error('Closed'));
+    return true;
+  }
+
+  private resolved(sessionId: string, run: Run, requestId: string, event: EventBody) {
+    run.approvals.delete(requestId);
+    this.emit(sessionId, event);
+    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.answeredStatus(sessionId, run));
+    else this.deps.sessionChanged(sessionId);
+  }
+
+  /** With `keepSecrets`, requests for secrets stay open: an agent can end its turn while its call waits in the background. */
+  private cancelApprovals(sessionId: string, run: Run, keepSecrets = false) {
+    for (const [requestId, p] of [...run.approvals]) {
+      if (keepSecrets && p.request.kind === 'secret') continue;
+      run.approvals.delete(requestId);
       const deny = p.request.options.find((o) => o.kind === 'deny')?.id ?? 'deny';
       this.emit(sessionId, { type: 'approvalResolved', requestId, optionId: deny, by: 'system' });
       p.reject(new Error('Stopped'));
     }
-    run.approvals.clear();
   }
 
   /**
@@ -354,7 +417,7 @@ export class Runtime {
     if (run.settleAfterTurn) {
       run.settleAfterTurn = false;
       this.emit(sessionId, { type: 'reopened' });
-      this.setStatus(sessionId, 'running');
+      this.setStatus(sessionId, this.busyStatus(run));
     }
     if (run.turnActive) {
       if (!queue && run.adapter?.canSteer && !session.nextConfig) {
@@ -383,7 +446,7 @@ export class Runtime {
     let session = this.session(sessionId);
     if (session.status === 'settled') this.emit(sessionId, { type: 'notice', level: 'info', text: 'Session reopened' });
     // Set before the agent starts, which can take seconds, so the session doesn't look finished meanwhile.
-    this.setStatus(sessionId, 'running');
+    this.setStatus(sessionId, this.busyStatus(run));
     try {
       session = await this.applyNextConfig(session, run);
       if (!run.adapter) {
@@ -438,16 +501,25 @@ export class Runtime {
     if (agentChanged) {
       await run.adapter?.close();
       this.dropAdapter(session.id, run);
+      this.closeLeftRequests(session.id, run);
       const hasHistory = this.deps.events.currentSequence(session.id) > 1;
       this.deps.store.updateSession(session.id, { native: null, needsReplay: hasHistory });
     } else if (run.adapter && !(await run.adapter.applyConfig(next))) {
       await run.adapter.close();
       this.dropAdapter(session.id, run);
+      this.closeLeftRequests(session.id, run);
     }
     this.deps.store.updateSession(session.id, { config: next, nextConfig: null });
     this.emit(session.id, { type: 'configChanged', config: next, pending: false });
     if (agentChanged) this.emit(session.id, { type: 'notice', level: 'info', text: `Continuing on ${next.agent}; the conversation so far is replayed to it.` });
     return this.session(session.id);
+  }
+
+  /** Closes the requests of an agent that was replaced while a new turn starts. */
+  private closeLeftRequests(sessionId: string, run: Run) {
+    if (!run.approvals.size) return;
+    this.cancelApprovals(sessionId, run);
+    this.setStatus(sessionId, 'running');
   }
 
   private async turnEnded(sessionId: string, outcome: TurnOutcome, error?: string, usageLimit?: UsageLimitHit) {
@@ -458,14 +530,14 @@ export class Runtime {
       this.clock.clearTimeout(run.stopTimer);
       run.stopTimer = null;
     }
-    this.cancelApprovals(sessionId, run);
+    this.cancelApprovals(sessionId, run, outcome === 'completed' && !!run.adapter && !run.settleAfterTurn);
     this.saveNative(sessionId, run);
     this.emit(sessionId, { type: 'turnEnded', turnId: run.turnId, outcome, ...(error ? { error } : {}), ...(usageLimit && outcome === 'failed' ? { usageLimit } : {}) });
     this.deps.events.sync(sessionId);
     const session = this.session(sessionId);
     // A queued message is the answer already, so the question doesn't wait for one.
     const question = outcome === 'completed' && !run.queue.length ? this.questionAsked(sessionId) : undefined;
-    if (session.status !== 'settled') this.setStatus(sessionId, question ? 'waiting' : outcome === 'failed' ? 'error' : this.restingStatus(sessionId, run));
+    if (session.status !== 'settled') this.setStatus(sessionId, question || run.approvals.size ? 'waiting' : outcome === 'failed' ? 'error' : this.restingStatus(sessionId, run));
     await Promise.resolve(this.deps.onTurnEnded(this.session(sessionId), outcome, question)).catch(() => {});
     // A new turn can start during that wait. The queue and a pending settle are then left to its end.
     if (run.turnActive) return;
@@ -484,7 +556,15 @@ export class Runtime {
   async stop(sessionId: string, force = false): Promise<boolean> {
     this.session(sessionId);
     const run = this.runs.get(sessionId);
-    if (!run?.turnActive) return false;
+    // A command, and the card for one, can outlive the turn.
+    this.deps.stopSecretCommands(sessionId);
+    if (!run?.turnActive) {
+      if (run?.approvals.size) {
+        this.cancelApprovals(sessionId, run);
+        this.setStatus(sessionId, this.answeredStatus(sessionId, run));
+      }
+      return false;
+    }
     if (run.queue.length) {
       this.emit(sessionId, { type: 'notice', level: 'info', text: `${run.queue.length} queued message${run.queue.length === 1 ? ' was' : 's were'} not sent` });
       run.queue = [];
@@ -526,9 +606,11 @@ export class Runtime {
       }
       return;
     }
+    this.deps.stopSecretCommands(sessionId);
     if (run) {
       run.settleAfterTurn = false;
       run.queue = [];
+      this.cancelApprovals(sessionId, run);
       if (run.turnActive) await this.forceStop(sessionId, run);
       await run.adapter?.close().catch(() => {});
       this.dropAdapter(sessionId, run);
@@ -548,7 +630,7 @@ export class Runtime {
     const pending = run?.settleAfterTurn === true;
     if (run) run.settleAfterTurn = false;
     this.emit(sessionId, { type: 'reopened' });
-    this.setStatus(sessionId, pending && run?.turnActive ? 'running' : this.restingStatus(sessionId, this.run(sessionId)));
+    this.setStatus(sessionId, pending && run?.turnActive ? this.busyStatus(run) : this.restingStatus(sessionId, this.run(sessionId)));
   }
 
   /** Records a config change; it applies when the next turn starts. */
@@ -619,6 +701,8 @@ export class Runtime {
       run.turnActive = !!open;
       run.turnId = open?.turnId ?? '';
     }
+    // The MCP server sends these operations again, which opens new cards.
+    this.closeServerRequests(id);
     for (const a of hello.approvals) {
       run.approvals.set(a.id, { request: a.request, resolve: (answer) => agent.answer(a.id, answer), reject: (e) => agent.answer(a.id, undefined, e.message) });
     }
@@ -630,9 +714,14 @@ export class Runtime {
     return true;
   }
 
+  private closeServerRequests(sessionId: string) {
+    for (const [requestId, deny] of serverRequests(this.deps.events.read(sessionId, 0))) this.emit(sessionId, { type: 'approvalResolved', requestId, optionId: deny, by: 'system' });
+  }
+
   /** Ends the turn of a session whose agent did not survive a server restart, and rests it. */
   recover(sessionId: string): void {
     const session = this.session(sessionId);
+    if (session.status === 'waiting') this.closeServerRequests(sessionId);
     if (this.stillAsking(sessionId)) return;
     const open = openTurn(this.deps.events.read(sessionId, 0));
     if (open) {
