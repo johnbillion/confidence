@@ -20,21 +20,28 @@ const MAX_VALUE = 4096;
 /** How much of each output stream is kept while the command runs, and how much of that the agent gets. */
 const KEEP_BYTES = 4 * 1024 * 1024;
 const OUTPUT_CHARS = 30_000;
+const BLOCK_BYTES = 64 * 1024;
 /** With a shorter value, such as a 4-digit PIN, what is missing from redacted output can give the value away. */
 const MIN_REDACTABLE = 6;
+/** The same for a value of digits only, which is more likely to be in a range the command prints. */
+const MIN_REDACTABLE_DIGITS = 9;
 const KILL_AFTER_MS = 2000;
 const KILLED_AFTER_MS = 500;
 /** Longer than the MCP server keeps trying to reconnect (`RECONNECT_MS` in cli/mcp.ts). */
 export const CALLER_GONE_MS = 75_000;
 /** A process the command left in the background can hold its output open for good. */
 const OUTPUT_GRACE_MS = 500;
+/** What the command started can take a moment to end after it. */
+const LEFT_GRACE_MS = 100;
 
 const DECLINED = "The user declined. Don't ask for the value in chat or in another way. Say what is blocked and carry on without it.";
-const CANCELLED = 'The request was closed before the user answered. The command did not run.';
+const CANCELLED = 'The request was closed before the command started. The command did not run.';
+const REPLACED = 'A newer request for the same command replaced this one. This one did not run.';
 const STOPPED = 'The user stopped the command while it was running. It may have done part of its work.';
 const INTERRUPTED = 'The server stopped while this command was running. It may or may not have finished, so check before you run it again.';
 
 const STILL_RUNNING = "The server couldn't stop the command, which may run as another user. It may still be running.";
+const LEFT_RUNNING = 'The command ended, but something it started is still running and may still have the value.';
 const WITHHELD = 'The output is withheld, because a value this short could be worked out from it.';
 
 /** Characters that could hide or reorder part of a text on the card. Tabs and line breaks are kept. */
@@ -48,22 +55,36 @@ export function shellQuote(args: string[]): string {
 }
 
 /** The end of a stream's output, up to `KEEP_BYTES`. */
-class Tail {
-  private chunks: Buffer[] = [];
-  private size = 0;
+export class Tail {
+  /** Copied into blocks, since keeping each small chunk takes far more memory than its bytes. */
+  private readonly blocks: Buffer[] = [];
+  /** How much of the last block is filled. */
+  private used = BLOCK_BYTES;
   cut = false;
 
+  get size(): number {
+    return this.blocks.length * BLOCK_BYTES - (BLOCK_BYTES - this.used);
+  }
+
   add(chunk: Buffer) {
-    this.chunks.push(chunk);
-    this.size += chunk.length;
-    while (this.chunks.length > 1 && this.size - this.chunks[0]!.length >= KEEP_BYTES) {
-      this.size -= this.chunks.shift()!.length;
-      this.cut = true;
+    for (let from = 0; from < chunk.length; ) {
+      if (this.used === BLOCK_BYTES) {
+        this.blocks.push(Buffer.alloc(BLOCK_BYTES));
+        this.used = 0;
+      }
+      const copied = chunk.copy(this.blocks.at(-1)!, this.used, from);
+      this.used += copied;
+      from += copied;
+      if (this.size - BLOCK_BYTES >= KEEP_BYTES) {
+        this.blocks.shift();
+        this.cut = true;
+      }
     }
   }
 
   text(redactor: Redactor, unfinished: boolean): { text: string; truncated: boolean } {
-    let text = redactor.redact(Buffer.concat(this.chunks).toString('utf8'), unfinished);
+    const bytes = this.blocks.length ? Buffer.concat(this.blocks, this.size) : Buffer.alloc(0);
+    let text = redactor.redact(bytes.toString('utf8'), unfinished);
     // The cut may have gone through a secret, which then no longer matches.
     if (this.cut) text = text.slice(redactor.longest);
     const truncated = this.cut || text.length > OUTPUT_CHARS;
@@ -71,11 +92,15 @@ class Tail {
   }
 }
 
-/** A card the user hasn't answered yet. */
+/** A request whose command hasn't started yet. */
 interface OpenCard {
   sessionId: string;
   requestId: string;
+  /** The folder, the command and the secrets it asks for. */
   command: string;
+  /** Set by Stop, which can come between the answer and the start of the command. */
+  stopped?: true;
+  replaced?: true;
   /** The connections that wait for the result. */
   callers: number;
   timer?: unknown;
@@ -84,6 +109,7 @@ interface OpenCard {
 interface RunningCommand {
   sessionId: string;
   requestId: string;
+  command: string;
   /** Resolves when nothing of it is left running, or it can't be stopped. */
   stop(): Promise<void>;
 }
@@ -105,9 +131,15 @@ export class SecretCommands {
    */
   async run(sessionId: string, commandId: string, input: SecretsRunInput, gone?: AbortSignal): Promise<SecretsRunOutput> {
     const cwd = this.check(sessionId, input);
-    const command = JSON.stringify([cwd, input.command]);
-    // The agent gave up on its first call and asks again. Answering both cards would run the command twice.
-    for (const c of this.cards.values()) if (c.sessionId === sessionId && c.command === command) this.app.runtime.closeRequest(sessionId, c.requestId);
+    const command = JSON.stringify([cwd, input.command, input.secrets.map((s) => [s.name, s.deliver])]);
+    // An agent that gave up on its first call asks again. That must not run the command twice.
+    const same = (c: { sessionId: string; command: string }) => c.sessionId === sessionId && c.command === command;
+    let started = [...this.running].some(same);
+    for (const c of [...this.cards.values()].filter(same)) {
+      c.replaced = true;
+      if (!this.app.runtime.closeRequest(sessionId, c.requestId)) started = true;
+    }
+    if (started) throw new OpError('busy', 'This command is already running with a value the user entered. Wait for it to end before you run it again.');
 
     const card: OpenCard = { sessionId, requestId: newId('a-'), command, callers: 0 };
     this.cards.set(commandId, card);
@@ -131,15 +163,18 @@ export class SecretCommands {
       if (answer.optionId !== RUN_OPTION) return { status: 'declined', message: DECLINED };
       values = answer.answers ?? {};
     } catch {
-      return { status: 'cancelled', message: CANCELLED };
+      return { status: 'cancelled', message: card.replaced ? REPLACED : CANCELLED };
     } finally {
       this.cards.delete(commandId);
       this.app.clock.clearTimeout(card.timer);
     }
+    // Nothing has run and there is no receipt, so a resend to the next server opens a new card.
+    if (this.closing) return new Promise(() => {});
+    if (card.stopped) return { status: 'cancelled', message: CANCELLED };
     // Replaced by the real result. If the server stops first, a resend of this command finds this one
     // and doesn't run it twice.
     this.app.store.putReceipt({ type: 'result', commandId, op: 'secrets.run', ok: false, error: { code: 'interrupted', message: INTERRUPTED } }, this.app.clock.now());
-    return this.execute(sessionId, card.requestId, input, cwd, values);
+    return this.execute(card, input, cwd, values);
   }
 
   /** A connection waits for this command. When the last one has been gone for a while, its card closes. */
@@ -162,8 +197,9 @@ export class SecretCommands {
     return [...this.running].filter((r) => r.sessionId === sessionId).map((r) => r.requestId);
   }
 
-  /** Stops the session's running commands. */
+  /** Stops the session's running commands, and those that are about to start. */
   stop(sessionId: string): void {
+    for (const c of this.cards.values()) if (c.sessionId === sessionId) c.stopped = true;
     for (const r of this.running) if (r.sessionId === sessionId) void r.stop();
   }
 
@@ -196,10 +232,10 @@ export class SecretCommands {
     return cwd;
   }
 
-  private execute(sessionId: string, requestId: string, input: SecretsRunInput, cwd: string, values: Record<string, string>): Promise<SecretsRunOutput> {
-    const { runtime } = this.app;
+  private execute({ sessionId, requestId, command }: OpenCard, input: SecretsRunInput, cwd: string, values: Record<string, string>): Promise<SecretsRunOutput> {
+    const { runtime, store } = this.app;
     const redactor = new Redactor(Object.values(values));
-    const withheld = Object.values(values).some((v) => v.length < MIN_REDACTABLE);
+    const withheld = Object.values(values).some(tooShort);
     const stdin = input.secrets.find((s) => s.deliver === 'stdin');
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CONFIDENCE_')));
     for (const s of input.secrets) if (s.deliver === 'env') env[s.name] = values[s.name];
@@ -235,13 +271,13 @@ export class SecretCommands {
         this.app.changed('sessions', sessionId);
         done(result);
       };
-      const report = (exitCode: number | null, signalName: NodeJS.Signals | null, ended: boolean) => {
+      const report = (exitCode: number | null, signalName: NodeJS.Signals | null, ended: boolean, leftRunning = false) => {
         if (finished) return;
         const unfinished = stopped || timedOut || cutOff || !!signalName;
         const stdout = out.text(redactor, unfinished);
         const stderr = err.text(redactor, unfinished);
-        const messages = [...(ended ? [] : [STILL_RUNNING]), ...(stopped && ended ? [STOPPED] : []), ...(withheld ? [WITHHELD] : [])];
-        if (!ended && !this.closing) runtime.emit(sessionId, { type: 'notice', level: 'warning', text: `Couldn't stop the command for "${visibleLine(input.label)}". It may still be running, as another user.` });
+        const messages = [...(ended ? [] : [STILL_RUNNING]), ...(stopped && ended ? [STOPPED] : []), ...(leftRunning ? [LEFT_RUNNING] : []), ...(withheld ? [WITHHELD] : [])];
+        if (!ended && !this.closing && store.getSession(sessionId)) runtime.emit(sessionId, { type: 'notice', level: 'warning', text: `Couldn't stop the command for "${visibleLine(input.label)}". It may still be running, as another user.` });
         finish({
           status: stopped ? 'cancelled' : 'ran',
           ...(exitCode !== null ? { exitCode } : {}),
@@ -265,6 +301,7 @@ export class SecretCommands {
       const entry: RunningCommand = {
         sessionId,
         requestId,
+        command,
         stop: async () => {
           stopped = true;
           await end();
@@ -296,11 +333,18 @@ export class SecretCommands {
         }, OUTPUT_GRACE_MS).unref();
       });
       child.once('close', async (exitCode, signalName) => {
-        // What it started can still be ending.
-        if ((await ending) !== false) report(exitCode, signalName, true);
+        if (finished) return;
+        const left = !ending && !(await groupEnded(child.pid!, LEFT_GRACE_MS));
+        // What it started can still be ending. Stop can also have come during the wait above.
+        if ((await ending) !== false) report(exitCode, signalName, true, left && !ending);
       });
     });
   }
+}
+
+function tooShort(value: string): boolean {
+  const text = value.replace(/[\s-]/g, '');
+  return text.length < (/^\d+$/.test(text) ? MIN_REDACTABLE_DIGITS : MIN_REDACTABLE);
 }
 
 /** Signals a process group (0 only checks it). False when nothing is left in it. */

@@ -165,6 +165,13 @@ export class Runtime {
     return run.adapter && run.background ? run.backgroundReason === 'ci' ? 'ci' : 'background' : 'idle';
   }
 
+  /** The status when the last open request closes with no turn running. The agent's last reply can still wait for an answer. */
+  private answeredStatus(sessionId: string, run: Run): Session['status'] {
+    const last = this.deps.events.read(sessionId, 0).findLast((e) => e.body.type === 'turnEnded')?.body;
+    const asked = last?.type === 'turnEnded' && last.outcome === 'completed' && !!this.questionAsked(sessionId);
+    return asked ? 'waiting' : this.restingStatus(sessionId, run);
+  }
+
   /** What a session in `background` waits for, when the agent said. */
   waitingFor(sessionId: string): string | undefined {
     const run = this.runs.get(sessionId);
@@ -268,7 +275,7 @@ export class Runtime {
         this.dropAdapter(sessionId, run);
         const waiting = run.approvals.size > 0;
         this.cancelApprovals(sessionId, run);
-        if (waiting && !run.turnActive) this.setStatus(sessionId, 'idle');
+        if (waiting && !run.turnActive) this.setStatus(sessionId, this.answeredStatus(sessionId, run));
         if (run.turnActive) void this.turnEnded(sessionId, 'failed', detail);
         else this.updateRestingStatus(sessionId, run);
         this.emit(sessionId, { type: 'agentState', state: 'stopped', detail });
@@ -358,20 +365,21 @@ export class Runtime {
     return true;
   }
 
-  /** Closes a request nobody waits for any more. */
-  closeRequest(sessionId: string, requestId: string): void {
+  /** Closes a request nobody waits for any more. False when it isn't open. */
+  closeRequest(sessionId: string, requestId: string): boolean {
     const run = this.runs.get(sessionId);
     const pending = run?.approvals.get(requestId);
-    if (!run || !pending) return;
+    if (!run || !pending) return false;
     const deny = pending.request.options.find((o) => o.kind === 'deny')?.id ?? 'deny';
     this.resolved(sessionId, run, requestId, { type: 'approvalResolved', requestId, optionId: deny, by: 'system' });
     pending.reject(new Error('Closed'));
+    return true;
   }
 
   private resolved(sessionId: string, run: Run, requestId: string, event: EventBody) {
     run.approvals.delete(requestId);
     this.emit(sessionId, event);
-    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.restingStatus(sessionId, run));
+    if (run.approvals.size === 0) this.setStatus(sessionId, run.turnActive ? 'running' : this.answeredStatus(sessionId, run));
     else this.deps.sessionChanged(sessionId);
   }
 
@@ -553,7 +561,7 @@ export class Runtime {
     if (!run?.turnActive) {
       if (run?.approvals.size) {
         this.cancelApprovals(sessionId, run);
-        this.setStatus(sessionId, this.restingStatus(sessionId, run));
+        this.setStatus(sessionId, this.answeredStatus(sessionId, run));
       }
       return false;
     }

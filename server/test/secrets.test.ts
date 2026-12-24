@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { Client } from '../src/client.ts';
 import type { EventBody, SecretsRunInput, SecretsRunOutput } from '../src/generated/protocol.ts';
 import { Redactor } from '../src/redact.ts';
-import { CALLER_GONE_MS, shellQuote } from '../src/secrets.ts';
+import { CALLER_GONE_MS, shellQuote, Tail } from '../src/secrets.ts';
 import { newId } from '../src/util.ts';
 import { deviceHeaders, FakeClock, script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
 
@@ -114,6 +114,43 @@ test('output is withheld when a value is too short to redact', async () => {
   const r = await runWith('4821', ask(['seq', '4818', '4824']));
   assert.deepEqual([r.status, r.exitCode, r.stdout, r.stderr], ['ran', 0, undefined, undefined]);
   assert.match(r.message!, /withheld/);
+  assert.equal((await runWith('482100', ask(['seq', '482098', '482102']))).stdout, undefined);
+  assert.equal((await runWith('  4821  ', ask(['cat']))).stdout, undefined);
+  assert.equal((await runWith('482100482', ask(['cat']))).stdout, '[redacted]\n');
+});
+
+test('a value with spaces around it is redacted when the program trims it', async () => {
+  assert.equal((await runWith('s3cretvalue ', ask(['sh', '-c', 'read -r p; echo "got $p"']))).stdout, 'got [redacted]\n');
+  const token = { secrets: [{ name: 'TOKEN', label: 'Token', deliver: 'env' as const }] };
+  assert.equal((await runWith(' s3cret  value', ask(['sh', '-c', 'echo $TOKEN'], token))).stdout, '[redacted]\n');
+  const r = new Redactor([' s3cret  value ']);
+  assert.equal(r.redact(`a=${encodeURIComponent('s3cret  value')}`), 'a=[redacted]');
+  assert.match(r.redact(Buffer.from('s3cret value').toString('base64')), /^\[redacted\]=?$/);
+});
+
+test('a value broken over lines, or cut in the middle of a character, is redacted', () => {
+  const long = Array.from({ length: 6 }, () => newId()).join('.');
+  assert.equal(new Redactor([long]).redact(`error: ${long.replace(/(.{76})/g, '$1\n    ')} end`), 'error: [redacted] end');
+  const accented = 'correct horse é battery';
+  const cut = Buffer.from(`x ${accented}`).subarray(0, 'x correct horse '.length + 1).toString('utf8');
+  assert.ok(cut.endsWith('\ufffd'));
+  assert.equal(new Redactor([accented]).redact(cut, true), 'x [redacted]');
+});
+
+test('kept output is limited in memory, however small the writes are', () => {
+  const tail = new Tail();
+  const before = process.memoryUsage().rss;
+  for (let i = 0; i < 5_000_000; i++) tail.add(Buffer.from([97 + (i % 26)]));
+  assert.ok(tail.cut);
+  assert.ok(tail.size <= 4 * 1024 * 1024 + 64 * 1024);
+  assert.ok(process.memoryUsage().rss - before < 200 * 1024 * 1024);
+  const { text } = tail.text(new Redactor([]), false);
+  assert.equal(text.at(-1), String.fromCharCode(97 + (4_999_999 % 26)));
+  const small = new Tail();
+  assert.equal(small.text(new Redactor([]), false).text, '');
+  small.add(Buffer.from('ab'));
+  small.add(Buffer.alloc(200_000, 'c'));
+  assert.equal(small.size, 200_002);
 });
 
 test('the redactor finds a value as other programs print it', () => {
@@ -185,8 +222,8 @@ test('a value split across writes, or by the output limit, is still redacted', a
 });
 
 test('spaces are kept, stdin closes, and the environment gets named values only', async () => {
-  const spaces = await runWith('  two  ', ask(['wc', '-c']));
-  assert.equal(spaces.stdout!.trim(), '8');
+  const spaces = await runWith('  two three  ', ask(['wc', '-c']));
+  assert.equal(spaces.stdout!.trim(), '14');
   const env = await runWith('abcdef', ask(['sh', '-c', 'printf %s "$TOKEN" | wc -c; env | grep -c ^CONFIDENCE_; cat | wc -c'], { secrets: [{ name: 'TOKEN', label: 'Token', deliver: 'env' }] }));
   assert.deepEqual(env.stdout!.split('\n').map((l) => l.trim()), ['6', '0', '0', '']);
 });
@@ -345,6 +382,64 @@ test('a command still running after the turn is shown, and can be stopped', asyn
   agent.close();
 });
 
+for (const op of ['sessions.stop', 'sessions.settle', 'sessions.delete']) {
+  test(`${op} right behind the answer keeps the command from starting`, async () => {
+    const { sessionId, agent } = await agentSession();
+    const file = join(server.dir, `${op}.ran`);
+    const done = agent.run('secrets.run', ask(['touch', file]));
+    const { requestId } = await card(sessionId);
+    const caller = { kind: 'device' as const, deviceId: 'nPhone1CNTRL', deviceName: 'phone', login: 'me@example.com' };
+    // In one tick, as when both messages arrive in one network read.
+    const answered = server.app.dispatcher.dispatch(caller, newId(), 'secrets.answer', { sessionId, requestId, values: { password: 'x1y2z3w4' } });
+    const stopped = server.app.dispatcher.dispatch(caller, newId(), op, { sessionId });
+    assert.deepEqual([(await answered).ok, (await stopped).ok], [true, true]);
+    const r = await done.catch(() => undefined);
+    if (r) assert.equal(r.status, 'cancelled');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.ok(!existsSync(file));
+    assert.deepEqual(server.app.secrets.runningRequests(sessionId), []);
+    agent.close();
+  });
+}
+
+test('the agent is told when something the command started is left running', async () => {
+  const file = join(server.dir, 'left.pid');
+  const r = await runWith('x1y2z3w4', ask(['sh', '-c', 'sleep 60 >/dev/null 2>&1 & echo $! > "$0"', file]));
+  assert.deepEqual([r.status, r.exitCode], ['ran', 0]);
+  assert.match(r.message!, /still running/);
+  process.kill(Number(readFileSync(file, 'utf8')), 'SIGKILL');
+});
+
+test('a running command is not started a second time', async () => {
+  const { sessionId, agent } = await agentSession();
+  const file = join(server.dir, 'once.pid');
+  const input = ask(['sh', '-c', 'echo $$ > "$0"; exec sleep 60', file]);
+  const done = agent.run('secrets.run', input);
+  await startedCommand(sessionId, file);
+  assert.equal((await agent.command('secrets.run', input)).error?.code, 'busy');
+  await phone.run('sessions.stop', { sessionId });
+  await done;
+  const again = agent.run('secrets.run', input);
+  await card(sessionId);
+  await phone.run('sessions.stop', { sessionId });
+  assert.equal((await again).status, 'cancelled');
+  agent.close();
+});
+
+test('a question the agent asked is still open after a card is answered', async () => {
+  const { sessionId, agent } = await agentSession(server, script([{ sleep: 100 }, { text: 'Shall I go on?' }]));
+  await waitForEvent(server.app, sessionId, turnEnded);
+  const status = () => server.app.store.getSession(sessionId)?.status;
+  await waitUntil(() => status() === 'waiting');
+  const done = agent.run('secrets.run', ask(['true']));
+  const { requestId } = await card(sessionId);
+  await phone.run('secrets.answer', { sessionId, requestId, values: { password: 'x1y2z3w4' } });
+  await done;
+  assert.equal(status(), 'waiting');
+  assert.match(server.app.runtime.pendingQuestion(sessionId)!, /Shall I go on/);
+  agent.close();
+});
+
 test('a command that cannot be stopped is reported to the agent and the user', async () => {
   const { sessionId, agent } = await agentSession();
   const file = join(server.dir, 'refused.pid');
@@ -365,6 +460,23 @@ test('a command that cannot be stopped is reported to the agent and the user', a
     process.kill(child, 'SIGKILL');
   }
   agent.close();
+
+  const purged = await agentSession();
+  const file2 = join(server.dir, 'refused2.pid');
+  const done2 = purged.agent.run('secrets.run', ask(['sh', '-c', 'echo $$ > "$0"; exec sleep 60', file2]));
+  const child2 = await startedCommand(purged.sessionId, file2);
+  process.kill = () => {
+    throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+  };
+  try {
+    await server.app.purgeSession(purged.sessionId);
+    assert.equal((await done2).status, 'cancelled');
+    assert.equal(server.app.events.read(purged.sessionId, 0).length, 0, 'nothing is saved for a session that is gone');
+  } finally {
+    process.kill = kill;
+    process.kill(child2, 'SIGKILL');
+  }
+  purged.agent.close();
 });
 
 test('running out of file descriptors fails the command, not the server', () => {
@@ -430,15 +542,16 @@ test('asking again for the same command replaces its card, and changing the agen
   const first = agent.run('secrets.run', ask(['true']));
   const old = await card(sessionId);
   const second = agent.run('secrets.run', ask(['true']));
-  assert.equal((await first).status, 'cancelled');
+  assert.match((await first).message!, /newer request/);
   assert.notEqual((await card(sessionId)).requestId, old.requestId);
-  // Another command keeps its own card.
+  // Another command, or the same one with another secret, keeps its own card.
   const other = agent.run('secrets.run', ask(['false']));
-  await waitUntil(() => server.app.runtime.pendingApprovals(sessionId) === 2);
+  const third = agent.run('secrets.run', ask(['true'], { secrets: [{ ...PASSWORD, name: 'pin' }] }));
+  await waitUntil(() => server.app.runtime.pendingApprovals(sessionId) === 3);
 
   await phone.run('sessions.configure', { sessionId, config: { agent: 'fake-steer' } });
   await phone.run('sessions.send', { sessionId, messageId: newId(), text: 'hello' });
-  assert.deepEqual([(await second).status, (await other).status], ['cancelled', 'cancelled']);
+  assert.deepEqual((await Promise.all([second, other, third])).map((r) => r.status), ['cancelled', 'cancelled', 'cancelled']);
   agent.close();
 });
 

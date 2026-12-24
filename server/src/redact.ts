@@ -53,14 +53,22 @@ function htmlForms(value: string): string[] {
   return ['"', '&quot;', '&#34;'].flatMap((double) => ["'", '&#39;', '&#039;', '&#x27;', '&apos;'].map((single) => text.replace(/["']/g, (c) => (c === '"' ? double : single))));
 }
 
-/** The forms that programs break over several lines or into groups. */
-function wrappedForms(value: string): string[] {
+function byteForms(value: string): string[] {
   const base64 = [value, `${value}\n`].map((v) => Buffer.from(v).toString('base64')).concat(base64Pieces(value));
   const digits = Buffer.from(value).toString('hex');
   return [...base64, ...base64.map((b) => b.replace(/\+/g, '-').replace(/\//g, '_')), digits, digits.toUpperCase()];
 }
 
-const unique = (forms: string[]) => [...new Set(forms)].filter(Boolean);
+/** Without whitespace, since programs trim values, and break long ones over several lines or into groups. */
+function forms(typed: string): string[] {
+  // Half of a surrogate pair can't be encoded, and is printed as the replacement character.
+  const value = typed.toWellFormed();
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  return [value, trimmed, trimmed.replace(/\s+/g, ' ')]
+    .flatMap((v) => [v, ...jsonForms(v), ...urlForms(v), ...quotedForms(v), ...htmlForms(v), ...byteForms(v)])
+    .map((f) => f.replace(/\s+/g, ''));
+}
 
 /** The text without its whitespace, and where each remaining character was. */
 function squeeze(text: string): { text: string; at: Uint32Array } {
@@ -91,37 +99,31 @@ function partAtEnd(text: string, forms: string[]): number {
 
 /** Best effort: a program can always print a value in a form that isn't here. */
 export class Redactor {
-  private readonly plain: string[];
-  private readonly wrapped: string[];
-  /** The longest text a match can have. A cut in the output can leave part of a secret this close to it. */
+  private readonly forms: string[];
+  /** The longest text a match commonly has. A cut in the output can leave part of a secret this close to it. */
   readonly longest: number;
 
   constructor(values: string[]) {
-    // Half of a surrogate pair can't be encoded, and is printed as the replacement character.
-    const all = values.map((v) => v.toWellFormed());
-    this.plain = unique(all.flatMap((v) => [v, ...jsonForms(v), ...urlForms(v), ...quotedForms(v), ...htmlForms(v)]));
-    this.wrapped = unique(all.flatMap(wrappedForms));
-    // Twice, for the whitespace in wrapped forms.
-    this.longest = 2 * Math.max(0, ...[...this.plain, ...this.wrapped].map((f) => f.length));
+    this.forms = [...new Set(values.flatMap(forms))].filter(Boolean);
+    // Twice, for the whitespace.
+    this.longest = 2 * Math.max(0, ...this.forms.map((f) => f.length));
   }
 
   /** With `unfinished`, the output was cut off, so it can end part of the way through a value. */
   redact(text: string, unfinished = false): string {
     const flat = squeeze(text);
-    const spans = matches(text, this.plain);
-    const wrapped = matches(flat.text, this.wrapped);
+    const spans = matches(flat.text, this.forms);
     if (unfinished) {
-      const plain = partAtEnd(text, this.plain);
-      if (plain >= 0) spans.push([plain, text.length]);
-      const part = partAtEnd(flat.text, this.wrapped);
-      if (part >= 0) wrapped.push([part, flat.text.length]);
+      // A cut in the middle of a character leaves a replacement character.
+      const part = partAtEnd(flat.text.replace(/\ufffd+$/, ''), this.forms);
+      if (part >= 0) spans.push([part, flat.text.length]);
     }
-    for (const [start, end] of wrapped) spans.push([flat.at[start]!, flat.at[end - 1]! + 1]);
     spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
 
     const parts: string[] = [];
     let done = 0;
-    for (const [start, end] of spans) {
+    for (const [first, last] of spans) {
+      const [start, end] = [flat.at[first]!, flat.at[last - 1]! + 1];
       if (start >= done) parts.push(text.slice(done, start), MASK);
       done = Math.max(done, end);
     }
