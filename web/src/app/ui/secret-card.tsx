@@ -1,5 +1,5 @@
 import type { SecretField } from '../../core/protocol.ts';
-import { useId, useState } from 'preact/hooks';
+import { useEffect, useId, useState } from 'preact/hooks';
 import type { ChatItem } from '../../core/session-view.ts';
 import type { ServerState } from '../hub.ts';
 import { statusLabel } from './common.tsx';
@@ -18,6 +18,13 @@ export function SecretCard({ item, sessionId, server }: { item: SecretItem; sess
   const declining = server.outbox.find((o) => o.op === 'approvals.answer' && o.input.requestId === item.requestId);
   const answered = item.resolvedWith !== undefined || declining !== undefined;
   const complete = secrets.every((s) => !!values[s.name]);
+  const session = server.sessions.find((s) => s.id === sessionId);
+  const running = item.resolvedWith === 'run' && !!session?.runningSecrets?.includes(item.requestId);
+
+  // Another device can answer, or the server can close the request.
+  useEffect(() => {
+    if (answered) setValues({});
+  }, [answered]);
 
   const send = async () => {
     if (sending || !complete || !server.connected) return;
@@ -40,7 +47,8 @@ export function SecretCard({ item, sessionId, server }: { item: SecretItem; sess
   };
 
   let outcome = 'Declined';
-  if (item.resolvedWith === 'run') outcome = 'Sent to the command';
+  if (running) outcome = 'The command is running';
+  else if (item.resolvedWith === 'run') outcome = 'Sent to the command';
   else if (item.closed) outcome = 'Closed without an answer';
   else if (item.resolvedWith === undefined && declining) outcome += ` (${statusLabel(declining.status).toLowerCase()})`;
 
@@ -69,7 +77,7 @@ export function SecretCard({ item, sessionId, server }: { item: SecretItem; sess
             {secrets.map((s) => (
               <SecretInput key={s.name} field={s} value={values[s.name] ?? ''} disabled={sending} onInput={(v) => setValues((all) => ({ ...all, [s.name]: v }))} />
             ))}
-            <span class="meta">Sent to this command only. Not saved, and not shown to the agent.</span>
+            <span class="meta">This command can do anything with what you enter, so only continue if you recognise it. Confidence doesn't save what you enter, and removes it from the output the agent sees where it can.</span>
             {!server.connected && <span class="meta">You need a connection to run this. Your answer can't wait to be sent later.</span>}
           </>
         )}
@@ -79,9 +87,19 @@ export function SecretCard({ item, sessionId, server }: { item: SecretItem; sess
           </span>
         )}
         {answered ? (
-          <div class="answered" data-testid="answered">
-            {outcome}
-          </div>
+          <>
+            <div class="answered" data-testid="answered">
+              {outcome}
+            </div>
+            {/* During a turn the composer has the Stop button. */}
+            {running && session?.status !== 'running' && (
+              <div class="button-row">
+                <button type="button" class="card-button deny" data-testid="secret-stop" onClick={() => hub.perform('sessions.stop', { sessionId }, server.key)}>
+                  Stop command
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           <div class="button-row">
             <button type="submit" class="card-button" data-testid="secret-run" disabled={sending || !complete || !server.connected}>
@@ -104,7 +122,14 @@ function SecretInput({ field, value, disabled, onInput }: { field: SecretField; 
     <div class="secret-field">
       <label class="label" for={id}>
         {field.label}
-        {field.deliver === 'env' && <span class="mono"> ({field.name})</span>}
+        {field.deliver === 'env' ? (
+          <span>
+            {' '}
+            (sent as <span class="mono">{field.name}</span>)
+          </span>
+        ) : (
+          <span> (sent to standard input)</span>
+        )}
       </label>
       <div class="secret-input">
         <input

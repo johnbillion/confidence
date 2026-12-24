@@ -39,12 +39,29 @@ await run('a secret is sent as typed, once, and never stored on the device', asy
   assert.equal(button('secret-run').disabled, false);
   assert.ok(!stored(t).includes('correct horse'), 'stored while typing');
   fireEvent.click(byTestId('secret-run'));
-  await eventually(() => assert.equal(byTestId('answered').textContent, 'Sent to the command'));
+  await eventually(() => assert.equal(byTestId('answered').textContent, 'The command is running'));
   await settle();
   gone('secret-password');
+  gone('secret-stop');
   assert.deepEqual(answers(t).map((c) => (c.input as { values: unknown }).values), [{ password: VALUE }]);
   assert.ok(stored(t).includes(COMMAND), 'the session is stored');
   assert.ok(!stored(t).includes('correct horse'), 'stored after sending');
+});
+
+await run('a command that outlives its turn can be stopped from the card', async (t) => {
+  await askForSecret();
+  screen.getByText(/sent to standard input/);
+  type('secret-password', VALUE);
+  fireEvent.click(byTestId('secret-run'));
+  await eventually(() => assert.equal(byTestId('answered').textContent, 'The command is running'));
+  const [sessionId, session] = [...t.server.sessions].find(([, s]) => s.runningSecrets)!;
+  t.server.emit(sessionId, { type: 'turnEnded', turnId: 'turn-1', outcome: 'completed' });
+  t.server.sessions.set(sessionId, { ...session, status: 'background' });
+  t.server.announceChanged('sessions');
+  await eventually(() => byTestId('secret-stop'));
+  fireEvent.click(byTestId('secret-stop'));
+  await eventually(() => assert.equal(byTestId('answered').textContent, 'Sent to the command'));
+  gone('secret-stop');
 });
 
 await run('a secret can be declined', async (t) => {

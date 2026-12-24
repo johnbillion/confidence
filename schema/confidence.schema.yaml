@@ -429,6 +429,10 @@ $defs:
       waitingFor:
         type: string
         description: What a session in `background` waits for, in words that follow "Waiting for", such as "tests and 2 subagents". Absent when the agent didn't say.
+      runningSecrets:
+        type: array
+        description: The ids of answered `secret` requests whose commands are still running. `sessions.stop` stops them, also when no turn is running.
+        items: {type: string}
       ciChecks:
         $ref: '#/$defs/CheckProgress'
         description: Progress of the checks a session in `ci` waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait.
@@ -1917,7 +1921,8 @@ x-operations:
     description: >-
       Run a command that needs a password, token, PIN or other value only the user has. Use it when the user says to
       prompt for a password. The user types the value into a private card that shows the command; the server runs the
-      command with it and returns the exit code and output, with the value redacted. You never see the value. Never ask
+      command with it and returns the exit code and output, with the value redacted. Output is withheld when a value is
+      shorter than 6 characters. You never see the value. Never ask
       for one in chat or with a question. Waits as long as the user takes. Make the program read the value from stdin
       or an environment variable, never from its arguments, and turn off its own password saving. For svn:
       ["svn", "commit", "--username", "<user>", "--non-interactive", "--no-auth-cache", "--password-from-stdin", "-m", "<message>", "<path>"].

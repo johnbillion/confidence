@@ -8,7 +8,7 @@ import process from 'node:process';
 import type { App } from './app.ts';
 import type { SecretsRunInput, SecretsRunOutput } from './generated/protocol.ts';
 import { Redactor } from './redact.ts';
-import { invalid, OpError } from './util.ts';
+import { invalid, newId, OpError, sleep } from './util.ts';
 
 /** The option id an answered request is resolved with. It isn't offered as an option, since `approvals.answer` can't choose it. */
 export const RUN_OPTION = 'run';
@@ -20,7 +20,12 @@ const MAX_VALUE = 4096;
 /** How much of each output stream is kept while the command runs, and how much of that the agent gets. */
 const KEEP_BYTES = 4 * 1024 * 1024;
 const OUTPUT_CHARS = 30_000;
+/** With a shorter value, such as a 4-digit PIN, what is missing from redacted output can give the value away. */
+const MIN_REDACTABLE = 6;
 const KILL_AFTER_MS = 2000;
+const KILLED_AFTER_MS = 500;
+/** Longer than the MCP server keeps trying to reconnect (`RECONNECT_MS` in cli/mcp.ts). */
+export const CALLER_GONE_MS = 75_000;
 /** A process the command left in the background can hold its output open for good. */
 const OUTPUT_GRACE_MS = 500;
 
@@ -29,14 +34,17 @@ const CANCELLED = 'The request was closed before the user answered. The command 
 const STOPPED = 'The user stopped the command while it was running. It may have done part of its work.';
 const INTERRUPTED = 'The server stopped while this command was running. It may or may not have finished, so check before you run it again.';
 
-/** Characters that could hide or reorder part of a command on the card. */
-const INVISIBLE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+const STILL_RUNNING = "The server couldn't stop the command, which may run as another user. It may still be running.";
+const WITHHELD = 'The output is withheld, because a value this short could be worked out from it.';
+
+/** Characters that could hide or reorder part of a text on the card. Tabs and line breaks are kept. */
+const INVISIBLE = /[\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Default_Ignorable_Code_Point}\u2800]|[^\P{Cc}\t\n]/gu;
+
+const visible = (text: string) => text.replace(INVISIBLE, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+const visibleLine = (text: string) => visible(text.trim().replace(/\s+/g, ' '));
 
 export function shellQuote(args: string[]): string {
-  return args
-    .map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`))
-    .join(' ')
-    .replace(INVISIBLE, (c) => `\\u{${c.charCodeAt(0).toString(16)}}`);
+  return visible(args.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)).join(' '));
 }
 
 /** The end of a stream's output, up to `KEEP_BYTES`. */
@@ -54,8 +62,8 @@ class Tail {
     }
   }
 
-  text(redactor: Redactor): { text: string; truncated: boolean } {
-    let text = redactor.redact(Buffer.concat(this.chunks).toString('utf8'));
+  text(redactor: Redactor, unfinished: boolean): { text: string; truncated: boolean } {
+    let text = redactor.redact(Buffer.concat(this.chunks).toString('utf8'), unfinished);
     // The cut may have gone through a secret, which then no longer matches.
     if (this.cut) text = text.slice(redactor.longest);
     const truncated = this.cut || text.length > OUTPUT_CHARS;
@@ -63,13 +71,27 @@ class Tail {
   }
 }
 
+/** A card the user hasn't answered yet. */
+interface OpenCard {
+  sessionId: string;
+  requestId: string;
+  command: string;
+  /** The connections that wait for the result. */
+  callers: number;
+  timer?: unknown;
+}
+
 interface RunningCommand {
   sessionId: string;
-  stop(): void;
+  requestId: string;
+  /** Resolves when nothing of it is left running, or it can't be stopped. */
+  stop(): Promise<void>;
 }
 
 export class SecretCommands {
   private readonly app: App;
+  /** By command id. */
+  private readonly cards = new Map<string, OpenCard>();
   private readonly running = new Set<RunningCommand>();
   private closing = false;
 
@@ -77,49 +99,94 @@ export class SecretCommands {
     this.app = app;
   }
 
-  /** Asks the user for the values, then runs the command with them. Resolves when it has ended. */
-  async run(sessionId: string, commandId: string, input: SecretsRunInput): Promise<SecretsRunOutput> {
+  /**
+   * Asks the user for the values, then runs the command with them. Resolves when it has ended. `gone`
+   * is the end of the caller's connection.
+   */
+  async run(sessionId: string, commandId: string, input: SecretsRunInput, gone?: AbortSignal): Promise<SecretsRunOutput> {
     const cwd = this.check(sessionId, input);
+    const command = JSON.stringify([cwd, input.command]);
+    // The agent gave up on its first call and asks again. Answering both cards would run the command twice.
+    for (const c of this.cards.values()) if (c.sessionId === sessionId && c.command === command) this.app.runtime.closeRequest(sessionId, c.requestId);
+
+    const card: OpenCard = { sessionId, requestId: newId('a-'), command, callers: 0 };
+    this.cards.set(commandId, card);
     let values: Record<string, string>;
     try {
-      const answer = await this.app.runtime.requestApproval(sessionId, {
+      const answered = this.app.runtime.requestApproval(sessionId, {
+        id: card.requestId,
         kind: 'secret',
-        title: input.label,
+        title: visibleLine(input.label),
         detail: shellQuote(input.command),
         options: [{ id: 'decline', label: 'Decline', kind: 'deny' }],
-        secret: { reason: input.reason, cwd, secrets: input.secrets, ...(input.url ? { url: input.url } : {}) },
+        secret: {
+          reason: visibleLine(input.reason),
+          cwd: visible(cwd),
+          secrets: input.secrets.map((s) => ({ ...s, label: visibleLine(s.label) })),
+          ...(input.url ? { url: new URL(input.url).href } : {}),
+        },
       });
+      this.callerWaits(commandId, gone);
+      const answer = await answered;
       if (answer.optionId !== RUN_OPTION) return { status: 'declined', message: DECLINED };
       values = answer.answers ?? {};
     } catch {
       return { status: 'cancelled', message: CANCELLED };
+    } finally {
+      this.cards.delete(commandId);
+      this.app.clock.clearTimeout(card.timer);
     }
     // Replaced by the real result. If the server stops first, a resend of this command finds this one
     // and doesn't run it twice.
     this.app.store.putReceipt({ type: 'result', commandId, op: 'secrets.run', ok: false, error: { code: 'interrupted', message: INTERRUPTED } }, this.app.clock.now());
-    return this.execute(sessionId, input, cwd, values);
+    return this.execute(sessionId, card.requestId, input, cwd, values);
+  }
+
+  /** A connection waits for this command. When the last one has been gone for a while, its card closes. */
+  callerWaits(commandId: string, gone?: AbortSignal): void {
+    const card = this.cards.get(commandId);
+    if (!card || !gone) return;
+    const { clock, runtime } = this.app;
+    card.callers++;
+    clock.clearTimeout(card.timer);
+    const left = () => {
+      if (--card.callers > 0 || this.cards.get(commandId) !== card || this.closing) return;
+      card.timer = clock.setTimeout(() => runtime.closeRequest(card.sessionId, card.requestId), CALLER_GONE_MS);
+    };
+    if (gone.aborted) left();
+    else gone.addEventListener('abort', left, { once: true });
+  }
+
+  /** The cards whose commands are running. */
+  runningRequests(sessionId: string): string[] {
+    return [...this.running].filter((r) => r.sessionId === sessionId).map((r) => r.requestId);
   }
 
   /** Stops the session's running commands. */
   stop(sessionId: string): void {
-    for (const r of this.running) if (r.sessionId === sessionId) r.stop();
+    for (const r of this.running) if (r.sessionId === sessionId) void r.stop();
   }
 
   /** The server is stopping. The commands' calls never end, so their receipts keep saying they were interrupted. */
-  close(): void {
+  async close(): Promise<void> {
     this.closing = true;
-    for (const r of this.running) r.stop();
+    for (const c of this.cards.values()) this.app.clock.clearTimeout(c.timer);
+    await Promise.all([...this.running].map((r) => r.stop()));
   }
 
   private check(sessionId: string, input: SecretsRunInput): string {
-    if (!input.label.trim() || !input.reason.trim()) throw invalid('Give a label and a reason');
+    if (!input.label.trim() || !input.reason.trim() || input.secrets.some((s) => !s.label.trim())) throw invalid('Give a label and a reason, and a label for each secret');
     if (!input.command[0]) throw invalid('Give the command as a list: the program, then its arguments');
     if (input.command.some((a) => a.includes('\0'))) throw invalid("Arguments can't contain a null character");
     if (!input.secrets.length || input.secrets.length > MAX_SECRETS) throw invalid(`Ask for 1 to ${MAX_SECRETS} secrets`);
     if (new Set(input.secrets.map((s) => s.name)).size !== input.secrets.length) throw invalid('Each secret needs its own name');
     if (input.secrets.filter((s) => s.deliver === 'stdin').length > 1) throw invalid('Only one secret can go to stdin');
     for (const s of input.secrets) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(s.name)) throw invalid(`${s.name} is not a valid name. Use letters, digits and underscores`);
-    if (input.url !== undefined && !(URL.canParse(input.url) && /^https?:$/.test(new URL(input.url).protocol))) throw invalid('url must be an http or https address');
+    if (input.url !== undefined) {
+      const url = URL.parse(input.url);
+      // In https://bank.example@other.example/ the site is other.example.
+      if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) throw invalid('url must be an http or https address, with no user name');
+    }
     const limit = input.timeoutSeconds;
     if (limit !== undefined && (limit < 1 || limit > MAX_TIMEOUT_S)) throw invalid(`timeoutSeconds must be between 1 and ${MAX_TIMEOUT_S}`);
     const session = this.app.store.getSession(sessionId);
@@ -129,8 +196,10 @@ export class SecretCommands {
     return cwd;
   }
 
-  private execute(sessionId: string, input: SecretsRunInput, cwd: string, values: Record<string, string>): Promise<SecretsRunOutput> {
+  private execute(sessionId: string, requestId: string, input: SecretsRunInput, cwd: string, values: Record<string, string>): Promise<SecretsRunOutput> {
+    const { runtime } = this.app;
     const redactor = new Redactor(Object.values(values));
+    const withheld = Object.values(values).some((v) => v.length < MIN_REDACTABLE);
     const stdin = input.secrets.find((s) => s.deliver === 'stdin');
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CONFIDENCE_')));
     for (const s of input.secrets) if (s.deliver === 'env') env[s.name] = values[s.name];
@@ -141,78 +210,122 @@ export class SecretCommands {
       const err = new Tail();
       let timedOut = false;
       let stopped = false;
-      let killTimer: NodeJS.Timeout | undefined;
-      const finish = (result: SecretsRunOutput) => {
-        clearTimeout(limit);
-        this.running.delete(entry);
-        if (!this.closing) done(result);
-      };
-      const failed = (e: Error) => finish({ status: 'failed', message: `The command could not be started: ${redactor.redact(e.message)}` });
-
-      const kill = () => {
-        signal(child, 'SIGTERM');
-        killTimer ??= setTimeout(() => signal(child, 'SIGKILL'), KILL_AFTER_MS);
-      };
-      const entry: RunningCommand = {
-        sessionId,
-        stop: () => {
-          stopped = true;
-          kill();
-        },
-      };
-      const limit = setTimeout(() => {
-        timedOut = true;
-        kill();
-      }, (input.timeoutSeconds ?? DEFAULT_TIMEOUT_S) * 1000);
+      let cutOff = false;
+      let finished = false;
+      let ending: Promise<boolean> | undefined;
 
       let child: ChildProcess;
+      const failed = (e: Error) => finish({ status: 'failed', message: `The command could not be started: ${e.message}` });
       try {
         // Its own process group, so stopping it also stops what it started.
         child = spawn(file!, args, { cwd, env, detached: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
       } catch (e) {
-        failed(e as Error);
+        done({ status: 'failed', message: `The command could not be started: ${(e as Error).message}` });
         return;
       }
-      this.running.add(entry);
-      child.stdout!.on('data', (d: Buffer) => out.add(d));
-      child.stderr!.on('data', (d: Buffer) => err.add(d));
-      if (stdin) {
-        // The command may end without reading it.
-        child.stdin!.on('error', () => {});
-        child.stdin!.end(`${values[stdin.name]}\n`);
-      }
       child.once('error', failed);
-      child.once('exit', () => {
-        clearTimeout(killTimer);
-        setTimeout(() => {
-          child.stdout!.destroy();
-          child.stderr!.destroy();
-        }, OUTPUT_GRACE_MS).unref();
-      });
-      child.once('close', (exitCode, signalName) => {
-        const stdout = out.text(redactor);
-        const stderr = err.text(redactor);
+
+      const finish = (result: SecretsRunOutput) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(limit);
+        this.running.delete(entry);
+        if (this.closing) return;
+        runtime.refreshWorkflowStatus(sessionId);
+        this.app.changed('sessions', sessionId);
+        done(result);
+      };
+      const report = (exitCode: number | null, signalName: NodeJS.Signals | null, ended: boolean) => {
+        if (finished) return;
+        const unfinished = stopped || timedOut || cutOff || !!signalName;
+        const stdout = out.text(redactor, unfinished);
+        const stderr = err.text(redactor, unfinished);
+        const messages = [...(ended ? [] : [STILL_RUNNING]), ...(stopped && ended ? [STOPPED] : []), ...(withheld ? [WITHHELD] : [])];
+        if (!ended && !this.closing) runtime.emit(sessionId, { type: 'notice', level: 'warning', text: `Couldn't stop the command for "${visibleLine(input.label)}". It may still be running, as another user.` });
         finish({
           status: stopped ? 'cancelled' : 'ran',
           ...(exitCode !== null ? { exitCode } : {}),
           ...(signalName ? { signal: signalName } : {}),
           ...(timedOut ? { timedOut } : {}),
-          stdout: stdout.text,
-          stderr: stderr.text,
-          ...(stdout.truncated || stderr.truncated ? { truncated: true } : {}),
-          ...(stopped ? { message: STOPPED } : {}),
+          ...(withheld ? {} : { stdout: stdout.text, stderr: stderr.text, ...(stdout.truncated || stderr.truncated ? { truncated: true } : {}) }),
+          ...(messages.length ? { message: messages.join(' ') } : {}),
         });
+      };
+      const end = () =>
+        (ending ??= endGroup(child.pid).then((ended) => {
+          // Then it may never close by itself.
+          if (!ended) {
+            report(child.exitCode, child.signalCode, false);
+            child.stdout?.destroy();
+            child.stderr?.destroy();
+            child.unref();
+          }
+          return ended;
+        }));
+      const entry: RunningCommand = {
+        sessionId,
+        requestId,
+        stop: async () => {
+          stopped = true;
+          await end();
+        },
+      };
+      const limit = setTimeout(() => {
+        timedOut = true;
+        void end();
+      }, (input.timeoutSeconds ?? DEFAULT_TIMEOUT_S) * 1000);
+
+      // With no file descriptors left there are no streams, and the error event follows.
+      if (!child.stdout || !child.stderr) return;
+      this.running.add(entry);
+      runtime.refreshWorkflowStatus(sessionId);
+      this.app.changed('sessions', sessionId);
+      child.stdout.on('data', (d: Buffer) => out.add(d));
+      child.stderr.on('data', (d: Buffer) => err.add(d));
+      if (stdin) {
+        // The command may end without reading it.
+        child.stdin!.on('error', () => {});
+        child.stdin!.end(`${values[stdin.name]}\n`);
+      }
+      child.once('exit', () => {
+        setTimeout(() => {
+          for (const stream of [child.stdout!, child.stderr!]) {
+            if (!stream.readableEnded) cutOff = true;
+            stream.destroy();
+          }
+        }, OUTPUT_GRACE_MS).unref();
+      });
+      child.once('close', async (exitCode, signalName) => {
+        // What it started can still be ending.
+        if ((await ending) !== false) report(exitCode, signalName, true);
       });
     });
   }
 }
 
-function signal(child: ChildProcess, name: NodeJS.Signals) {
+/** Signals a process group (0 only checks it). False when nothing is left in it. */
+function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
   try {
-    if (child.pid) process.kill(-child.pid, name);
-  } catch {
-    // It has ended already.
+    process.kill(-pid, signal);
+    return true;
+  } catch (e) {
+    // EPERM: it runs as another user, as with sudo.
+    return (e as NodeJS.ErrnoException).code !== 'ESRCH';
   }
+}
+
+async function groupEnded(pid: number, withinMs: number): Promise<boolean> {
+  for (const until = Date.now() + withinMs; ; ) {
+    if (!signalGroup(pid, 0)) return true;
+    if (Date.now() >= until) return false;
+    await sleep(25);
+  }
+}
+
+/** Ends everything in a command's process group. False when something is still running. */
+async function endGroup(pid: number | undefined): Promise<boolean> {
+  if (!pid || !signalGroup(pid, 'SIGTERM') || (await groupEnded(pid, KILL_AFTER_MS))) return true;
+  return !signalGroup(pid, 'SIGKILL') || groupEnded(pid, KILLED_AFTER_MS);
 }
 
 /** Checks the values typed into a card against what was asked for. The errors never include a value. */

@@ -236,6 +236,8 @@ export type Session = {
   question?: string;
   /** What a session in `background` waits for, in words that follow "Waiting for", such as "tests and 2 subagents". Absent when the agent didn't say. */
   waitingFor?: string;
+  /** The ids of answered `secret` requests whose commands are still running. `sessions.stop` stops them, also when no turn is running. */
+  runningSecrets?: string[];
   /** Progress of the checks a session in `ci` waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait. */
   ciChecks?: CheckProgress;
   /** Pinned sessions stay above unpinned sessions in lists. */
@@ -1412,7 +1414,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "sessions.purge": {"name":"sessions.purge","kind":"permanent","agent":"ask","setting":false,"confirm":"Are you sure? This deletes the session and its history for good.","description":"Delete a trashed session for good.","inputType":"SessionsPurgeInput","outputType":"SessionsPurgeOutput"},
   "sessions.fork": {"name":"sessions.fork","kind":"create","agent":"allow","setting":false,"removedBy":"sessions.delete","description":"Fork a session from a message (by event sequence) into a new session in the same project and folder. Uses the agent's own fork when it has one, otherwise replays history. With text or attachments, sends them as the fork's first message.","inputType":"SessionsForkInput","outputType":"SessionsForkOutput"},
   "approvals.answer": {"name":"approvals.answer","kind":"change","agent":"deny","setting":false,"description":"Answer an approval request or question.","inputType":"ApprovalsAnswerInput","outputType":"ApprovalsAnswerOutput"},
-  "secrets.run": {"name":"secrets.run","kind":"change","agent":"allow","setting":false,"waitsForUser":true,"description":"Run a command that needs a password, token, PIN or other value only the user has. Use it when the user says to prompt for a password. The user types the value into a private card that shows the command; the server runs the command with it and returns the exit code and output, with the value redacted. You never see the value. Never ask for one in chat or with a question. Waits as long as the user takes. Make the program read the value from stdin or an environment variable, never from its arguments, and turn off its own password saving. For svn: [\"svn\", \"commit\", \"--username\", \"<user>\", \"--non-interactive\", \"--no-auth-cache\", \"--password-from-stdin\", \"-m\", \"<message>\", \"<path>\"]. For sudo: [\"sudo\", \"-S\", \"-k\", \"-p\", \"\", \"<command>\"]. After a wrong password you may call this again.","inputType":"SecretsRunInput","outputType":"SecretsRunOutput"},
+  "secrets.run": {"name":"secrets.run","kind":"change","agent":"allow","setting":false,"waitsForUser":true,"description":"Run a command that needs a password, token, PIN or other value only the user has. Use it when the user says to prompt for a password. The user types the value into a private card that shows the command; the server runs the command with it and returns the exit code and output, with the value redacted. Output is withheld when a value is shorter than 6 characters. You never see the value. Never ask for one in chat or with a question. Waits as long as the user takes. Make the program read the value from stdin or an environment variable, never from its arguments, and turn off its own password saving. For svn: [\"svn\", \"commit\", \"--username\", \"<user>\", \"--non-interactive\", \"--no-auth-cache\", \"--password-from-stdin\", \"-m\", \"<message>\", \"<path>\"]. For sudo: [\"sudo\", \"-S\", \"-k\", \"-p\", \"\", \"<command>\"]. After a wrong password you may call this again.","inputType":"SecretsRunInput","outputType":"SecretsRunOutput"},
   "secrets.answer": {"name":"secrets.answer","kind":"change","agent":"deny","setting":false,"sensitive":true,"description":"Send the values a `secrets.run` request asked for, which runs its command. Only a paired device can.","inputType":"SecretsAnswerInput","outputType":"SecretsAnswerOutput"},
   "terminal.open": {"name":"terminal.open","kind":"change","agent":"deny","setting":false,"description":"Open the session's terminal, or return it if it is already running.","inputType":"TerminalOpenInput","outputType":"TerminalOpenOutput"},
   "terminal.close": {"name":"terminal.close","kind":"change","agent":"deny","setting":false,"description":"Close a terminal and end its shell.","inputType":"TerminalCloseInput","outputType":"TerminalCloseOutput"},
@@ -2079,6 +2081,13 @@ export const schemaTypes: Record<string, unknown> = {
       "waitingFor": {
         "type": "string",
         "description": "What a session in `background` waits for, in words that follow \"Waiting for\", such as \"tests and 2 subagents\". Absent when the agent didn't say."
+      },
+      "runningSecrets": {
+        "type": "array",
+        "description": "The ids of answered `secret` requests whose commands are still running. `sessions.stop` stops them, also when no turn is running.",
+        "items": {
+          "type": "string"
+        }
       },
       "ciChecks": {
         "$ref": "#/$defs/CheckProgress",

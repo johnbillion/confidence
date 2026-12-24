@@ -588,8 +588,14 @@ export class FakeServer implements Transport {
         this.announceChanged('sessions');
         return [{ session: this.session(x.id) }, null];
       }
-      case 'sessions.stop':
+      case 'sessions.stop': {
+        const { runningSecrets, ...x } = this.session(req('sessionId'));
+        if (runningSecrets) {
+          this.sessions.set(x.id, { ...x, status: 'idle' });
+          this.announceChanged('sessions');
+        }
         return [{ forced: false }, null];
+      }
       case 'sessions.configure': {
         const x = this.session(req('sessionId'));
         const before = x.nextConfig ?? x.config;
@@ -739,7 +745,7 @@ export class FakeServer implements Transport {
       case 'secrets.answer': {
         const sid = req('sessionId');
         this.emit(sid, { type: 'approvalResolved', requestId: req('requestId'), optionId: 'run', by: 'user' });
-        this.sessions.set(sid, { ...this.session(sid), status: 'running', lastInteractedAt: now });
+        this.sessions.set(sid, { ...this.session(sid), status: 'running', runningSecrets: [req('requestId')], lastInteractedAt: now });
         this.announceChanged('sessions');
         return [{ resolved: true }, null];
       }

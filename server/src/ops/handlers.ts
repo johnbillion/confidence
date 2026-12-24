@@ -26,6 +26,8 @@ export interface HandlerContext {
   caller: Caller;
   commandId: string;
   actor: Actor;
+  /** The end of the caller's connection. */
+  gone?: AbortSignal;
 }
 
 export interface HandlerResult<N extends OperationName> {
@@ -544,7 +546,7 @@ export const handlers: Handlers = {
     return { output: { resolved } };
   },
 
-  'secrets.run': async (input, ctx) => ({ output: await ctx.app.secrets.run(ownSession(ctx, input.sessionId), ctx.commandId, input) }),
+  'secrets.run': async (input, ctx) => ({ output: await ctx.app.secrets.run(ownSession(ctx, input.sessionId), ctx.commandId, input, ctx.gone) }),
 
   'secrets.answer': ({ sessionId, requestId, values }, { app, caller }) => {
     // An agent can read the local token, since it runs as the server's user.
