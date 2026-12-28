@@ -1,6 +1,5 @@
 import { createContext, type ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { sessionLinkText } from '../../core/links.ts';
 import { groupActivity, type ActivityGroup, type ActivityItem, type ChatEntry } from '../../core/activity.ts';
 import type { AgentConfigPatch, NoticeLevel, Question, StoredEvent, Subagent } from '../../core/protocol.ts';
 import { buildSessionView, type AttachedFile, type ChatItem } from '../../core/session-view.ts';
@@ -17,7 +16,7 @@ import {
 } from '../hub.ts';
 import { AgentMenu, applyPatch, mergePatch } from './agent-menu.tsx';
 import { DraftAttachmentRow, FileIcon, useAttachmentPicker } from './attachments.tsx';
-import { ConnectionBanner, copyText, formatSize, IconButton, Menu, RenameDialog, statusLabel, ToolName, TopBar, useSettleConfirm } from './common.tsx';
+import { ConnectionBanner, copyText, formatSize, IconButton, Menu, statusLabel, ToolName, TopBar } from './common.tsx';
 import { useActions, useAppState, useHub, useNav } from './context.ts';
 import { Icon } from './icons.tsx';
 import { useLinkMenu } from './link-menu.tsx';
@@ -26,7 +25,7 @@ import { SecretCard } from './secret-card.tsx';
 import { linked, Markdown } from './markdown.tsx';
 import { MediaContext, MediaPreview } from './media.tsx';
 import { usePlatform } from './platform.ts';
-import { sessionStatusPhrase, sortedProjects, statusTone } from './home.tsx';
+import { SessionMenu, sessionStatusPhrase, sortedProjects, statusTone } from './home.tsx';
 import { ProjectBadge } from './project-icon.tsx';
 import {
   choiceFrom,
@@ -408,8 +407,6 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
   const [text, setText] = useState(() => hub.messageDraft(server.key, sessionId).text);
   const [files, setFiles] = useState<DraftAttachment[]>(() => hub.messageDraft(server.key, sessionId).files);
   const draftSave = useDraftSaver(() => hub.saveMessageDraft(server.key, sessionId, text, files), [text, files]);
-  const [renaming, setRenaming] = useState(false);
-  const settleConfirm = useSettleConfirm();
   // The dialog's prompt and whether it edits the current schedule rather than scheduling the typed message.
   const [scheduling, setScheduling] = useState<{ initial: ScheduleChoice; prompt: string; editing: boolean } | null>(null);
   const [stopAt, setStopAt] = useState<number | null>(null);
@@ -544,74 +541,6 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
   };
 
   const home = server.projects.find((p) => p.kind === 'home')?.id;
-  const menu = [
-    {
-      label: 'New session',
-      icon: <Icon name="add" size={20} />,
-      testid: 'new-session-here',
-      onClick: () => nav.go({ name: 'newSession', ...((session.projectId ?? home) ? { projectId: session.projectId ?? home! } : {}) }),
-    },
-    { label: 'Rename', icon: <Icon name="edit" size={20} />, testid: 'rename', onClick: () => setRenaming(true) },
-    {
-      label: 'Copy link',
-      icon: <Icon name="link" size={20} />,
-      testid: 'copy-link',
-      onClick: () => void copyText(sessionLinkText({ serverId: server.key, sessionId })).then((ok) => actions.tell(ok ? 'Link copied' : "Couldn't copy the link")),
-    },
-    { label: 'Terminal', icon: <Icon name="terminal" size={20} />, testid: 'open-terminal', onClick: () => nav.go({ name: 'terminal', sessionId }) },
-    ...(pending || isSettled || draft
-      ? []
-      : [
-          {
-            label: 'Mark as unread',
-            icon: <Icon name="markUnread" size={20} />,
-            testid: 'mark-unread',
-            onClick: () => {
-              actions.run('sessions.unread', { sessionId, unread: true }, undefined, server.key);
-              // Left on screen, it would be marked read again the next time the window gets focus.
-              nav.home();
-            },
-          },
-        ]),
-    // Nothing to settle before it starts.
-    ...(pending
-      ? []
-      : isSettled
-        ? [
-            {
-              label: 'Unsettle',
-              icon: <Icon name="refresh" size={20} />,
-              testid: 'unsettle',
-              onClick: () => {
-                actions.run('sessions.reopen', { sessionId }, 'Unsettled', server.key);
-                actions.setRowMotion(sessionId, 'expand');
-              },
-            },
-          ]
-        : [
-            {
-              label: 'Settle',
-              icon: <Icon name="check" size={20} />,
-              testid: 'settle',
-              onClick: () =>
-                settleConfirm.ask(session.status, () => {
-                  actions.runAfterCollapse(sessionId, 'sessions.settle', { sessionId }, 'Settled');
-                  nav.home();
-                }),
-            },
-          ]),
-    {
-      label: 'Delete',
-      icon: <Icon name="delete" size={20} />,
-      danger: true,
-      testid: 'delete',
-      onClick: () => {
-        actions.run('sessions.delete', { sessionId }, 'Moved to the trash', server.key);
-        nav.back();
-      },
-    },
-  ];
-
   const project = server.projects.find((p) => p.id === (session.projectId ?? home));
   return (
     <div class="screen" ref={rootRef}>
@@ -624,7 +553,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
           </span>
         }
       >
-        <Menu items={menu} trigger={(open) => <IconButton icon="moreVert" label="More" testid="session-menu" class="tonal" onClick={open} />} />
+        <SessionMenu s={session} server={server} settled={isSettled} />
         {extraActions}
       </TopBar>
       <div class="pills">
@@ -757,10 +686,6 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
             ))
           }
         />
-      )}
-      {settleConfirm.dialog}
-      {renaming && (
-        <RenameDialog current={session.title} onDismiss={() => setRenaming(false)} onSave={(t) => actions.run('sessions.rename', { sessionId, title: t }, 'Renamed', server.key)} />
       )}
       {scheduling && (
         <ScheduleDialog

@@ -133,11 +133,8 @@ Spacing is on a 2 grid, mostly in steps of 4.
   (40, `surfaceContainerHigh`): Trash and Settings.
 - **Other screens** have a round tonal Back button, the title, and round tonal action buttons.
 - **Session screens** show the status as a subtitle under the title: "● Waiting for you" in the
-  tone's `accent`. The subtitle wording is in [Status text](#status-text). The More menu gives
-  each item a 20px icon: New session (add), Rename (edit), Copy link (link), Terminal
-  (terminal), Mark as unread (markUnread), Settle (check, as on the swipe), Unsettle (refresh) and
-  Delete (delete). Delete is in `error`, icon and text. Mark as unread closes the session, as Settle
-  does, and is left out for a draft, scheduled or settled session.
+  tone's `accent`. The subtitle wording is in [Status text](#status-text). The More menu is
+  the [session menu](#session-menu). Mark as unread, Snooze and Settle close the session.
 
 ### Filter chips
 
@@ -179,8 +176,7 @@ A full-width card, `large` shape, filled with the tone's `container`:
 - A session that was never sent says "Draft" in place of the time, and its menu has Discard, which
   asks first. One with an unsent message says "Draft" beside its time.
 - A snoozed session says "Snoozed until Tomorrow, 09:00" in place of its time.
-- The row menu has Pin or Unpin, Mark as unread or Mark as read, and Snooze… or Unsnooze, as well as
-  the session actions. Pinning and marking have no Undo, since the opposite item reverses them.
+- The row menu is the [session menu](#session-menu).
 
 - The status tag is a `small` pill: `surface` at 70% opacity, label SemiBold, in `onContainer`.
   It uses the short label from [Status text](#status-text). The background tag is at most 9.5rem
@@ -192,6 +188,24 @@ A full-width card, `large` shape, filled with the tone's `container`:
 - Removing a card collapses its height and margins over 250 ms.
 - The sidebar of a wide window (at least 900 wide) uses the same card at a smaller size: a 20
   shape, a 32 status shape, and 6 between cards. Selection adds a 2 `primary` outline.
+
+### Session menu
+
+A session's row and its own screen have the same menu. In order, with their icons:
+
+1. Pin or Unpin (pushPin)
+2. Mark as unread (markUnread) or Mark as read (markRead)
+3. Snooze… (snooze) or Unsnooze (bell)
+4. Settle (check, as on the swipe) or Unsettle (refresh)
+5. Rename (edit)
+6. New session (add)
+7. Terminal (terminal)
+8. Copy link (link)
+9. Delete (delete), in `error`, icon and text
+
+A scheduled session has no Mark, Snooze or Settle, and a settled one no Mark or Snooze. A session
+that hasn't reached the server yet has no Pin, Mark or Snooze. Pinning and marking have no Undo,
+since the opposite item reverses them.
 
 ### Snooze dialog
 

@@ -389,49 +389,103 @@ export function FailedActions({ server }: { server: ServerState }) {
   );
 }
 
-/** The menu on a session row: Settle or Unsettle (neither for a scheduled session), Delete, New session, Copy link. */
-function rowMenu(
-  s: Session,
-  server: ServerState,
-  known: boolean,
-  collapses: boolean,
-  actions: ReturnType<typeof useActions>,
-  nav: ReturnType<typeof useNav>,
-  askSettle: ReturnType<typeof useSettleConfirm>['ask'],
-  askSnooze: () => void,
-  markRead: () => void,
-  discard?: () => void,
-) {
-  const items: MenuItem[] = [];
+/**
+ * A session's menu, the same on its row and on its own screen, and the dialogs its items open.
+ * `collapses` is for a row that plays its removal from the Active list. `onScreen` is for the
+ * session's own screen, which closes when the session is put away.
+ */
+function useSessionMenu(s: Session, server: ServerState, { collapses = false, onScreen = false, settled = s.status === 'settled' } = {}) {
+  const hub = useHub();
+  const actions = useActions();
+  const navigation = useNav();
+  const go = useContext(SidebarContext) ? navigation.show : navigation.go;
+  const settleConfirm = useSettleConfirm();
+  const [snoozing, setSnoozing] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const sessionId = s.id;
   const icon = (name: IconName) => <Icon name={name} size={20} />;
-  const settle = () =>
-    askSettle(s.status, () =>
-      collapses ? actions.runAfterCollapse(s.id, 'sessions.settle', { sessionId: s.id }, 'Settled') : actions.run('sessions.settle', { sessionId: s.id }, 'Settled', server.key),
-    );
-  if (known) {
-    items.push({ label: s.pinned ? 'Unpin' : 'Pin', icon: icon('pushPin'), testid: 'row-pin', onClick: () => actions.run('sessions.pin', { sessionId: s.id, pinned: !s.pinned }, undefined, server.key) });
-    if (s.status !== 'settled' && s.status !== 'scheduled') {
-      if (showsUnread(s)) items.push({ label: 'Mark as read', icon: icon('markRead'), testid: 'row-mark-read', onClick: markRead });
-      else items.push({ label: 'Mark as unread', icon: icon('markUnread'), testid: 'row-mark-unread', onClick: () => actions.run('sessions.unread', { sessionId: s.id, unread: true }, undefined, server.key) });
-      if (s.snoozedUntil !== undefined) items.push({ label: 'Unsnooze', icon: icon('bell'), testid: 'row-unsnooze', onClick: () => actions.run('sessions.snooze', { sessionId: s.id }, 'Unsnoozed', server.key) });
-      else items.push({ label: 'Snooze…', icon: icon('snooze'), testid: 'row-snooze', onClick: askSnooze });
+  const putAway = (op: string, input: Record<string, unknown>, done: string) => {
+    if (collapses || onScreen) actions.runAfterCollapse(sessionId, op, input, done);
+    else actions.run(op, input, done, server.key);
+    if (onScreen) navigation.home();
+  };
+  const bringBack = (op: string, done: string) => {
+    actions.run(op, { sessionId }, done, server.key);
+    if (onScreen) actions.setRowMotion(sessionId, 'expand');
+  };
+
+  const items = (): MenuItem[] => {
+    const draft = server.draftIds.has(sessionId);
+    const scheduled = s.status === 'scheduled';
+    const home = server.projects.find((p) => p.kind === 'home')?.id;
+    const projectId = s.projectId ?? home;
+    const list: MenuItem[] = [];
+    if (!draft) {
+      list.push({ label: s.pinned ? 'Unpin' : 'Pin', icon: icon('pushPin'), testid: 'pin', onClick: () => actions.run('sessions.pin', { sessionId, pinned: !s.pinned }, undefined, server.key) });
+      if (!settled && !scheduled) {
+        // Marking read has no Undo, like opening the session.
+        if (showsUnread(s)) list.push({ label: 'Mark as read', icon: icon('markRead'), testid: 'mark-read', onClick: () => hub.perform('sessions.unread', { sessionId, unread: false }, server.key) });
+        else
+          list.push({
+            label: 'Mark as unread',
+            icon: icon('markUnread'),
+            testid: 'mark-unread',
+            onClick: () => {
+              actions.run('sessions.unread', { sessionId, unread: true }, undefined, server.key);
+              // Left on screen, it would be marked read again the next time the window gets focus.
+              if (onScreen) navigation.home();
+            },
+          });
+        if (s.snoozedUntil !== undefined) list.push({ label: 'Unsnooze', icon: icon('bell'), testid: 'unsnooze', onClick: () => bringBack('sessions.snooze', 'Unsnoozed') });
+        else list.push({ label: 'Snooze…', icon: icon('snooze'), testid: 'snooze', onClick: () => setSnoozing(true) });
+      }
     }
-    if (s.status === 'settled') items.push({ label: 'Unsettle', icon: icon('refresh'), testid: 'row-unsettle', onClick: () => actions.run('sessions.reopen', { sessionId: s.id }, 'Unsettled', server.key) });
-    else if (s.status !== 'scheduled') items.push({ label: 'Settle', icon: icon('check'), testid: 'row-settle', onClick: settle });
-    items.push({ label: 'Delete', icon: icon('delete'), danger: true, testid: 'row-delete', onClick: () => actions.run('sessions.delete', { sessionId: s.id }, 'Moved to the trash', server.key) });
-  }
-  const home = server.projects.find((p) => p.kind === 'home')?.id;
-  if (discard) items.push({ label: 'Discard', icon: icon('delete'), danger: true, testid: 'row-discard-draft', onClick: discard });
-  else items.push({ label: 'New session', icon: icon('add'), testid: 'row-new-session', onClick: () => nav.go({ name: 'newSession', ...((s.projectId ?? home) ? { projectId: s.projectId ?? home! } : {}) }) });
-  if (known) {
-    items.push({
-      label: 'Copy link',
-      icon: icon('link'),
-      testid: 'row-copy-link',
-      onClick: () => void copyText(sessionLinkText({ serverId: server.key, sessionId: s.id })).then((ok) => actions.tell(ok ? 'Link copied' : "Couldn't copy the link")),
-    });
-  }
-  return items;
+    if (settled) list.push({ label: 'Unsettle', icon: icon('refresh'), testid: 'unsettle', onClick: () => bringBack('sessions.reopen', 'Unsettled') });
+    // Nothing to settle before it starts.
+    else if (!scheduled) list.push({ label: 'Settle', icon: icon('check'), testid: 'settle', onClick: () => settleConfirm.ask(s.status, () => putAway('sessions.settle', { sessionId }, 'Settled')) });
+    list.push(
+      { label: 'Rename', icon: icon('edit'), testid: 'rename', onClick: () => setRenaming(true) },
+      { label: 'New session', icon: icon('add'), testid: 'new-session-here', onClick: () => go({ name: 'newSession', ...(projectId ? { projectId } : {}) }) },
+      { label: 'Terminal', icon: icon('terminal'), testid: 'open-terminal', onClick: () => go({ name: 'terminal', sessionId }) },
+      {
+        label: 'Copy link',
+        icon: icon('link'),
+        testid: 'copy-link',
+        onClick: () => void copyText(sessionLinkText({ serverId: server.key, sessionId })).then((ok) => actions.tell(ok ? 'Link copied' : "Couldn't copy the link")),
+      },
+      {
+        label: 'Delete',
+        icon: icon('delete'),
+        danger: true,
+        testid: 'delete',
+        onClick: () => {
+          actions.run('sessions.delete', { sessionId }, 'Moved to the trash', server.key);
+          if (onScreen) navigation.back();
+        },
+      },
+    );
+    return list;
+  };
+
+  const dialogs = (
+    <>
+      {settleConfirm.dialog}
+      {snoozing && <SnoozeDialog onDismiss={() => setSnoozing(false)} onSave={(until) => putAway('sessions.snooze', { sessionId, until }, 'Snoozed')} />}
+      {renaming && <RenameDialog current={s.title} onDismiss={() => setRenaming(false)} onSave={(title) => actions.run('sessions.rename', { sessionId, title }, 'Renamed', server.key)} />}
+    </>
+  );
+  return { items, dialogs };
+}
+
+/** The More menu on a session's own screen. */
+export function SessionMenu({ s, server, settled }: { s: Session; server: ServerState; settled: boolean }) {
+  const menu = useSessionMenu(s, server, { onScreen: true, settled });
+  return (
+    <>
+      <Menu items={menu.items()} trigger={(open) => <IconButton icon="moreVert" label="More" testid="session-menu" class="tonal" onClick={open} />} />
+      {menu.dialogs}
+    </>
+  );
 }
 
 export function SessionRow({
@@ -450,12 +504,9 @@ export function SessionRow({
   const hub = useHub();
   const state = useAppState();
   const [discarding, setDiscarding] = useState(false);
-  const [snoozing, setSnoozing] = useState(false);
   const navigation = useNav();
-  const inSidebar = useContext(SidebarContext);
-  const nav = { ...navigation, go: inSidebar ? navigation.show : navigation.go };
-  const actions = useActions();
-  const settleConfirm = useSettleConfirm();
+  const go = useContext(SidebarContext) ? navigation.show : navigation.go;
+  const menu = useSessionMenu(s, server, { collapses });
   const p = server.projects.find((x) => x.id === s.projectId);
   const draft = server.draftIds.has(s.id);
   const unsent = server.sessionDrafts.get(s.id);
@@ -464,12 +515,9 @@ export function SessionRow({
   const snoozedTill = known && s.status !== 'settled' && s.snoozedUntil !== undefined ? `Snoozed until ${describeTime(s.snoozedUntil)}` : null;
   const rowTime = unsent ? 'Draft' : `${snoozedTill ?? ago(s.lastActivityAt)}${messageDraft ? ' · Draft' : ''}`;
   const unread = known && showsUnread(s);
-  const open = () => nav.go(unsent ? { name: 'newSession', draftId: unsent.id, ...(unsent.projectId ? { projectId: unsent.projectId } : {}) } : { name: 'session', sessionId: s.id });
-  // Marking read has no Undo, like opening the session.
-  const markRead = () => hub.perform('sessions.unread', { sessionId: s.id, unread: false }, server.key);
-  const snooze = (until: number) =>
-    collapses ? actions.runAfterCollapse(s.id, 'sessions.snooze', { sessionId: s.id, until }, 'Snoozed') : actions.run('sessions.snooze', { sessionId: s.id, until }, 'Snoozed', server.key);
-  const items = () => rowMenu(s, server, known, collapses, actions, nav, settleConfirm.ask, () => setSnoozing(true), markRead, unsent ? () => setDiscarding(true) : undefined);
+  const open = () => go(unsent ? { name: 'newSession', draftId: unsent.id, ...(unsent.projectId ? { projectId: unsent.projectId } : {}) } : { name: 'session', sessionId: s.id });
+  const items = (): MenuItem[] =>
+    unsent ? [{ label: 'Discard', icon: <Icon name="delete" size={20} />, danger: true, testid: 'row-discard-draft', onClick: () => setDiscarding(true) }] : menu.items();
   const context = useContextMenu(items);
   return (
     <div
@@ -477,7 +525,10 @@ export function SessionRow({
       data-testid="session-row"
       data-unread={unread ? 'true' : undefined}
       aria-current={selected ? 'page' : undefined}
-      onContextMenu={context.onContextMenu}
+      onContextMenu={(e) => {
+        // The dialogs are inside the row, and their text fields need the browser's own menu.
+        if (!(e.target as Element).closest('dialog')) context.onContextMenu(e);
+      }}
     >
       <button type="button" class="session-row-main" onClick={open}>
         <StatusBlob s={s} draft={draft} unsent={!!unsent} />
@@ -506,8 +557,7 @@ export function SessionRow({
       </button>
       <Menu items={items()} trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />} />
       {context.menu}
-      {settleConfirm.dialog}
-      {snoozing && <SnoozeDialog onDismiss={() => setSnoozing(false)} onSave={snooze} />}
+      {menu.dialogs}
       {discarding && (
         <Dialog
           title="Discard draft?"
