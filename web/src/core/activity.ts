@@ -90,6 +90,8 @@ const ACTIONS: Record<string, Action> = {
   task: 'subagent',
 };
 
+export const isCommand = (toolName: string) => ACTIONS[toolName.toLowerCase()] === 'command';
+
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function summarise(run: ActivityItem[]): string {

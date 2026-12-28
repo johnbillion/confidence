@@ -999,6 +999,7 @@ function ActivityEntry({ item }: { item: ActivityItem }) {
               <ToolName name={item.name} title={item.title} />
             </span>
           </summary>
+          {item.command && <pre class="tool-output tool-command" data-testid="tool-command">{linked(item.command)}</pre>}
           {item.searchResults !== undefined ? (
             <SearchResults results={item.searchResults} summary={item.output ?? ''} mode={item.searchMode} />
           ) : (

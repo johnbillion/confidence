@@ -1064,6 +1064,18 @@ await run("an MCP tool call's card shows its server in bold and the rest readabl
   assert.equal(bash!.querySelector('.tool-head')?.textContent, 'List files');
 });
 
+await run('a command row shows the command, then its output', async (t) => {
+  await startSession('run it');
+  await said('run it');
+  const id = [...t.server.sessions.keys()][0]!;
+  t.server.emit(id, { type: 'toolCall', itemId: 'bash-1', name: 'Bash', title: 'List files', input: { command: 'ls -la\npwd' } });
+  const shown = () => [...byTestId('tool').querySelectorAll('pre')].map((p) => p.textContent);
+  await eventually(() => assert.deepEqual(shown(), ['ls -la\npwd']));
+  t.server.emit(id, { type: 'toolResult', itemId: 'bash-1', output: 'a.txt' });
+  await eventually(() => assert.deepEqual(shown(), ['ls -la\npwd', 'a.txt']));
+  assert.equal(byTestId('tool').querySelector('.tool-head')?.textContent, 'List files');
+});
+
 await run('a wide window shows the sidebar beside the open session', async (t) => {
   const dom = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM;
   dom.setViewport({ width: 1280, height: 800 });

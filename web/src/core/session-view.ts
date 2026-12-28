@@ -1,3 +1,4 @@
+import { isCommand } from './activity.ts';
 import type { SearchResult, ApprovalOption, FileChange, NoticeLevel, PlanEntry, Question, SecretRequest, StoredEvent, UsageLimitHit } from './protocol.ts';
 import type { OutboxItem, OutboxStatus } from './stores.ts';
 
@@ -15,7 +16,7 @@ export type ChatItem =
   | { kind: 'user'; key: string; sequence: number | null; text: string; status: OutboxStatus; delivery?: string; attachments: AttachedFile[]; error?: string }
   | { kind: 'assistant'; key: string; sequence: number; text: string; streaming: boolean }
   | { kind: 'reasoning'; key: string; sequence: number; text: string }
-  | { kind: 'tool'; key: string; sequence: number; name: string; title?: string; output?: string; searchMode?: string; searchResults?: SearchResult[]; images?: AttachedFile[]; isError: boolean; done: boolean }
+  | { kind: 'tool'; key: string; sequence: number; name: string; title?: string; command?: string; output?: string; searchMode?: string; searchResults?: SearchResult[]; images?: AttachedFile[]; isError: boolean; done: boolean }
   | { kind: 'files'; key: string; sequence: number; changes: FileChange[] }
   | { kind: 'plan'; key: string; sequence: number; entries: PlanEntry[] }
   | {
@@ -48,6 +49,13 @@ export interface SessionView {
 }
 
 const str = (o: Record<string, unknown>, k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
+
+/** The command in a command tool's input. Some ACP agents send it as a list of arguments. */
+function commandText(input: unknown): string | undefined {
+  const command = (input as { command?: unknown } | null | undefined)?.command;
+  if (Array.isArray(command)) return command.join(' ');
+  return typeof command === 'string' ? command : undefined;
+}
 
 export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], sessionId: string): SessionView {
   const items: ChatItem[] = [];
@@ -104,9 +112,11 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
       case 'reasoning':
         upsert({ kind: 'reasoning', key: `r:${b.itemId}`, text: b.text, sequence: seq });
         break;
-      case 'toolCall':
-        upsert({ kind: 'tool', key: `t:${b.itemId}`, name: b.name, ...(b.title ? { title: b.title } : {}), ...(b.searchMode ? { searchMode: b.searchMode } : {}), isError: false, done: false, sequence: seq });
+      case 'toolCall': {
+        const command = isCommand(b.name) ? commandText(b.input) : undefined;
+        upsert({ kind: 'tool', key: `t:${b.itemId}`, name: b.name, ...(b.title ? { title: b.title } : {}), ...(command ? { command } : {}), ...(b.searchMode ? { searchMode: b.searchMode } : {}), isError: false, done: false, sequence: seq });
         break;
+      }
       case 'toolResult': {
         const prev = find(`t:${b.itemId}`, 'tool');
         upsert({
@@ -114,6 +124,7 @@ export function buildSessionView(events: StoredEvent[], outbox: OutboxItem[], se
           key: `t:${b.itemId}`,
           name: prev?.name ?? 'tool',
           ...(prev?.title ? { title: prev.title } : {}),
+          ...(prev?.command ? { command: prev.command } : {}),
           ...(prev?.searchMode ? { searchMode: prev.searchMode } : {}),
           ...(b.searchResults !== undefined ? { searchResults: b.searchResults } : {}),
           ...(b.output !== undefined ? { output: b.output } : {}),
