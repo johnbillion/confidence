@@ -142,6 +142,9 @@ The home screen has "Active · n" (selected) and "Settled · n" chips at the top
 Settled opens the settled list. A wide window shows the two as a segmented control in the
 sidebar, with the same text.
 
+The chips are equal widths and fill the row, with centred text. When they are too narrow for the
+text on one line, every chip puts its count on a second line, without the dot.
+
 Scheduled sessions that haven't started stay out of the Active list. While there are any, a
 "Scheduled · n" chip after Active opens the Scheduled list (next to start first), and the
 sidebar's segmented control gains a Scheduled segment after Active. The project columns view

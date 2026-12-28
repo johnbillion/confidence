@@ -386,7 +386,7 @@ await run('undoing a swiped settle brings the row back without settling again', 
   // A restored swipe state would settle it again a moment later.
   await settle(1_000);
   assert.equal(t.server.ran.filter((c) => c.op === 'sessions.settle').length, 1);
-  absent(screen.queryByText('Settled'), 'Settled');
+  absent(screen.queryByText('Settled', { selector: ':not(.filter-chip-label)' }), 'Settled');
 });
 
 /** Starts a session whose agent stops to ask for approval, so it is still mid-turn, then goes back to the list. */
@@ -627,7 +627,7 @@ await run('a session swiped to settle in a project list comes back settled', asy
   fireEvent.click(await noProjectRow());
   await eventually(() => byTestId('session-swipe'));
   swipe(byTestId('session-swipe'), 300);
-  await eventually(() => screen.getByText('Settled'));
+  await eventually(() => screen.getByText('Settled', { selector: ':not(.filter-chip-label)' }));
   screen.getByText('swipe me here');
 });
 

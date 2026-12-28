@@ -491,17 +491,42 @@ button.chip.selected:hover {
   padding: 8px 14px 12px;
 }
 
+@media (width < 360px) {
+  .filter-chips {
+    gap: 4px;
+  }
+}
+
 .filter-chip {
-  display: inline-flex;
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 0;
   align-items: center;
+  justify-content: center;
   min-height: 32px;
-  padding: 4px 14px;
+  padding: 4px;
   border: 1px solid var(--outline-variant);
   border-radius: var(--radius-xs);
   background: transparent;
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--on-surface-variant);
+}
+
+.filter-chip-label {
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Too narrow for "Scheduled · 1" on one line. The chips are equal widths, so they all stack together. */
+@container (width < 6.75em) {
+  .filter-chip-dot {
+    display: none;
+  }
+
+  .filter-chip-count {
+    display: block;
+  }
 }
 
 .filter-chip.selected {
