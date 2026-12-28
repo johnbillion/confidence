@@ -1558,6 +1558,39 @@ await run('a session that finished while away is unread until opened, and can be
   gone('undo');
 });
 
+for (const wide of [false, true]) {
+  await run(`marking a session unread from its own menu closes it and keeps it unread (${wide ? 'wide' : 'narrow'})`, async (t) => {
+    const dom = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM;
+    if (wide) dom.setViewport({ width: 1280, height: 800 });
+    try {
+      await startSession('come back to me');
+      await said('come back to me');
+      const id = [...t.server.sessions.keys()][0]!;
+
+      fireEvent.click(byTestId('session-menu'));
+      fireEvent.click(await eventually(() => byTestId('mark-unread')));
+      await eventually(() => gone('session-menu'));
+      await eventually(() => byTestId('unread-dot'));
+      await eventually(() => assert.equal(t.server.ran.filter((c) => c.op === 'sessions.unread').length, 1));
+      assert.equal(t.server.sessions.get(id)!.unread, true);
+      gone('undo');
+
+      fireEvent.click(byTestId('session-row').querySelector('.session-row-main')!);
+      await said('come back to me');
+      await eventually(() => assert.equal(t.server.sessions.get(id)!.unread, false));
+    } finally { if (wide) dom.setViewport({ width: 412, height: 860 }); }
+  });
+}
+
+await run('a settled session has no Mark as unread in its own menu', async (t) => {
+  await settleOne(t, 'all done');
+  fireEvent.click(byTestId('open-settled'));
+  fireEvent.click((await eventually(() => byTestId('session-row'))).querySelector('.session-row-main')!);
+  fireEvent.click(await eventually(() => byTestId('session-menu')));
+  await eventually(() => byTestId('unsettle'));
+  gone('mark-unread');
+});
+
 await run('a snoozed session leaves the Active list until it is unsnoozed', async (t) => {
   await startSession('snooze me');
   await said('snooze me');
