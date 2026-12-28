@@ -772,6 +772,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] Menus use native popovers and CSS anchor positioning directly; production has no legacy fallback. Real-browser tests cover top-layer behavior and dismissal. See [#105](https://github.com/johnbillion/confidence/issues/105).
 1. [x] Scheduled sessions that haven't started leave the Active list and the project columns view. A "Scheduled · n" chip (a segment in the sidebar) shows them while there are any, next to start first. The status board keeps them in Not started. The scheduled tone is a muted teal in place of the bright cyan
 1. [x] Message box: Enter sends and Shift+Enter adds a line in every client, as the Mac app already did. On a touch device (`pointer: coarse`) Enter still adds a line, since touch keyboards have no Shift+Enter
+1. [x] The home screen's filter chips are equal widths. When they are too narrow for one line, the count goes under the name and the dot is hidden
 1. Not planned: [Verify the web app in Chrome, Firefox and Safari over Tailscale Serve](https://github.com/johnbillion/confidence/issues/106).
 
 ## Tauri apps

@@ -279,6 +279,16 @@ export function Sidebar() {
   );
 }
 
+function FilterChipLabel({ name, count }: { name: string; count: number }) {
+  return (
+    <span class="filter-chip-label">
+      {name}
+      <span class="filter-chip-dot"> · </span>
+      <span class="filter-chip-count">{count}</span>
+    </span>
+  );
+}
+
 export function HomeScreen() {
   const state = useAppState();
   const nav = useNav();
@@ -299,11 +309,11 @@ export function HomeScreen() {
           {shownLists(server).map(({ list, name, sessions }) =>
             list === 'active' ? (
               <span key={list} class="filter-chip selected">
-                {name} · {sessions.length}
+                <FilterChipLabel name={name} count={sessions.length} />
               </span>
             ) : (
               <button type="button" key={list} class="filter-chip" data-testid={`open-${list}`} onClick={() => nav.go({ name: list })}>
-                {name} · {sessions.length}
+                <FilterChipLabel name={name} count={sessions.length} />
               </button>
             ),
           )}
