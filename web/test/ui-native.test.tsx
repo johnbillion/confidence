@@ -155,12 +155,12 @@ await run(
     t.server.announceChanged('sessions');
     await eventually(() => assert.equal(t.hub.state.servers[0]!.sessions[0]!.unread, false));
     fireEvent.contextMenu(row);
-    await eventually(() => assert.deepEqual(platform.menus, [['Pin', 'Mark as unread', 'Snooze…', 'Settle', 'Delete', 'New session', 'Copy link']]));
+    await eventually(() => assert.deepEqual(platform.menus, [['Pin', 'Mark as unread', 'Snooze…', 'Settle', 'Rename', 'New session', 'Terminal', 'Copy link', 'Delete']]));
     gone('context-menu');
     fireEvent.click(byTestId('row-menu'));
     await eventually(() => assert.equal(platform.menus.length, 2));
     assert.deepEqual(platform.anchored, [false, true]);
-    gone('row-settle');
+    gone('settle');
     platform.pick = 'Delete';
     fireEvent.contextMenu(row);
     await eventually(() => assert.ok([...t.server.sessions.values()][0]!.trashedAt));

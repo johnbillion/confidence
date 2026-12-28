@@ -435,7 +435,7 @@ await run("settling a working session from a row's menu asks first", async (t) =
   await eventually(() => assert.equal(t.hub.state.servers[0]!.sessions[0]?.status, 'waiting'));
   await eventually(() => byTestId('row-menu'));
   fireEvent.click(byTestId('row-menu'));
-  fireEvent.click(byTestId('row-settle'));
+  fireEvent.click(byTestId('settle'));
   await eventually(() => byTestId('settle-confirm'));
   fireEvent.click(byTestId('settle-confirm-no'));
   await eventually(() => gone('settle-confirm'));
@@ -446,8 +446,8 @@ await run("settling a working session from a row's menu asks first", async (t) =
   fireEvent.contextMenu(byTestId('session-row'));
   const menu = await eventually(() => within(byTestId('context-menu')));
   assert.deepEqual(menu.getAllByRole('menuitem').filter((i) => !i.querySelector('svg')).map((i) => i.textContent), []);
-  assert.ok(menu.getByTestId('row-delete').classList.contains('danger'));
-  fireEvent.click(menu.getByTestId('row-settle'));
+  assert.ok(menu.getByTestId('delete').classList.contains('danger'));
+  fireEvent.click(menu.getByTestId('settle'));
   await eventually(() => byTestId('settle-confirm-yes'));
   fireEvent.click(byTestId('settle-confirm-yes'));
   await eventually(() => assert.equal([...t.server.sessions.values()][0]!.status, 'settled'));
@@ -960,9 +960,9 @@ await run('a scheduled session has no Settle in its menus', async (t) => {
   fireEvent.click(await eventually(() => byTestId('open-scheduled')));
   await eventually(() => byTestId('row-menu'));
   fireEvent.click(byTestId('row-menu'));
-  await eventually(() => byTestId('row-delete'));
-  gone('row-settle');
-  gone('row-unsettle');
+  await eventually(() => byTestId('delete'));
+  gone('settle');
+  gone('unsettle');
 });
 
 await run('swipe a scheduled session to cancel it, and Undo brings its schedule back', async (t) => {
@@ -1379,7 +1379,7 @@ await run('draft rows show Draft instead of a date and offer confirmed Discard',
   assert.ok(!row.querySelector('.session-sub')?.textContent?.includes('ago'));
   fireEvent.click(byTestId('row-menu'));
   await eventually(() => byTestId('row-discard-draft'));
-  gone('row-new-session');
+  gone('new-session-here');
   fireEvent.click(byTestId('row-discard-draft'));
   fireEvent.click(await eventually(() => screen.getByRole('button', { name: /^Cancel$/ })));
   await eventually(() => gone('discard-draft-confirm'));
@@ -1520,7 +1520,7 @@ await run('pinning a session reorders it immediately offline, with no Undo',asyn
  await eventually(()=>assert.equal(screen.getAllByTestId('session-row').length,2));
  t.network.set(Network.offline);
  const row=screen.getAllByTestId('session-row').find(r=>r.textContent?.includes('pin this older'))!;
- fireEvent.click(within(row).getByTestId('row-menu'));fireEvent.click(await eventually(()=>byTestId('row-pin')));
+ fireEvent.click(within(row).getByTestId('row-menu'));fireEvent.click(await eventually(()=>byTestId('pin')));
  await eventually(()=>assert.ok(screen.getAllByTestId('session-row')[0]!.textContent?.includes('pin this older')));
  assert.equal(t.server.ran.filter(c=>c.op==='sessions.pin').length,0);
  gone('undo');
@@ -1546,13 +1546,13 @@ await run('a session that finished while away is unread until opened, and can be
   await eventually(() => gone('unread-dot'));
 
   fireEvent.click(byTestId('row-menu'));
-  fireEvent.click(await eventually(() => byTestId('row-mark-unread')));
+  fireEvent.click(await eventually(() => byTestId('mark-unread')));
   await eventually(() => byTestId('unread-dot'));
   await eventually(() => assert.equal(t.server.sessions.get(id)!.unread, true));
   gone('undo');
 
   fireEvent.click(byTestId('row-menu'));
-  fireEvent.click(await eventually(() => byTestId('row-mark-read')));
+  fireEvent.click(await eventually(() => byTestId('mark-read')));
   await eventually(() => assert.equal(t.server.sessions.get(id)!.unread, false));
   await eventually(() => gone('unread-dot'));
   gone('undo');
@@ -1599,7 +1599,7 @@ await run('a snoozed session leaves the Active list until it is unsnoozed', asyn
   await eventually(() => byTestId('session-row'));
   absent(screen.queryByTestId('open-snoozed'), 'Snoozed chip');
   fireEvent.click(byTestId('row-menu'));
-  fireEvent.click(await eventually(() => byTestId('row-snooze')));
+  fireEvent.click(await eventually(() => byTestId('snooze')));
   fireEvent.click(await eventually(() => byTestId('snooze-tomorrow')));
   await eventually(() => assert.ok(t.server.sessions.get(id)!.snoozedUntil! > Date.now()));
   await eventually(() => gone('session-row'));
@@ -1608,11 +1608,54 @@ await run('a snoozed session leaves the Active list until it is unsnoozed', asyn
   fireEvent.click(byTestId('open-snoozed'));
   await eventually(() => assert.match(byTestId('session-row').textContent ?? '', /Snoozed until Tomorrow, 09:00/));
   fireEvent.click(byTestId('row-menu'));
-  fireEvent.click(await eventually(() => byTestId('row-unsnooze')));
+  fireEvent.click(await eventually(() => byTestId('unsnooze')));
   await eventually(() => assert.equal(t.server.sessions.get(id)!.snoozedUntil, undefined));
   back();
   await eventually(() => byTestId('session-row'));
   absent(screen.queryByTestId('open-snoozed'), 'Snoozed chip');
+});
+
+await run('snoozing a session from its own menu closes it, and Unsnooze there brings it back', async (t) => {
+  await startSession('snooze me here');
+  await said('snooze me here');
+  const id = [...t.server.sessions.keys()][0]!;
+  fireEvent.click(byTestId('session-menu'));
+  fireEvent.click(await eventually(() => byTestId('snooze')));
+  fireEvent.click(await eventually(() => byTestId('snooze-tomorrow')));
+  await eventually(() => gone('session-menu'));
+  await eventually(() => assert.ok(t.server.sessions.get(id)!.snoozedUntil! > Date.now()));
+  await eventually(() => gone('session-row'));
+
+  fireEvent.click(await eventually(() => byTestId('open-snoozed')));
+  fireEvent.click((await eventually(() => byTestId('session-row'))).querySelector('.session-row-main')!);
+  fireEvent.click(await eventually(() => byTestId('session-menu')));
+  fireEvent.click(await eventually(() => byTestId('unsnooze')));
+  await eventually(() => assert.equal(t.server.sessions.get(id)!.snoozedUntil, undefined));
+  byTestId('session-menu');
+});
+
+await run("a session's row and its own screen have the same menu", async (t) => {
+  const labels = () => screen.getAllByRole('menuitem').map((i) => i.textContent);
+  await startSession('same menu');
+  await said('same menu');
+  const id = [...t.server.sessions.keys()][0]!;
+  fireEvent.click(byTestId('session-menu'));
+  const own = await eventually(labels);
+  assert.deepEqual(own, ['Pin', 'Mark as unread', 'Snooze…', 'Settle', 'Rename', 'New session', 'Terminal', 'Copy link', 'Delete']);
+  fireEvent.click(byTestId('session-menu'));
+  back();
+  await eventually(() => gone('session-menu'));
+  await eventually(() => assert.equal(!!t.server.sessions.get(id)!.unread, false));
+  fireEvent.click(await eventually(() => byTestId('row-menu')));
+  assert.deepEqual(await eventually(labels), own);
+
+  fireEvent.click(byTestId('rename'));
+  type('rename-input', 'Renamed from its row');
+  // The text field keeps the browser's own menu.
+  assert.equal(fireEvent.contextMenu(byTestId('rename-input')), true);
+  gone('context-menu');
+  fireEvent.keyDown(byTestId('rename-input'), { key: 'Enter' });
+  await eventually(() => assert.equal(t.server.sessions.get(id)!.title, 'Renamed from its row'));
 });
 
 await run('native chat disclosures keep their open state as content streams', async (t) => {

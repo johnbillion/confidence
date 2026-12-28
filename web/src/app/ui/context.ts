@@ -166,7 +166,7 @@ export interface Toast {
   shownAt: number;
 }
 
-/** Set by the session menu: Settle collapses the row out of the Active list, Unsettle grows it in. */
+/** Set by the session menu: Settle and Snooze collapse the row out of the Active list, Unsettle and Unsnooze grow it in. */
 export type RowMotion = 'collapse' | 'expand';
 
 /** User actions that go through the outbox, with the short-lived Undo button for reversible ones. */
