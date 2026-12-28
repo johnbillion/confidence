@@ -559,6 +559,20 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
       onClick: () => void copyText(sessionLinkText({ serverId: server.key, sessionId })).then((ok) => actions.tell(ok ? 'Link copied' : "Couldn't copy the link")),
     },
     { label: 'Terminal', icon: <Icon name="terminal" size={20} />, testid: 'open-terminal', onClick: () => nav.go({ name: 'terminal', sessionId }) },
+    ...(pending || isSettled || draft
+      ? []
+      : [
+          {
+            label: 'Mark as unread',
+            icon: <Icon name="markUnread" size={20} />,
+            testid: 'mark-unread',
+            onClick: () => {
+              actions.run('sessions.unread', { sessionId, unread: true }, undefined, server.key);
+              // Left on screen, it would be marked read again the next time the window gets focus.
+              nav.home();
+            },
+          },
+        ]),
     // Nothing to settle before it starts.
     ...(pending
       ? []

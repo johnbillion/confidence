@@ -135,8 +135,9 @@ Spacing is on a 2 grid, mostly in steps of 4.
 - **Session screens** show the status as a subtitle under the title: "● Waiting for you" in the
   tone's `accent`. The subtitle wording is in [Status text](#status-text). The More menu gives
   each item a 20px icon: New session (add), Rename (edit), Copy link (link), Terminal
-  (terminal), Settle (check, as on the swipe), Unsettle (refresh) and Delete (delete). Delete
-  is in `error`, icon and text.
+  (terminal), Mark as unread (markUnread), Settle (check, as on the swipe), Unsettle (refresh) and
+  Delete (delete). Delete is in `error`, icon and text. Mark as unread closes the session, as Settle
+  does, and is left out for a draft, scheduled or settled session.
 
 ### Filter chips
 
