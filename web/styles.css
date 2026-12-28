@@ -2360,6 +2360,15 @@ button.media-thumb img {
   white-space: pre-wrap;
 }
 
+.tool-command {
+  overflow-wrap: anywhere;
+}
+
+.tool-command + .tool-output {
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
 .subagent-status {
   flex: none;
   margin-left: auto;

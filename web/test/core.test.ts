@@ -87,6 +87,19 @@ test('session view: streamed text, tools, approvals and turn state', () => {
   );
 });
 
+test('session view: a command call keeps its command, before and after its result', () => {
+  const events = [
+    event(1, 1, { type: 'toolCall', itemId: 'claude', name: 'Bash', title: 'List files', input: { command: 'ls -la', description: 'List files' } }),
+    event(2, 2, { type: 'toolCall', itemId: 'acp', name: 'execute', input: { command: ['git', 'status'] } }),
+    event(3, 3, { type: 'toolCall', itemId: 'none', name: 'Bash', title: 'No input' }),
+    event(4, 4, { type: 'toolCall', itemId: 'other', name: 'mcp__a__b', input: { command: 'not shown' } }),
+  ];
+  const commands = (extra: typeof events = []) => buildSessionView([...events, ...extra], [], 's-1').items.map((i) => (i.kind === 'tool' ? i.command : i.kind));
+  const expected = ['ls -la', 'git status', undefined, undefined];
+  assert.deepEqual(commands(), expected);
+  assert.deepEqual(commands([event(5, 5, { type: 'toolResult', itemId: 'claude', output: 'a.txt' })]), expected);
+});
+
 function engine(random: () => number = Math.random) {
   const clock = new FakeClock();
   const server = new FakeServer(clock);
