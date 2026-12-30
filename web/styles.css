@@ -1277,6 +1277,11 @@ button.filter-chip:hover {
   white-space: nowrap;
 }
 
+/* Gives up its width before the time does. */
+.session-project {
+  flex-shrink: 1000;
+}
+
 .session-preview {
   display: flex;
   flex-direction: column;

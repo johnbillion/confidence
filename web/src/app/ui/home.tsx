@@ -7,7 +7,7 @@ import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLa
 import { Icon, type IconName } from './icons.tsx';
 import { usePlatform } from './platform.ts';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
-import { describeTime } from './schedule.tsx';
+import { describeAfterSettled, describeRepeat, describeTime, settleTarget } from './schedule.tsx';
 import { SnoozeDialog } from './snooze.tsx';
 import { UsageBar } from './usage-bar.tsx';
 import { ViewSwitch } from './view-switch.tsx';
@@ -54,10 +54,10 @@ const shownLists = (server: ServerState, matches: (s: Session) => boolean = () =
 export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
   if (unsent) return 'Draft';
   if (draft) return 'Not sent';
-  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: s.waitingFor ? `Waiting for ${s.waitingFor}` : 'Background work', ci: 'Waiting for CI', settled: 'Settled', error: 'Error', scheduled: 'Scheduled' }[s.status];
+  return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: s.waitingFor ? `Waiting for ${s.waitingFor}` : 'Background work', ci: 'Waiting for CI', settled: 'Settled', error: 'Error', scheduled: s.schedule?.recurrence ? 'Repeating' : 'Scheduled' }[s.status];
 }
 
-/** The phrase under a session's title. */
+/** The phrase under a session's title. `draft` is any session the server hasn't had yet. */
 export function sessionStatusPhrase(s: Session, draft: boolean): string {
   if (draft) return 'Not sent yet';
   return {
@@ -68,8 +68,22 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
     ci: s.ciChecks ? `Waiting for CI checks · ${s.ciChecks.done}/${s.ciChecks.total}` : 'Waiting for CI checks',
     settled: 'Settled',
     error: 'Error',
-    scheduled: 'Scheduled to start',
+    scheduled: s.schedule?.recurrence ? describeRepeat(s.schedule.recurrence) : 'Scheduled once',
   }[s.status];
+}
+
+/** The prompt and activity lines of a session's card. */
+function previewLines(s: Session, server: ServerState): { prompt: string; activity: string } {
+  if (server.sessionDrafts.has(s.id)) return { prompt: 'Unsent draft', activity: sessionStatusPhrase(s, true) };
+  const phrase = sessionStatusPhrase(s, server.draftIds.has(s.id));
+  if (s.status === 'scheduled' && s.schedule) {
+    const { prompt, attachments, afterSettled } = s.schedule;
+    return {
+      prompt: prompt.trim() || attachments?.map((a) => a.name).join(', ') || 'No prompt yet',
+      activity: afterSettled !== undefined && !server.draftIds.has(s.id) ? describeAfterSettled(settleTarget(server.sessions, afterSettled), false) : phrase,
+    };
+  }
+  return { prompt: s.lastPrompt ? `You: ${s.lastPrompt}` : 'No prompt yet', activity: s.activity ?? phrase };
 }
 
 /** The colour tone for a status, from the design spec. Drafts and settled sessions are neutral. */
@@ -83,7 +97,7 @@ export const ciIcon = (s: Session): IconName => (s.ciChecks?.provider === 'githu
 function statusIcon(s: Session, draft: boolean, unsent: boolean): IconName {
   if (unsent) return 'editNote';
   if (draft) return 'cloudUpload';
-  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', ci: ciIcon(s), settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
+  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', ci: ciIcon(s), settled: 'checkCircle', error: 'error', scheduled: s.schedule?.recurrence ? 'repeat' : 'schedule' } as const)[s.status];
 }
 
 /** The status icon in its shape. The shape differs by status, so it reads without colour. */
@@ -542,7 +556,10 @@ export function SessionRow({
   const messageDraft = !!state.prefs.get(messageDraftKey(server.key, s.id))?.trim() || decodeFiles(state.prefs.get(messageDraftFilesKey(server.key, s.id))).length > 0;
   const known = s.trashedAt === undefined && !draft && !unsent;
   const snoozedTill = known && s.status !== 'settled' && s.snoozedUntil !== undefined ? `Snoozed until ${describeTime(s.snoozedUntil)}` : null;
-  const rowTime = unsent ? 'Draft' : `${snoozedTill ?? ago(s.lastActivityAt)}${messageDraft ? ' · Draft' : ''}`;
+  // With `afterSettled`, `runAt` is only when the schedule was set.
+  const startsAt = s.status === 'scheduled' && s.trashedAt === undefined && s.schedule ? (s.schedule.afterSettled !== undefined ? 'After another session' : describeTime(s.schedule.runAt)) : null;
+  const rowTime = unsent ? 'Draft' : `${snoozedTill ?? startsAt ?? ago(s.lastActivityAt)}${messageDraft ? ' · Draft' : ''}`;
+  const preview = previewLines(s, server);
   const unread = known && showsUnread(s);
   const open = () => go(unsent ? { name: 'newSession', draftId: unsent.id, ...(unsent.projectId ? { projectId: unsent.projectId } : {}) } : { name: 'session', sessionId: s.id });
   const items = (): MenuItem[] =>
@@ -568,15 +585,16 @@ export function SessionRow({
           </span>
           <small class="meta session-sub">
             {showProject && <ProjectIcon project={p} size={14} fallback={false} />}
-            {showProject ? `${p?.name ?? 'No project'} · ${rowTime}` : rowTime}
+            {showProject && <span class="ellipsis session-project">{p?.name ?? 'No project'}</span>}
+            <span class="ellipsis" title={rowTime}>{showProject ? ` · ${rowTime}` : rowTime}</span>
           </small>
           <span class="session-preview" data-testid="session-preview">
             {s.status === 'waiting' && s.question ? (
               <span class="session-question" title={s.question}>{s.question}</span>
             ) : (
               <>
-                <span class="ellipsis" title={s.lastPrompt ?? unsent?.text ?? ''}>{s.lastPrompt ? `You: ${s.lastPrompt}` : unsent ? 'Unsent draft' : 'No prompt yet'}</span>
-                <span class="ellipsis muted" title={s.activity ?? sessionStatusPhrase(s, draft)}>{s.activity ?? sessionStatusPhrase(s, draft)}</span>
+                <span class="ellipsis" title={s.lastPrompt ?? unsent?.text ?? s.schedule?.prompt ?? ''}>{preview.prompt}</span>
+                <span class="ellipsis muted" title={preview.activity}>{preview.activity}</span>
               </>
             )}
           </span>

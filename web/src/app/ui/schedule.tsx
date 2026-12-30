@@ -100,6 +100,12 @@ export function describeRecurrence(r: Recurrence): string {
   return days.length ? `${base} on ${days.join(', ')}` : base;
 }
 
+/** "Repeats every 2 weeks on Mon, Fri". */
+export function describeRepeat(r: Recurrence): string {
+  const every = describeRecurrence(r);
+  return `Repeats ${every.charAt(0).toLowerCase()}${every.slice(1)}`;
+}
+
 const clock = (d: Date) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
 function dayLabel(at: number, now: number): string {

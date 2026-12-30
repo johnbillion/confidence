@@ -93,7 +93,7 @@ so the status still reads without colour:
 | Idle (unsettled) | Rounded square, radius 16 | Check outline |
 | Error | Rounded square, radius 8 | Error |
 | Settled | Circle | Filled check |
-| Scheduled | Rounded square, radius 12 | Clock |
+| Scheduled | Rounded square, radius 12 | Clock for a single run, Repeat for a repeating one |
 | Draft, not sent | Rounded square, radius 12 | Edit note, cloud upload |
 
 The icon is half the shape's size, in `onAccent`.
@@ -172,12 +172,18 @@ A full-width card, `large` shape, filled with the tone's `container`:
   reasoning are left out.
 - A session waiting on a question shows the question in place of those two lines. It wraps onto the
   second line and is then cut with an ellipsis. A request for permission keeps the two lines.
+- When the project and time don't fit on their line, the project name is cut first, with an ellipsis.
 - A pinned session has a small pin before its title.
 - An unread session (a turn ended since it was last opened) has an 8 `primary` dot before the title,
   which is extra bold (800). Screen readers hear "Unread". Settled and scheduled sessions never show
   as unread.
 - A session that was never sent says "Draft" in place of the time, and its menu has Discard, which
-  asks first. One with an unsent message says "Draft" beside its time.
+  asks first. Its two lines are "Unsent draft" and "Not sent yet". One with an unsent message says
+  "Draft" beside its time.
+- A scheduled session that hasn't started says when it next runs ("Tomorrow, 09:00") in place of its
+  time, or "After another session" when it waits for one to be settled. Its two lines are the prompt
+  it will send, without "You:", and "Scheduled once", "Repeats every week on Mon" or "Starts when
+  "Fix the build" is settled".
 - A snoozed session says "Snoozed until Tomorrow, 09:00" in place of its time.
 - The row menu is the [session menu](#session-menu).
 
@@ -505,7 +511,8 @@ can't read a reset time for the others.
 | CI | Waiting for CI | Waiting for CI checks, then " · 12/15" (finished/all) when the count is known. The session card says "12/15 CI checks done", so a narrow card doesn't cut the count |
 | Settled | Settled | Settled |
 | Error | Error | Error |
-| Scheduled | Scheduled | Scheduled to start |
+| Scheduled, single run | Scheduled | Scheduled once |
+| Scheduled, repeating | Repeating | Repeats, then how often ("Repeats every week on Mon") |
 | Draft (never sent) | Draft | Not sent yet |
 | Not yet on the server | Not sent | Not sent yet |
 
