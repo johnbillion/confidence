@@ -213,6 +213,8 @@ export type CheckProgress = {
   done: number;
   /** Checks reported so far. It can grow, since GitHub lists some jobs only once earlier ones finish. */
   total: number;
+  /** The CI provider that runs every check. `github` is the only one so far. It isn't an enum, so older clients can cope with new names. Absent when the checks are on different providers, or one's provider isn't known. */
+  provider?: string;
 };
 
 export type Session = {
@@ -2028,6 +2030,10 @@ export const schemaTypes: Record<string, unknown> = {
       "total": {
         "type": "integer",
         "description": "Checks reported so far. It can grow, since GitHub lists some jobs only once earlier ones finish."
+      },
+      "provider": {
+        "type": "string",
+        "description": "The CI provider that runs every check. `github` is the only one so far. It isn't an enum, so older clients can cope with new names. Absent when the checks are on different providers, or one's provider isn't known."
       }
     },
     "required": [

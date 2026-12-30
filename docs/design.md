@@ -89,7 +89,7 @@ so the status still reads without colour:
 | Waiting | Circle with the bottom-start corner at 15% (a speech bubble) | Bell (shakes every 6 s) |
 | Running | Circle with the top-start corner at 15% | Play |
 | Background | Rounded square, radius 28%, with a dashed inner outline | Hourglass |
-| CI | Square with alternating 4 and 12 corners | Checks |
+| CI | Square with alternating 4 and 12 corners | GitHub mark when every check is known to run on GitHub, otherwise Checks. The session subtitle has the same icon |
 | Idle (unsettled) | Rounded square, radius 16 | Check outline |
 | Error | Rounded square, radius 8 | Error |
 | Settled | Circle | Filled check |
