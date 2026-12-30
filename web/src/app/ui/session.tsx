@@ -23,7 +23,7 @@ import { useLinkMenu } from './link-menu.tsx';
 import { SearchResults } from './search-results.tsx';
 import { SecretCard } from './secret-card.tsx';
 import { linked, Markdown } from './markdown.tsx';
-import { MediaContext, MediaPreview } from './media.tsx';
+import { MediaGallery, MediaPreview } from './media.tsx';
 import { usePlatform } from './platform.ts';
 import { ciIcon, SessionMenu, sessionStatusPhrase, sortedProjects, statusTone } from './home.tsx';
 import { ProjectBadge } from './project-icon.tsx';
@@ -402,7 +402,6 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
   const events = server.events.get(sessionId);
   const view = useMemo(() => buildSessionView(events ?? [], server.outbox, sessionId), [events, server.outbox, sessionId]);
   const entries = useMemo(() => groupActivity(view.items, view.turnRunning), [view]);
-  const mediaChat = useMemo(() => ({ serverKey: server.key, sessionId }), [server.key, sessionId]);
   const subagents = useMemo(() => ({ server, sessionId, byCall: new Map((server.subagents.get(sessionId) ?? []).map((s) => [s.toolCallId, s])) }), [server, sessionId]);
   const [text, setText] = useState(() => hub.messageDraft(server.key, sessionId).text);
   const [files, setFiles] = useState<DraftAttachment[]>(() => hub.messageDraft(server.key, sessionId).files);
@@ -598,13 +597,13 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
           tabIndex={-1}
         >
           {forkNote && <ChatStatus text={forkNote} />}
-          <MediaContext.Provider value={mediaChat}>
+          <MediaGallery serverKey={server.key} sessionId={sessionId}>
             <SubagentsContext.Provider value={subagents}>
               {entries.map((item) => (
                 <ChatRow key={item.key} item={item} sessionId={sessionId} server={server} />
               ))}
             </SubagentsContext.Provider>
-          </MediaContext.Provider>
+          </MediaGallery>
           {statusNote && (
             <ChatStatus
               text={statusNote[0]}

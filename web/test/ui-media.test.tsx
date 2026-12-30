@@ -90,6 +90,43 @@ await run('images from successive tool calls share one grid', async (t) => {
   assert.equal(byTestId('media-grid').querySelectorAll('[data-testid="media-image"]').length, 2);
 });
 
+await run('the full-screen view steps through all the images in the chat, in order', async (t) => {
+  const sessionId = await openSession(t);
+  const attach = (id: string) => {
+    t.server.attachmentData.set(id, { name: `${id}.png`, mimeType: 'image/png', data: PNG });
+    return [{ id, name: `${id}.png`, mimeType: 'image/png', size: 8, path: `/a/${id}.png` }];
+  };
+  const shown = (name: string) => eventually(() => assert.equal(byTestId('media-viewer').getAttribute('aria-label'), name));
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+
+  t.server.emit(sessionId, { type: 'toolCall', itemId: 'read', name: 'Read', title: '/two.png' });
+  t.server.emit(sessionId, { type: 'toolResult', itemId: 'read', images: attach('two') });
+  fireEvent.click(await eventually(() => byTestId('media-image')));
+  await shown('two.png');
+  absent(screen.queryByRole('button', { name: 'Next image' }), 'next button with one image');
+
+  // An image that arrives while the viewer is open can be stepped to.
+  t.server.fileData.set('/home/me/app/three.png', { mimeType: 'image/png', data: PNG });
+  t.server.emit(sessionId, { type: 'message', itemId: 'md', text: '![three](/home/me/app/three.png)' });
+  await eventually(() => assert.equal(button('Next image').disabled, false));
+  assert.equal(button('Previous image').disabled, true);
+  fireEvent.click(button('Next image'));
+  await shown('three.png');
+  assert.equal(button('Next image').disabled, true);
+
+  t.server.emit(sessionId, { type: 'userMessage', messageId: 'm-four', text: 'four', attachments: attach('four') });
+  await eventually(() => assert.equal(button('Next image').disabled, false));
+  fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+  await shown('four.png');
+  fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+  fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+  await shown('three.png');
+  fireEvent.click(button('Previous image'));
+  await shown('two.png');
+  fireEvent.click(button('Close'));
+  await eventually(() => gone('media-viewer'));
+});
+
 await run("Markdown images and links to the server's files show inline, other paths stay text", async (t) => {
   const sessionId = await openSession(t);
   t.server.fileData.set('/home/me/app/home.png', { mimeType: 'image/png', data: PNG });

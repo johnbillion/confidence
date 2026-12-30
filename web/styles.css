@@ -2241,12 +2241,33 @@ button.media-thumb img {
   object-fit: contain;
 }
 
-.media-viewer-close {
+.media-viewer > .icon-button {
   position: fixed;
-  top: max(12px, env(safe-area-inset-top));
-  right: max(12px, env(safe-area-inset-right));
   background: rgb(0 0 0 / 0.5);
   color: #fff;
+}
+
+/* The usual hover tint would leave a white icon with no backing over a light image. */
+.media-viewer > .icon-button:hover:not(:disabled) {
+  background: rgb(0 0 0 / 0.7);
+}
+
+.media-viewer-close {
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+}
+
+.media-viewer-previous,
+.media-viewer-next {
+  top: calc(50% - 20px);
+}
+
+.media-viewer-previous {
+  left: max(12px, env(safe-area-inset-left));
+}
+
+.media-viewer-next {
+  right: max(12px, env(safe-area-inset-right));
 }
 
 .activity {

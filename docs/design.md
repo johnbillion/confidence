@@ -347,7 +347,10 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
   and Markdown images or links to an image or video file on the server show inline, up to 300
   wide and 320 tall, `small` shape with a 1 `outlineVariant` border on `surfaceContainerHigh`.
   An image opens full screen on a tap, on a 90% black backdrop with a round close button at the
-  top end; Escape or another tap closes it. A video plays in place with the browser's controls.
+  top end; Escape or another tap closes it. When the chat shows more than one image, matching round
+  previous and next buttons sit 12 from the left and right edges, centred vertically, and step
+  through all of the chat's images in order, as do the left and right arrow keys. The button is
+  disabled at either end. A video plays in place with the browser's controls.
   Until a file has loaded, and when it can't be shown, a sent file shows its file chip and a
   Markdown link its text. Other files keep the chip. All the tool result images of one activity
   bubble sit side by side, 8 apart, and wrap into as many rows as the chat's width needs.
