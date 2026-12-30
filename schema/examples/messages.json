@@ -31,7 +31,8 @@
     {"type": "terminalDetach", "terminalId": "t-1"}
   ],
   "WelcomeMessage": [
-    {"type": "welcome", "protocol": 2, "serverId": "srv-1", "serverName": "ralph", "deviceId": "nAbc123CNTRL", "user": "me@example.com"}
+    {"type": "welcome", "protocol": 2, "serverId": "srv-1", "serverName": "ralph", "deviceId": "nAbc123CNTRL", "user": "me@example.com"},
+    {"type": "welcome", "protocol": 2, "serverId": "srv-1", "serverName": "ralph", "deviceId": "nAbc123CNTRL", "user": "me@example.com", "sshUser": "me"}
   ],
   "ResultMessage": [
     {"type": "result", "commandId": "c-1", "op": "sessions.send", "ok": true, "output": {"delivery": "started"}},

@@ -1991,6 +1991,10 @@
         },
         "user": {
           "type": "string"
+        },
+        "sshUser": {
+          "type": "string",
+          "description": "The operating system user the server runs as, for links that open a project over SSH."
         }
       },
       "required": [

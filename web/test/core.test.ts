@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../src/core/fake-clock.ts';
 import { FakeServer } from '../src/core/fake-server.ts';
-import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, webAppUrl, type PairingLink } from '../src/core/links.ts';
+import { parsePairingLink, parseSessionLink, sessionLinkText, socketUrl, vscodeUrl, webAppUrl, type PairingLink } from '../src/core/links.ts';
 import { Network } from '../src/core/platform.ts';
 import { PROTOCOL_VERSION, type AgentInfo, type AgentUsageWindow, type EventBody, type StoredEvent } from '../src/core/protocol.ts';
 import { accountUsage, left, modelWindow, pace, paceName, resumePeriod, timeUntil, usageLevel, windowName } from '../src/core/usage.ts';
@@ -274,6 +274,11 @@ test('session link: parses, round-trips ids that need encoding, and rejects othe
   for (const s of ['confidence://pair?url=https%3A%2F%2Fbox&id=srv', 'confidence://session?server=srv-abc', 'https://session?server=a&id=b', 'not a link', null]) {
     assert.equal(parseSessionLink(s), null);
   }
+});
+
+test('VS Code link: opens the folder over SSH, without the server port and with the path encoded', () => {
+  assert.equal(vscodeUrl('https://box.t.ts.net:7443', 'me', '/home/me/my app#1'), 'vscode://vscode-remote/ssh-remote+me@box.t.ts.net/home/me/my%20app%231');
+  assert.equal(vscodeUrl('https://box.t.ts.net', null, '/srv/app'), 'vscode://vscode-remote/ssh-remote+box.t.ts.net/srv/app');
 });
 
 test('socket address: the web app connects as a web client, the desktop app as a native one', () => {

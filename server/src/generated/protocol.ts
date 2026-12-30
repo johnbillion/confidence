@@ -651,6 +651,8 @@ export type WelcomeMessage = {
   serverName: string;
   deviceId: string;
   user: string;
+  /** The operating system user the server runs as, for links that open a project over SSH. */
+  sshUser?: string;
 };
 
 export type ResultMessage = {
@@ -3423,6 +3425,10 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "user": {
         "type": "string"
+      },
+      "sshUser": {
+        "type": "string",
+        "description": "The operating system user the server runs as, for links that open a project over SSH."
       }
     },
     "required": [

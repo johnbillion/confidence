@@ -1,4 +1,4 @@
-import { homedir, hostname } from 'node:os';
+import { homedir, hostname, userInfo } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
@@ -22,6 +22,8 @@ export interface Config {
   host: string;
   port: number;
   serverName: string;
+  /** The operating system user, for links that open a project over SSH. */
+  sshUser?: string;
   /** Test mode adds the scripted fake agent. */
   testMode: boolean;
   acpAgents: AcpAgentConfig[];
@@ -30,6 +32,15 @@ export interface Config {
   agentHosts: boolean;
   /** The built web app, served at `/`. */
   webDir: string;
+}
+
+/** `userInfo` throws when the user has no passwd entry, as in some containers. */
+function osUser(): string | undefined {
+  try {
+    return userInfo().username;
+  } catch {
+    return undefined;
+  }
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -46,6 +57,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     host: '127.0.0.1',
     port: Number(env.CONFIDENCE_PORT ?? 7420),
     serverName: hostname(),
+    sshUser: osUser(),
     testMode: env.CONFIDENCE_TEST_MODE === '1',
     acpAgents,
     trashDays: 30,
