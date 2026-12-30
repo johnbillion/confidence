@@ -26,6 +26,32 @@ async function setup() {
 }
 const notifications = (s: TestServer, id: string) => s.app.events.read(id, 0).filter(e => e.body.type === 'userMessage' && e.body.messageId.startsWith('workflow-'));
 
+const notices = (s: TestServer, id: string) => s.app.events.read(id, 0).flatMap(e => e.body.type === 'notice' ? [{ level: e.body.level, text: e.body.text }] : []);
+
+test('the result of a watch stays in the chat once, also when it starts no turn', async () => {
+  const many = (state: 'passed' | 'failed', n: number) => Array.from({ length: n }, (_, i) => ({ name: `${state} ${i + 1}`, state, url: '' }));
+  const cases: [string, Partial<PullRequestChecks>, string, string][] = [
+    ['merged', { state: 'merged', checks: many('passed', 3) }, 'info', 'CI checks passed on example/repo#1 (3/3)'],
+    ['failed', { checks: [...many('failed', 2), ...many('passed', 1)] }, 'error', 'CI checks failed on example/repo#1 (2 of 3): failed 1, failed 2'],
+    ['many failed', { checks: many('failed', 7) }, 'error', 'CI checks failed on example/repo#1 (7 of 7): failed 1, failed 2, failed 3, failed 4, failed 5 and 2 more'],
+    ['closed', { state: 'closed' }, 'info', 'Stopped watching CI checks on example/repo#1: it was closed without merging'],
+    ['new head', { headSha: 'b'.repeat(40) }, 'info', 'Stopped watching CI checks on example/repo#1: it has new commits'],
+  ];
+  const t = await setup();
+  try {
+    for (const [name, change, level, text] of cases) {
+      await waitUntil(() => t.server.app.store.getSession(t.sessionId)?.status === 'idle');
+      const before = notices(t.server, t.sessionId).length;
+      const w = t.server.app.workflows.watch(t.sessionId, input);
+      t.set({ ...snapshot(), ...change });
+      await t.server.app.workflows.poll();
+      await t.server.app.workflows.poll();
+      assert.deepEqual(notices(t.server, t.sessionId).slice(before), [{ level, text }], name);
+      assert.ok(!('result' in t.server.app.workflows.get(w.id)));
+    }
+  } finally { await t.server.close(); }
+});
+
 test('a failed check wakes a session waiting for CI once with a linked result for its commit', async () => {
   const t = await setup();
   try {
@@ -67,6 +93,7 @@ test('success waits for all checks and a second stable observation', async () =>
     await t.server.app.workflows.poll();
     assert.equal(t.server.app.workflows.get(w.id).state, 'passed');
     assert.equal(notifications(t.server, t.sessionId).length, 1);
+    assert.deepEqual(notices(t.server, t.sessionId), [{ level: 'info', text: 'CI checks passed on example/repo#1 (1/1)' }]);
   } finally { await t.server.close(); }
 });
 

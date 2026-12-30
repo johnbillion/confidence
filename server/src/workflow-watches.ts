@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { App } from './app.ts';
-import type { CheckProgress, WorkflowWatch,WorkflowsWatchInput } from './generated/protocol.ts';
+import type { CheckProgress, NoticeEvent, WorkflowWatch,WorkflowsWatchInput } from './generated/protocol.ts';
 import { invalid, newId, notFound } from './util.ts';
 
 const exec = promisify(execFile);
@@ -57,7 +57,16 @@ const sharedProvider = (providers: (string | undefined)[]): { provider?: string 
   return provider && providers.every(p => p === provider) ? { provider } : {};
 };
 
+type Notice = Pick<NoticeEvent, 'level' | 'text'>;
+
+const MAX_NAMED_CHECKS = 5;
+const nameChecks = (checks: Check[]): string => {
+  const names = checks.slice(0, MAX_NAMED_CHECKS).map(c => c.name.slice(0, 100)).join(', ');
+  return checks.length > MAX_NAMED_CHECKS ? `${names} and ${checks.length - MAX_NAMED_CHECKS} more` : names;
+};
+
 interface StoredWatch extends WorkflowWatch {
+  result?: Notice;
   notify?: boolean;
   errors?: number;
   successAt?: number;
@@ -65,7 +74,7 @@ interface StoredWatch extends WorkflowWatch {
   /** From the last read that found any checks. */
   progress?: CheckProgress;
 }
-const publicWatch = ({ notify: _notify, errors: _errors, successAt: _successAt, signature: _signature, progress: _progress, ...watch }: StoredWatch): WorkflowWatch => watch;
+const publicWatch = ({ notify: _notify, errors: _errors, successAt: _successAt, signature: _signature, progress: _progress, result: _result, ...watch }: StoredWatch): WorkflowWatch => watch;
 
 export class WorkflowWatches {
   private timer: unknown = null;
@@ -180,6 +189,7 @@ export class WorkflowWatches {
         continue;
       }
       if (entry.state === 'watching') {
+        const pr = `${entry.repo}#${entry.pullRequest}`;
         try {
           const snapshot = await this.read(entry.repo, entry.pullRequest);
           // Cancellation or replacement while the query was in flight must win.
@@ -187,7 +197,8 @@ export class WorkflowWatches {
           entry.errors = 0;
           const now = this.app.clock.now();
           if (snapshot.headSha.toLowerCase() !== entry.headSha) {
-            this.finish(entry, 'superseded', 'The PR head changed. Register a watch for the latest full head SHA; this result does not verify the new commit.');
+            this.finish(entry, 'superseded', 'The PR head changed. Register a watch for the latest full head SHA; this result does not verify the new commit.',
+              { level: 'info', text: `Stopped watching CI checks on ${pr}: it has new commits` });
           } else {
             if (snapshot.checks.length) {
               entry.progress = {
@@ -199,20 +210,28 @@ export class WorkflowWatches {
             const failed = snapshot.checks.filter(c => c.state === 'failed');
             const detail = [...failed, ...snapshot.checks.filter(c => c.state !== 'failed')].map(c => `${c.name}: ${c.state}${c.url ? ` (${c.url})` : ''}`).join('\n').slice(0, 16_000);
             const merged = snapshot.state === 'merged';
+            const passed: Notice = { level: 'info', text: `CI checks passed on ${pr} (${snapshot.checks.length}/${snapshot.checks.length})` };
             // Nothing is left to verify or fix on a closed PR, so it ends the watch without starting a turn.
-            if (snapshot.state === 'closed') this.finish(entry, 'cancelled', 'The PR was closed without merging.', false);
-            else if (failed.length) this.finish(entry, 'failed', (merged ? 'The PR was merged with failing checks.\n' : '') + detail);
-            else if (merged && snapshot.checks.length && snapshot.checks.every(c => c.state === 'passed')) {
-              this.finish(entry, 'passed', 'The PR was merged and all reported checks passed.\n' + detail, false);
-            } else if (now - entry.createdAt >= WATCH_TIMEOUT_MS) this.finish(entry, 'blocked', 'Checks did not complete within 24 hours. Investigate and register a new watch if needed.');
-            else if (!snapshot.checks.length) {
+            if (snapshot.state === 'closed') this.finish(entry, 'cancelled', 'The PR was closed without merging.', { level: 'info', text: `Stopped watching CI checks on ${pr}: it was closed without merging` }, false);
+            else if (failed.length) {
+              this.finish(entry, 'failed', (merged ? 'The PR was merged with failing checks.\n' : '') + detail,
+                { level: 'error', text: `CI checks failed on ${pr} (${failed.length} of ${snapshot.checks.length}): ${nameChecks(failed)}` });
+            } else if (merged && snapshot.checks.length && snapshot.checks.every(c => c.state === 'passed')) {
+              this.finish(entry, 'passed', 'The PR was merged and all reported checks passed.\n' + detail, passed, false);
+            } else if (now - entry.createdAt >= WATCH_TIMEOUT_MS) {
+              this.finish(entry, 'blocked', 'Checks did not complete within 24 hours. Investigate and register a new watch if needed.',
+                { level: 'warning', text: `CI checks on ${pr} did not finish within 24 hours` });
+            } else if (!snapshot.checks.length) {
               delete entry.successAt;
               delete entry.signature;
-              if (now - entry.createdAt >= CHECK_DISCOVERY_MS) this.finish(entry, 'blocked', 'No checks were reported after two minutes. Inspect workflow triggers and path filters; this is not a pass.');
+              if (now - entry.createdAt >= CHECK_DISCOVERY_MS) {
+                this.finish(entry, 'blocked', 'No checks were reported after two minutes. Inspect workflow triggers and path filters; this is not a pass.',
+                  { level: 'warning', text: `No CI checks were found on ${pr}` });
+              }
             } else if (snapshot.checks.every(c => c.state === 'passed')) {
               const signature = JSON.stringify(snapshot.checks);
               if (entry.signature === signature && entry.successAt !== undefined && now - entry.successAt >= STABLE_MS) {
-                this.finish(entry, 'passed', 'All reported checks passed or were explicitly neutral/skipped on two observations at least 30 seconds apart. Verify required workflows and the latest head before reporting completion.\n' + detail);
+                this.finish(entry, 'passed', 'All reported checks passed or were explicitly neutral/skipped on two observations at least 30 seconds apart. Verify required workflows and the latest head before reporting completion.\n' + detail, passed);
               } else if (entry.signature !== signature || entry.successAt === undefined) {
                 entry.signature = signature;
                 entry.successAt = now;
@@ -229,19 +248,26 @@ export class WorkflowWatches {
           delete entry.signature;
           entry.errors = (entry.errors ?? 0) + 1;
           entry.detail = 'Could not read GitHub checks. Retrying.';
-          if (entry.errors >= MAX_READ_ERRORS) this.finish(entry, 'blocked', 'Could not read GitHub checks for a minute. Check gh installation, authentication, repository access and connectivity on the Confidence server. CI is unverified.');
+          if (entry.errors >= MAX_READ_ERRORS) {
+            this.finish(entry, 'blocked', 'Could not read GitHub checks for a minute. Check gh installation, authentication, repository access and connectivity on the Confidence server. CI is unverified.',
+              { level: 'warning', text: `Couldn't read the CI checks on ${pr}` });
+          }
         }
         // An operation may have cancelled this watch while the query was in flight.
         if (this.stored(entry.id)?.state !== 'watching') continue;
         this.save(entry);
+        // The waiting line goes when the watch ends, so its result stays in the chat.
+        if (entry.result) this.app.runtime.emit(entry.sessionId, { type: 'notice', ...entry.result });
       }
       if (scheduled && !this.active) return;
       if (entry.notify) await this.deliver(entry);
     }
   }
-  private finish(watch: StoredWatch, state: WorkflowWatch['state'], detail: string, notify = true): void {
+  /** `detail` is for the agent, `result` for the user. */
+  private finish(watch: StoredWatch, state: WorkflowWatch['state'], detail: string, result: Notice, notify = true): void {
     watch.state = state;
     watch.detail = detail;
+    watch.result = result;
     watch.notify = notify;
   }
   private async deliver(entry: StoredWatch): Promise<void> {

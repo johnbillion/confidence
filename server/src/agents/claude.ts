@@ -148,6 +148,11 @@ export class ClaudeAgent implements AgentAdapter {
   private endedTasks = new Set<string>();
   /** Tasks the agent said it is waiting on, and why. These and live subagents make the session `background`. */
   private awaited = new Map<string, WaitReason | undefined>();
+  /**
+   * What to call each awaited task when its result goes in the chat. Kept apart from `awaited`, since
+   * a task can leave the live set before the message that says how it ended.
+   */
+  private readonly unreported = new Map<string, string>();
   /** A background subagent always reports back and starts a new turn, so the agent is waiting on it without saying so. */
   private liveSubagents = new Set<string>();
   /** Every subagent this process has started, by task id, and the latest prompt and reply of each. */
@@ -186,6 +191,7 @@ export class ClaudeAgent implements AgentAdapter {
     this.liveTasks.clear();
     this.endedTasks.clear();
     this.awaited.clear();
+    this.unreported.clear();
     this.liveSubagents.clear();
     this.subagents.clear();
     this.subagentPrompts.clear();
@@ -239,7 +245,11 @@ export class ClaudeAgent implements AgentAdapter {
     const unknown = taskIds.filter((id) => !this.liveTasks.has(id) && !this.endedTasks.has(id));
     const text: string[] = [];
     if (running.length) {
-      for (const id of running) this.awaited.set(id, reason ?? this.awaited.get(id));
+      for (const id of running) {
+        this.awaited.set(id, reason ?? this.awaited.get(id));
+        // A subagent's own row shows how it ended.
+        if (!this.liveSubagents.has(id)) this.unreported.set(id, this.liveTasks.get(id)!);
+      }
       this.setBackground(true);
       text.push(`Waiting on ${running.join(', ')}.`);
     }
@@ -552,10 +562,24 @@ export class ClaudeAgent implements AgentAdapter {
       if (background !== undefined || description !== undefined) {
         this.updateSubagent(m.task_id, { ...(background !== undefined ? { background } : {}), ...(description !== undefined ? { description } : {}) });
       }
-      if (status === 'completed' || status === 'failed' || status === 'killed') this.endSubagent(m.task_id, status === 'killed' ? 'stopped' : status, undefined, error);
+      if (status === 'completed' || status === 'failed' || status === 'killed') {
+        const outcome = status === 'killed' ? 'stopped' : status;
+        this.endSubagent(m.task_id, outcome, undefined, error);
+        this.reportAwaited(m.task_id, outcome);
+      }
     } else if (m.subtype === 'task_notification') {
       this.endSubagent(m.task_id, m.status, m.summary);
+      this.reportAwaited(m.task_id, m.status);
     }
+  }
+
+  /** The waiting line goes when a task ends, so how it ended stays in the chat. */
+  private reportAwaited(id: string, outcome: 'completed' | 'failed' | 'stopped') {
+    const description = this.unreported.get(id);
+    if (description === undefined) return;
+    this.unreported.delete(id);
+    const name = description.replace(/\s+/g, ' ').trim().slice(0, 200) || id;
+    this.host.emit({ type: 'notice', level: outcome === 'failed' ? 'error' : 'info', text: `Background task ${outcome === 'completed' ? 'finished' : outcome}: ${name}` });
   }
 
   private endSubagent(id: string, status: Subagent['status'], summary: string | undefined, error?: string) {
