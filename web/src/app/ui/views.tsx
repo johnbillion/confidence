@@ -248,7 +248,7 @@ type Lane = { key: string; name: string; tone: string; empty: string };
 const LANES: Lane[] = [
   { key: 'needs', name: 'Needs you', tone: 'waiting', empty: 'Nothing needs you.' },
   { key: 'running', name: 'Running', tone: 'running', empty: 'Nothing running.' },
-  { key: 'done', name: 'Done, not settled', tone: 'unsettled', empty: 'Nothing to settle.' },
+  { key: 'done', name: 'Done', tone: 'unsettled', empty: 'Nothing to settle.' },
   { key: 'later', name: 'Not started', tone: 'scheduled', empty: 'No drafts or scheduled sessions.' },
 ];
 
@@ -289,7 +289,7 @@ function BoardView({ server, top }: { server: ServerState; top: Screen }) {
               <div class="board-lane-body compact-cards">
                 {sessions.length === 0 && <p class="lane-empty">{lane.empty}</p>}
                 {sessions.map((s) => (
-                  <SwipeableSessionRow key={s.id} s={s} server={server} playsRowMotion selected={top.name === 'session' && top.sessionId === s.id} />
+                  <SwipeableSessionRow key={s.id} s={s} server={server} playsRowMotion hidesActivity={lane.key === 'done'} selected={top.name === 'session' && top.sessionId === s.id} />
                 ))}
               </div>
             </section>

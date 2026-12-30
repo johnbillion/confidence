@@ -8,6 +8,7 @@ import { sessionLinkText } from '../src/core/links.ts';
 import { screenPath } from '../src/app/ui/context.ts';
 import { openLink } from '../src/app/native.ts';
 import { browserRouter } from '../src/app/ui/app.tsx';
+import { afterTitle } from '../src/app/ui/home.tsx';
 import { absent, allTestIds, byTestId, eventually, gone, run, settle, type, type Launched } from './ui.tsx';
 
 async function home(t: Launched) {
@@ -1013,7 +1014,7 @@ await run('scheduled sessions leave the Active list for the Scheduled list until
 await run('scheduled rows show their prompt, next run and whether they repeat', async (t) => {
   await home(t);
   const { at } = tomorrowAt930();
-  const create = (sessionId: string, schedule: object) => t.hub.perform('sessions.create', { sessionId, prompt: `prompt of ${sessionId}`, config: { agent: 'fake' }, schedule });
+  const create = (sessionId: string, schedule: object) => t.hub.perform('sessions.create', { sessionId, prompt: `${sessionId} title\nprompt of ${sessionId}`, config: { agent: 'fake' }, schedule });
   create('single', { runAt: at });
   create('weekly', { runAt: at + 60_000, recurrence: { every: 1, unit: 'week', weekdays: [1], timeZone: 'UTC' } });
   fireEvent.click(await eventually(() => byTestId('open-scheduled')));
@@ -1030,6 +1031,14 @@ await run('scheduled rows show their prompt, next run and whether they repeat', 
   assert.match(weekly!.sub, /Tomorrow, /);
   assert.match(weekly!.preview, /^prompt of weeklyRepeats every week on /);
   assert.notEqual(single!.icon, weekly!.icon);
+});
+
+test('the prompt line of a session that has not started leaves out what its title says', () => {
+  assert.equal(afterTitle('Update versions', 'Update versions'), '');
+  assert.equal(afterTitle('Update versions\n\nGet the  list', 'Update versions'), 'Get the list');
+  assert.equal(afterTitle('Update versions, then test', 'Update versions…'), 'then test');
+  assert.equal(afterTitle('Update versions', 'Upd'), 'Update versions');
+  assert.equal(afterTitle('Update versions', 'Renamed'), 'Update versions');
 });
 
 await run('schedule a message in a started session, then stop the repeat', async (t) => {
@@ -1213,10 +1222,11 @@ await run('a wide window switches between the list, project columns and the stat
     fireEvent.click(byTestId('close-pane'));
     await eventually(() => gone('view-pane'));
 
-    // The board puts the finished session under Done, not settled, and opens it in the pane.
+    // The board puts the finished session under Done, with no status text, and opens it in the pane.
     fireEvent.click(byTestId('view-board'));
     await eventually(() => byTestId('board-view'));
     const done = await eventually(() => within(byTestId('lane-done')).getByTestId('session-row'));
+    absent(within(done).getByTestId('session-preview').querySelector('.muted'), 'status text');
     gone('column-session');
     fireEvent.click(within(done).getByText('in a column'));
     await eventually(() => within(byTestId('view-pane')).getByTestId('chat'));
