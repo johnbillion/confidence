@@ -51,7 +51,11 @@ export function parsePullRequestChecks(data: any): PullRequestChecks {
 }
 
 /** Other CI providers report their checks to GitHub too, with links to their own sites. */
-const runsOnGitHub = (check: Check): boolean => check.url.startsWith('https://github.com/');
+const providerOf = (check: Check): string | undefined => check.url.startsWith('https://github.com/') ? 'github' : undefined;
+const sharedProvider = (providers: (string | undefined)[]): { provider?: string } => {
+  const [provider] = providers;
+  return provider && providers.every(p => p === provider) ? { provider } : {};
+};
 
 interface StoredWatch extends WorkflowWatch {
   notify?: boolean;
@@ -102,7 +106,7 @@ export class WorkflowWatches {
       .run(watch.id, watch.sessionId, JSON.stringify(watch));
     this.app.runtime.refreshWorkflowStatus(watch.sessionId);
     const after = this.progress(watch.sessionId);
-    if (before?.done !== after?.done || before?.total !== after?.total || before?.onGitHub !== after?.onGitHub) this.app.changed('sessions', watch.sessionId);
+    if (before?.done !== after?.done || before?.total !== after?.total || before?.provider !== after?.provider) this.app.changed('sessions', watch.sessionId);
   }
   /** How many checks have finished and where they run, over all the PRs a session is watching. Undefined until some are found. */
   progress(sessionId: string): CheckProgress | undefined {
@@ -112,7 +116,7 @@ export class WorkflowWatches {
     return {
       done: counts.reduce((n, c) => n + c.done, 0),
       total: counts.reduce((n, c) => n + c.total, 0),
-      ...(counts.every(c => c.onGitHub) ? { onGitHub: true } : {}),
+      ...sharedProvider(counts.map(c => c.provider)),
     };
   }
   get(id: string): WorkflowWatch {
@@ -189,7 +193,7 @@ export class WorkflowWatches {
               entry.progress = {
                 done: snapshot.checks.filter(c => c.state !== 'pending').length,
                 total: snapshot.checks.length,
-                ...(snapshot.checks.every(runsOnGitHub) ? { onGitHub: true } : {}),
+                ...sharedProvider(snapshot.checks.map(providerOf)),
               };
             } else delete entry.progress;
             const failed = snapshot.checks.filter(c => c.state === 'failed');

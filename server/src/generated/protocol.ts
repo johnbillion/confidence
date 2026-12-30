@@ -213,8 +213,8 @@ export type CheckProgress = {
   done: number;
   /** Checks reported so far. It can grow, since GitHub lists some jobs only once earlier ones finish. */
   total: number;
-  /** Every check runs on GitHub itself. Absent when any of them runs on another CI provider, or its provider isn't known. */
-  onGitHub?: boolean;
+  /** The CI provider that runs every check. `github` is the only one so far. It isn't an enum, so older clients can cope with new names. Absent when the checks are on different providers, or one's provider isn't known. */
+  provider?: string;
 };
 
 export type Session = {
@@ -2029,9 +2029,9 @@ export const schemaTypes: Record<string, unknown> = {
         "type": "integer",
         "description": "Checks reported so far. It can grow, since GitHub lists some jobs only once earlier ones finish."
       },
-      "onGitHub": {
-        "type": "boolean",
-        "description": "Every check runs on GitHub itself. Absent when any of them runs on another CI provider, or its provider isn't known."
+      "provider": {
+        "type": "string",
+        "description": "The CI provider that runs every check. `github` is the only one so far. It isn't an enum, so older clients can cope with new names. Absent when the checks are on different providers, or one's provider isn't known."
       }
     },
     "required": [

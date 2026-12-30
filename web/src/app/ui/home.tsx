@@ -77,7 +77,7 @@ export function statusTone(s: Session, draft: boolean, unsent = false): string {
   return { idle: 'unsettled', running: 'running', waiting: 'waiting', background: 'background', ci: 'ci', settled: 'neutral', error: 'error', scheduled: 'scheduled' }[s.status];
 }
 
-export const ciIcon = (s: Session): IconName => (s.ciChecks?.onGitHub ? 'github' : 'checks');
+export const ciIcon = (s: Session): IconName => (s.ciChecks?.provider === 'github' ? 'github' : 'checks');
 
 function statusIcon(s: Session, draft: boolean, unsent: boolean): IconName {
   if (unsent) return 'editNote';
