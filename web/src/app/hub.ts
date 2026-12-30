@@ -674,7 +674,9 @@ export class Hub {
               repeat: scheduled.repeat ?? 'newSession',
             },
           }
-        : {}),
+        : prompt.trim()
+          ? { lastPrompt: prompt }
+          : {}),
       config: { agent: '' },
       createdAt: item.createdAt,
       lastActivityAt: item.createdAt,

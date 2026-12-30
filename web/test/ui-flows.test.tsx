@@ -101,6 +101,7 @@ await run('shared text opens an unsent draft and can be edited before starting',
   await eventually(() => assert.equal(t.hub.state.servers[0]?.sessionDrafts.get('share-draft')?.text, text));
   back();
   await eventually(() => screen.getByText(/Read https:/));
+  assert.equal(byTestId('session-preview').textContent, 'Then explain + # details');
   fireEvent.click(screen.getByText(/Read https:/));
   await eventually(() => assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, text));
   type('message-input', 'Edited shared text');
@@ -636,11 +637,11 @@ await run('session lists show status, and hide the project inside a project', as
   await said('status please');
   back();
   await eventually(() => screen.getByText('Unsettled'));
-  screen.getByText(/No project · /);
+  screen.getByText('No project ·');
   fireEvent.click(await noProjectRow());
   await eventually(() => byTestId('session-row'));
   assert.equal(screen.getByText('Unsettled').className, 'sr-only');
-  absent(screen.queryByText(/No project · /), 'project name');
+  absent(screen.queryByText('No project ·'), 'project name');
 });
 
 await run('permanent delete asks first, and Cancel changes nothing', async (t) => {
@@ -980,7 +981,7 @@ await run('swipe a scheduled session to cancel it, and Undo brings its schedule 
   assert.equal(onlySession(t).status, 'scheduled');
   assert.equal(onlySession(t).schedule?.runAt, when.at);
   t.server.announceChanged('sessions');
-  await eventually(() => screen.getByText('cancel by swipe'));
+  await eventually(() => screen.getByText('cancel by swipe', { selector: '.session-title' }));
   await eventually(() => assert.match(byTestId('session-row').textContent ?? '', /Scheduled/));
 });
 
@@ -1007,6 +1008,28 @@ await run('scheduled sessions leave the Active list for the Scheduled list until
   back();
   await eventually(() => assert.match(byTestId('open-scheduled').textContent ?? '', /Scheduled · 1/));
   await eventually(() => assert.match(byTestId('session-row').textContent ?? '', /sooner/));
+});
+
+await run('scheduled rows show their prompt, next run and whether they repeat', async (t) => {
+  await home(t);
+  const { at } = tomorrowAt930();
+  const create = (sessionId: string, schedule: object) => t.hub.perform('sessions.create', { sessionId, prompt: `prompt of ${sessionId}`, config: { agent: 'fake' }, schedule });
+  create('single', { runAt: at });
+  create('weekly', { runAt: at + 60_000, recurrence: { every: 1, unit: 'week', weekdays: [1], timeZone: 'UTC' } });
+  fireEvent.click(await eventually(() => byTestId('open-scheduled')));
+  await eventually(() => assert.equal(screen.getAllByTestId('session-row').length, 2));
+  await eventually(() => screen.getAllByTestId('session-row').forEach((r) => assert.doesNotMatch(r.textContent ?? '', /Not sent/)));
+  const [single, weekly] = screen.getAllByTestId('session-row').map((r) => ({
+    sub: r.querySelector('.session-sub')?.textContent ?? '',
+    preview: r.querySelector('.session-preview')?.textContent ?? '',
+    icon: r.querySelector('.status-blob path')?.getAttribute('d'),
+  }));
+  assert.match(single!.sub, /Tomorrow, /);
+  assert.ok(!/ago|just now/i.test(single!.sub));
+  assert.equal(single!.preview, 'prompt of single');
+  assert.match(weekly!.sub, /Tomorrow, /);
+  assert.match(weekly!.preview, /^prompt of weeklyRepeats every week on /);
+  assert.notEqual(single!.icon, weekly!.icon);
 });
 
 await run('schedule a message in a started session, then stop the repeat', async (t) => {
@@ -1389,6 +1412,7 @@ await run('draft rows show Draft instead of a date and offer confirmed Discard',
   const row = await eventually(() => byTestId('session-row'));
   assert.ok(row.querySelector('.session-sub')?.textContent?.includes('Draft'));
   assert.ok(!row.querySelector('.session-sub')?.textContent?.includes('ago'));
+  assert.equal(row.textContent?.trim(), 'draft to discardNo project · Draft');
   fireEvent.click(byTestId('row-menu'));
   await eventually(() => byTestId('row-discard-draft'));
   gone('new-session-here');

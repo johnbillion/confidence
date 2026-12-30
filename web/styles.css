@@ -1227,10 +1227,10 @@ button.filter-chip:hover {
   margin-right: 4px;
 }
 
-.session-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.session-title,
+.session-sub,
+.session-preview {
+  overflow-wrap: anywhere;
 }
 
 .session-row.unread .session-title {
@@ -1271,18 +1271,29 @@ button.filter-chip:hover {
 
 .session-sub {
   display: flex;
+  flex-wrap: wrap;
+  column-gap: 4px;
+}
+
+.session-project {
+  display: flex;
   align-items: center;
   gap: 6px;
-  overflow: hidden;
-  white-space: nowrap;
+  min-width: 0;
+}
+
+.session-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .session-preview {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  height: 2.6em;
   margin-top: 4px;
-  overflow: hidden;
   font-size: 12px;
   line-height: 1.3;
 }
@@ -1292,7 +1303,12 @@ button.filter-chip:hover {
   min-height: 1.3em;
 }
 
+.session-preview:empty {
+  display: none;
+}
+
 .session-preview > .session-question {
+  min-height: 2.6em;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

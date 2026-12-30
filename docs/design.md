@@ -93,7 +93,7 @@ so the status still reads without colour:
 | Idle (unsettled) | Rounded square, radius 16 | Check outline |
 | Error | Rounded square, radius 8 | Error |
 | Settled | Circle | Filled check |
-| Scheduled | Rounded square, radius 12 | Clock |
+| Scheduled | Rounded square, radius 12 | Clock for a single run, Repeat for a repeating one |
 | Draft, not sent | Rounded square, radius 12 | Edit note, cloud upload |
 
 The icon is half the shape's size, in `onAccent`.
@@ -161,15 +161,19 @@ Run now). Agent output and automatic scheduled runs don't change the order.
 A full-width card, `large` shape, filled with the tone's `container`:
 
 ```
-[status shape 44]  Title (card title, onContainer, one line)      [Status tag]
+[status shape 44]  Title (card title, onContainer)
                    ◧ project · 2m ago (meta)
-                   You: latest prompt
+                   You: latest prompt                             [Status tag]
                    Short activity summary
 ```
 
-- The prompt and activity lines always take up two lines, so the height never changes as the agent
-  works. Each is cut with an ellipsis and shows its full text on hover. Tool output, diffs and
-  reasoning are left out.
+- The title, project and time have the card's full width, up to the menu button. The status tag is
+  beside the lines below them.
+- The title, project, time and status text wrap when they don't fit, and are never cut. The time
+  moves to the next line before it breaks.
+- The prompt is one line, cut with an ellipsis, with its full text on hover. So is the activity of a
+  running session, so the height doesn't change as the agent works. Tool output, diffs and reasoning
+  are left out.
 - A session waiting on a question shows the question in place of those two lines. It wraps onto the
   second line and is then cut with an ellipsis. A request for permission keeps the two lines.
 - A pinned session has a small pin before its title.
@@ -177,7 +181,13 @@ A full-width card, `large` shape, filled with the tone's `container`:
   which is extra bold (800). Screen readers hear "Unread". Settled and scheduled sessions never show
   as unread.
 - A session that was never sent says "Draft" in place of the time, and its menu has Discard, which
-  asks first. One with an unsent message says "Draft" beside its time.
+  asks first. Nothing else on the card repeats that: it has no status tag or status text, and shows
+  the rest of the draft's text only when there is more than the title. One with an unsent message says "Draft"
+  beside its time.
+- A scheduled session that hasn't started says when it next runs ("Tomorrow, 09:00") in place of its
+  time, or "After another session" when it waits for one to be settled. Below is the
+  prompt it will send, without "You:", then "Repeats every week on Mon" or "Starts when "Fix the
+  build" is settled". A single run at a set time has only the prompt.
 - A snoozed session says "Snoozed until Tomorrow, 09:00" in place of its time.
 - The row menu is the [session menu](#session-menu).
 
@@ -510,8 +520,9 @@ can't read a reset time for the others.
 | CI | Waiting for CI | Waiting for CI checks, then " · 12/15" (finished/all) when the count is known. The session card says "12/15 CI checks done", so a narrow card doesn't cut the count |
 | Settled | Settled | Settled |
 | Error | Error | Error |
-| Scheduled | Scheduled | Scheduled to start |
-| Draft (never sent) | Draft | Not sent yet |
+| Scheduled, single run | Scheduled | Scheduled |
+| Scheduled, repeating | Repeating | Repeats, then how often ("Repeats every week on Mon") |
+| Draft (never sent) | None, "Draft" is in place of the time | None |
 | Not yet on the server | Not sent | Not sent yet |
 
 ## Platform notes
