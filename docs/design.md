@@ -169,8 +169,10 @@ A full-width card, `large` shape, filled with the tone's `container`:
 
 - The title, project and time have the card's full width, up to the menu button. The status tag is
   beside the lines below them.
-- The title, project, time and status text wrap when they don't fit, and are never cut. The time
-  moves to the next line before it breaks.
+- The title wraps onto up to three lines and is then cut with an ellipsis, with its full text on
+  hover.
+- The project, time and status text wrap when they don't fit, and are never cut. The time moves to
+  the next line before it breaks.
 - The prompt is one line, cut with an ellipsis, with its full text on hover. So is the activity of a
   running session, so the height doesn't change as the agent works. Tool output, diffs and reasoning
   are left out.
