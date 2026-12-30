@@ -25,7 +25,7 @@ import { SecretCard } from './secret-card.tsx';
 import { linked, Markdown } from './markdown.tsx';
 import { MediaContext, MediaPreview } from './media.tsx';
 import { usePlatform } from './platform.ts';
-import { SessionMenu, sessionStatusPhrase, sortedProjects, statusTone } from './home.tsx';
+import { ciIcon, SessionMenu, sessionStatusPhrase, sortedProjects, statusTone } from './home.tsx';
 import { ProjectBadge } from './project-icon.tsx';
 import {
   choiceFrom,
@@ -549,7 +549,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
         back
         subtitle={
           <span class={`top-bar-subtitle tone-${statusTone(session, draft)}`} data-testid="session-subtitle">
-            {session.status === 'ci' ? <Icon name="checks" size={16} /> : session.status === 'background' ? <Icon name="hourglass" size={16} /> : '●'} {sessionStatusPhrase(session, draft)}
+            {session.status === 'ci' ? <Icon name={ciIcon(session)} size={16} /> : session.status === 'background' ? <Icon name="hourglass" size={16} /> : '●'} {sessionStatusPhrase(session, draft)}
           </span>
         }
       >
