@@ -4,7 +4,7 @@ import type { Project, Session } from '../../core/protocol.ts';
 import { currentServer, type ServerState } from '../hub.ts';
 import { ConnectionBanner, IconButton } from './common.tsx';
 import { LayoutContext, NavContext, SidebarContext, useAppState, useHub, useNav, type Nav, type Screen } from './context.ts';
-import { activeSessions, FailedActions, HomeTitle, interactionOrder, scheduledSessions, sortedProjects, StatusBlob, statusTone, SwipeableSessionRow } from './home.tsx';
+import { activeSessions, FailedActions, HomeTitle, interactionOrder, scheduledSessions, sortedProjects, startOrder, StatusBlob, statusTone, SwipeableSessionRow } from './home.tsx';
 import { Icon } from './icons.tsx';
 import { ProjectBadge } from './project-icon.tsx';
 import { SessionScreen } from './session.tsx';
@@ -278,6 +278,7 @@ function BoardView({ server, top }: { server: ServerState; top: Screen }) {
       <SidebarContext.Provider value={true}>
         {LANES.map((lane) => {
           const sessions = active.filter((s) => laneOf(server, s) === lane.key);
+          if (lane.key === 'later') sessions.sort(startOrder);
           return (
             <section class={`board-lane tone-${lane.tone}`} key={lane.key} data-testid={`lane-${lane.key}`} aria-label={lane.name}>
               <header class="board-lane-head">

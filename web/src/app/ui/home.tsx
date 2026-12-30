@@ -22,9 +22,12 @@ export const activeSessions = (server: ServerState) =>
 // With `afterSettled`, `runAt` is when the schedule was set, so it goes last.
 const nextRun = (s: Session) => (s.schedule?.afterSettled !== undefined ? Infinity : (s.schedule?.runAt ?? Infinity));
 
+/** The next to start first, then those with no start time. */
+export const startOrder = (a: Session, b: Session) => nextRun(a) - nextRun(b) || interactionOrder(a, b);
+
 /** Sessions that haven't started yet, the next to start first. */
 export const scheduledSessions = (server: ServerState) =>
-  server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'scheduled' && s.snoozedUntil === undefined).sort((a, b) => nextRun(a) - nextRun(b) || interactionOrder(a, b));
+  server.sessions.filter((s) => s.trashedAt === undefined && s.status === 'scheduled' && s.snoozedUntil === undefined).sort(startOrder);
 
 /** Snoozed sessions, the next to wake first. */
 export const snoozedSessions = (server: ServerState) =>

@@ -553,7 +553,8 @@ can't read a reset time for the others.
     30, and the name running up the rail.
   - **Status board:** four lanes, the same as columns: Needs you (waiting and error), Running
     (running, background and CI), Done, not settled, and Not started (scheduled, drafts and not
-    sent). Each lane head has a dot in its tone and a count. Cards are the smaller cards with the
+    sent). Not started has the next to start first, then sessions with no start time, such as
+    drafts. Each lane head has a dot in its tone and a count. Cards are the smaller cards with the
     project.
   - Other screens (and every session, on the board) open in a pane on the right, up to 680 wide,
     with a Close button.
