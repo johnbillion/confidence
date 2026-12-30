@@ -161,18 +161,19 @@ Run now). Agent output and automatic scheduled runs don't change the order.
 A full-width card, `large` shape, filled with the tone's `container`:
 
 ```
-[status shape 44]  Title (card title, onContainer, one line)      [Status tag]
+[status shape 44]  Title (card title, onContainer)                [Status tag]
                    ◧ project · 2m ago (meta)
                    You: latest prompt
                    Short activity summary
 ```
 
-- The prompt and activity lines always take up two lines, so the height never changes as the agent
-  works. Each is cut with an ellipsis and shows its full text on hover. Tool output, diffs and
-  reasoning are left out.
+- The title, project, time and status text wrap when they don't fit, and are never cut. The time
+  moves to the next line before it breaks.
+- The prompt is one line, cut with an ellipsis, with its full text on hover. So is the activity of a
+  running session, so the height doesn't change as the agent works. Tool output, diffs and reasoning
+  are left out.
 - A session waiting on a question shows the question in place of those two lines. It wraps onto the
   second line and is then cut with an ellipsis. A request for permission keeps the two lines.
-- When the project and time don't fit on their line, the project name is cut first, with an ellipsis.
 - A pinned session has a small pin before its title.
 - An unread session (a turn ended since it was last opened) has an 8 `primary` dot before the title,
   which is extra bold (800). Screen readers hear "Unread". Settled and scheduled sessions never show

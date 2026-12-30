@@ -1227,10 +1227,10 @@ button.filter-chip:hover {
   margin-right: 4px;
 }
 
-.session-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.session-title,
+.session-sub,
+.session-preview {
+  overflow-wrap: anywhere;
 }
 
 .session-row.unread .session-title {
@@ -1271,23 +1271,22 @@ button.filter-chip:hover {
 
 .session-sub {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  column-gap: 4px;
 }
 
-/* Gives up its width before the time does. */
 .session-project {
-  flex-shrink: 1000;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .session-preview {
   display: flex;
   flex-direction: column;
-  height: 2.6em;
+  min-height: 2.6em;
   margin-top: 4px;
-  overflow: hidden;
   font-size: 12px;
   line-height: 1.3;
 }

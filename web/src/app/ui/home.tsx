@@ -584,9 +584,13 @@ export function SessionRow({
             {s.pinned && <Icon name="pushPin" label="Pinned" size={14} />} {s.title}
           </span>
           <small class="meta session-sub">
-            {showProject && <ProjectIcon project={p} size={14} fallback={false} />}
-            {showProject && <span class="ellipsis session-project">{p?.name ?? 'No project'}</span>}
-            <span class="ellipsis" title={rowTime}>{showProject ? ` · ${rowTime}` : rowTime}</span>
+            {showProject && (
+              <span class="session-project">
+                <ProjectIcon project={p} size={14} fallback={false} />
+                <span>{`${p?.name ?? 'No project'} · `}</span>
+              </span>
+            )}
+            <span>{rowTime}</span>
           </small>
           <span class="session-preview" data-testid="session-preview">
             {s.status === 'waiting' && s.question ? (
@@ -594,7 +598,8 @@ export function SessionRow({
             ) : (
               <>
                 <span class="ellipsis" title={s.lastPrompt ?? unsent?.text ?? s.schedule?.prompt ?? ''}>{preview.prompt}</span>
-                <span class="ellipsis muted" title={preview.activity}>{preview.activity}</span>
+                {/* Wrapping what a running agent is doing would change the card's height as it works. */}
+                <span class={s.status === 'running' ? 'ellipsis muted' : 'muted'} title={preview.activity}>{preview.activity}</span>
               </>
             )}
           </span>

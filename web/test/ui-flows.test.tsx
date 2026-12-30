@@ -636,11 +636,11 @@ await run('session lists show status, and hide the project inside a project', as
   await said('status please');
   back();
   await eventually(() => screen.getByText('Unsettled'));
-  screen.getByText('No project', { selector: '.session-project' });
+  screen.getByText('No project ·');
   fireEvent.click(await noProjectRow());
   await eventually(() => byTestId('session-row'));
   assert.equal(screen.getByText('Unsettled').className, 'sr-only');
-  absent(screen.queryByText('No project', { selector: '.session-project' }), 'project name');
+  absent(screen.queryByText('No project ·'), 'project name');
 });
 
 await run('permanent delete asks first, and Cancel changes nothing', async (t) => {
