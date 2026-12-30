@@ -213,6 +213,8 @@ export type CheckProgress = {
   done: number;
   /** Checks reported so far. It can grow, since GitHub lists some jobs only once earlier ones finish. */
   total: number;
+  /** Every check runs on GitHub itself. Absent when any of them runs on another CI provider, or its provider isn't known. */
+  onGitHub?: boolean;
 };
 
 export type Session = {
@@ -2026,6 +2028,10 @@ export const schemaTypes: Record<string, unknown> = {
       "total": {
         "type": "integer",
         "description": "Checks reported so far. It can grow, since GitHub lists some jobs only once earlier ones finish."
+      },
+      "onGitHub": {
+        "type": "boolean",
+        "description": "Every check runs on GitHub itself. Absent when any of them runs on another CI provider, or its provider isn't known."
       }
     },
     "required": [

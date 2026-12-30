@@ -50,6 +50,9 @@ export function parsePullRequestChecks(data: any): PullRequestChecks {
   };
 }
 
+/** Other CI providers report their checks to GitHub too, with links to their own sites. */
+const runsOnGitHub = (check: Check): boolean => check.url.startsWith('https://github.com/');
+
 interface StoredWatch extends WorkflowWatch {
   notify?: boolean;
   errors?: number;
@@ -99,14 +102,18 @@ export class WorkflowWatches {
       .run(watch.id, watch.sessionId, JSON.stringify(watch));
     this.app.runtime.refreshWorkflowStatus(watch.sessionId);
     const after = this.progress(watch.sessionId);
-    if (before?.done !== after?.done || before?.total !== after?.total) this.app.changed('sessions', watch.sessionId);
+    if (before?.done !== after?.done || before?.total !== after?.total || before?.onGitHub !== after?.onGitHub) this.app.changed('sessions', watch.sessionId);
   }
-  /** How many checks have finished, over all the PRs a session is watching. Undefined until some are found. */
+  /** How many checks have finished and where they run, over all the PRs a session is watching. Undefined until some are found. */
   progress(sessionId: string): CheckProgress | undefined {
     const rows = this.app.db.prepare("SELECT data FROM workflow_watches WHERE session_id = ? AND json_extract(data, '$.state') = 'watching'").all(sessionId) as { data: string }[];
     const counts = rows.flatMap(r => (JSON.parse(r.data) as StoredWatch).progress ?? []);
     if (!counts.length) return undefined;
-    return { done: counts.reduce((n, c) => n + c.done, 0), total: counts.reduce((n, c) => n + c.total, 0) };
+    return {
+      done: counts.reduce((n, c) => n + c.done, 0),
+      total: counts.reduce((n, c) => n + c.total, 0),
+      ...(counts.every(c => c.onGitHub) ? { onGitHub: true } : {}),
+    };
   }
   get(id: string): WorkflowWatch {
     const watch = this.stored(id);
@@ -178,8 +185,13 @@ export class WorkflowWatches {
           if (snapshot.headSha.toLowerCase() !== entry.headSha) {
             this.finish(entry, 'superseded', 'The PR head changed. Register a watch for the latest full head SHA; this result does not verify the new commit.');
           } else {
-            if (snapshot.checks.length) entry.progress = { done: snapshot.checks.filter(c => c.state !== 'pending').length, total: snapshot.checks.length };
-            else delete entry.progress;
+            if (snapshot.checks.length) {
+              entry.progress = {
+                done: snapshot.checks.filter(c => c.state !== 'pending').length,
+                total: snapshot.checks.length,
+                ...(snapshot.checks.every(runsOnGitHub) ? { onGitHub: true } : {}),
+              };
+            } else delete entry.progress;
             const failed = snapshot.checks.filter(c => c.state === 'failed');
             const detail = [...failed, ...snapshot.checks.filter(c => c.state !== 'failed')].map(c => `${c.name}: ${c.state}${c.url ? ` (${c.url})` : ''}`).join('\n').slice(0, 16_000);
             const merged = snapshot.state === 'merged';

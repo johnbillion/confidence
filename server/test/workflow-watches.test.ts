@@ -96,6 +96,28 @@ test('a session waiting for CI counts finished checks over all its watches and t
   } finally { await t.server.close(); }
 });
 
+test('a session waiting for CI says its checks are on GitHub only when all of them are', async () => {
+  const t = await setup();
+  const onGitHub = async () => (await t.phone.run('sessions.get', { sessionId: t.sessionId })).session.ciChecks?.onGitHub;
+  const checks = (...urls: string[]): PullRequestChecks => ({ ...snapshot(), checks: urls.map((url, i) => ({ name: `Job ${i}`, state: 'pending', url })) });
+  const actions = 'https://github.com/example/repo/actions/runs/1/job/2';
+  const changes: (string | undefined)[] = [];
+  try {
+    t.server.app.workflows.watch(t.sessionId, input);
+    t.set(checks(actions, actions));
+    await t.server.app.workflows.poll();
+    assert.equal(await onGitHub(), true);
+
+    t.server.app.onChange((topic, id) => { if (topic === 'sessions') changes.push(id); });
+    for (const other of ['https://circleci.com/gh/example/repo/1', 'https://github.com.example.org/1', '']) {
+      t.set(checks(actions, other));
+      await t.server.app.workflows.poll();
+      assert.equal(await onGitHub(), undefined, other);
+    }
+    assert.deepEqual(changes, [t.sessionId], 'a new provider is announced though the count is the same');
+  } finally { await t.server.close(); }
+});
+
 test('missing checks, stale heads, API errors and timeouts never become a pass', async () => {
   for (const scenario of ['missing', 'head', 'error', 'timeout'] as const) {
     const t = await setup();

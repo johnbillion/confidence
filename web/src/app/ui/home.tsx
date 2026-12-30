@@ -77,10 +77,12 @@ export function statusTone(s: Session, draft: boolean, unsent = false): string {
   return { idle: 'unsettled', running: 'running', waiting: 'waiting', background: 'background', ci: 'ci', settled: 'neutral', error: 'error', scheduled: 'scheduled' }[s.status];
 }
 
+export const ciIcon = (s: Session): IconName => (s.ciChecks?.onGitHub ? 'github' : 'checks');
+
 function statusIcon(s: Session, draft: boolean, unsent: boolean): IconName {
   if (unsent) return 'editNote';
   if (draft) return 'cloudUpload';
-  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', ci: 'checks', settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
+  return ({ idle: 'checkCircleOutline', running: 'play', waiting: 'bell', background: 'hourglass', ci: ciIcon(s), settled: 'checkCircle', error: 'error', scheduled: 'schedule' } as const)[s.status];
 }
 
 /** The status icon in its shape. The shape differs by status, so it reads without colour. */

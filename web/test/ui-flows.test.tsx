@@ -1807,3 +1807,22 @@ await run('ci work has a distinct row shape, explicit label and explanatory sess
   await eventually(() => assert.ok(byTestId('ci-note').textContent?.includes('Waiting for CI checks to complete (12/15).')));
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting for CI checks · 12/15'));
 });
+
+await run('ci work shows the GitHub icon only when the checks are known to run on GitHub', async (t) => {
+  await home(t);
+  const ci = (ciChecks?: { done: number; total: number; onGitHub?: boolean }) => {
+    t.server.sessions.set('ci-icon', { id: 'ci-icon', title: 'Watching tests', status: 'ci', config: { agent: 'fake' }, createdAt: 1, lastActivityAt: 1, lastSequence: 0, ...(ciChecks ? { ciChecks } : {}) });
+    t.server.announceChanged('sessions');
+  };
+  const icon = (testid: string) => byTestId(testid).querySelector('path')?.getAttribute('d');
+  ci();
+  await eventually(() => byTestId('session-row'));
+  const generic = icon('session-status');
+  ci({ done: 1, total: 3, onGitHub: true });
+  await eventually(() => assert.notEqual(icon('session-status'), generic));
+  const github = icon('session-status');
+  fireEvent.click(byTestId('session-row').querySelector('.session-row-main')!);
+  await eventually(() => assert.equal(icon('session-subtitle'), github));
+  ci({ done: 1, total: 3 });
+  await eventually(() => assert.equal(icon('session-subtitle'), generic));
+});

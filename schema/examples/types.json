@@ -169,7 +169,8 @@
     }
   ],
   "CheckProgress": [
-    {"done": 12, "total": 15}
+    {"done": 12, "total": 15},
+    {"done": 3, "total": 4, "onGitHub": true}
   ],
   "SessionView": ["active", "all", "trash"],
   "AttachmentInput": [
