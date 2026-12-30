@@ -1230,6 +1230,14 @@ await run('a wide window switches between the list, project columns and the stat
     t.server.announceChanged('sessions');
     await eventually(() => within(byTestId('lane-running')).getByText('On CI'));
 
+    // Not started has the next to start first, whatever was made last, and drafts after them.
+    const soon = Date.now() + 3_600_000;
+    for (const [sessionId, runAt] of [['second', soon + 60_000], ['first', soon], ['third', soon + 120_000]] as const)
+      t.hub.perform('sessions.create', { sessionId, prompt: sessionId, config: { agent: 'fake' }, schedule: { runAt } });
+    t.hub.saveSessionDraft('fake', { id: 'a-draft', text: 'a draft', config: { agent: 'fake' }, attachments: [], updatedAt: Date.now() + 1000 });
+    const later = () => within(byTestId('lane-later')).getAllByTestId('session-row').map((r) => r.querySelector('.session-title')?.textContent?.trim());
+    await eventually(() => assert.deepEqual(later(), ['first', 'second', 'third', 'a draft']));
+
     fireEvent.click(byTestId('view-list'));
     await eventually(() => byTestId('sidebar'));
     gone('board-view');
