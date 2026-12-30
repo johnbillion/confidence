@@ -139,12 +139,12 @@ pub fn open_screen(screen: String) {
     let _ = screen;
 }
 
-/// Opens a web or mail link in the default browser or mail app.
+/// Opens a web, mail or VS Code link in the app that handles it.
 #[tauri::command]
 pub fn open_url(url: String) -> Result<(), String> {
     let scheme = url.split(':').next().unwrap_or_default().to_ascii_lowercase();
-    if !matches!(scheme.as_str(), "http" | "https" | "mailto") {
-        return Err("Not a web or mail link".into());
+    if !matches!(scheme.as_str(), "http" | "https" | "mailto" | "vscode") {
+        return Err("Not a web, mail or VS Code link".into());
     }
     #[cfg(target_os = "macos")]
     crate::macos::open_url(&url);

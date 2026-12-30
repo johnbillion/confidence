@@ -1098,6 +1098,9 @@ $defs:
       serverName: {type: string}
       deviceId: {type: string}
       user: {type: string}
+      sshUser:
+        type: string
+        description: The operating system user the server runs as, for links that open a project over SSH.
     required: [type, protocol, serverId, serverName, deviceId, user]
 
   ResultMessage:

@@ -91,7 +91,14 @@ export function socketUrl(httpsUrl: string, client: 'web' | null = 'web'): strin
   return client ? `${base}?client=${client}` : base;
 }
 
-/** A link that opens a session: `confidence://session?server=srv-abc&id=s-1`. */
+/** A link that opens a folder on the server in VS Code, through its Remote - SSH extension. */
+export function vscodeUrl(httpsUrl: string, sshUser: string | null, path: string): string {
+  const host = new URL(httpsUrl).hostname;
+  const folder = path.split('/').map(encodeURIComponent).join('/');
+  return `vscode://vscode-remote/ssh-remote+${sshUser ? `${encodeURIComponent(sshUser)}@` : ''}${host}${folder}`;
+}
+
+/** A link that opens a session:`confidence://session?server=srv-abc&id=s-1`. */
 export interface SessionLink {
   serverId: string;
   sessionId: string;

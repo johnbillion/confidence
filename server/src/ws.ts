@@ -199,6 +199,7 @@ export class Hub {
       serverName: this.app.settings.get<string>('server.name') || this.app.config.serverName,
       deviceId: caller.kind === 'device' ? caller.deviceId : caller.kind === 'agent' ? `agent:${caller.sessionId}` : 'local',
       user: this.app.ownerLogin,
+      ...(this.app.config.sshUser ? { sshUser: this.app.config.sshUser } : {}),
     });
   }
 

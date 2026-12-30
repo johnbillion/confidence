@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
+import { userInfo } from 'node:os';
 import { authenticate, FakeTailscale } from '../src/auth/tailscale.ts';
 import { Client } from '../src/client.ts';
 import { OWNER, PHONE_ID, PHONE_IP, startServer } from './helpers.ts';
@@ -51,6 +52,7 @@ test('the WebSocket server checks every connection', async () => {
     const phone = await server.device();
     assert.equal(phone.welcome.deviceId, PHONE_ID);
     assert.equal(phone.welcome.user, OWNER);
+    assert.equal(phone.welcome.sshUser, userInfo().username);
     await assert.rejects(Client.connect(server.url, { 'tailscale-user-login': 'someone-else@example.com', 'x-forwarded-for': '100.64.0.9' }), /403/);
     await assert.rejects(Client.connect(server.url, {}), /401/);
   } finally {

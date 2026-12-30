@@ -41,6 +41,8 @@ export interface ServerState {
   connected: boolean;
   /** This device's id on the server, known after the first connection. */
   deviceId: string | null;
+  /** The operating system user the server runs as. Null before the first connection or from an older server. */
+  sshUser: string | null;
   projects: Project[];
   /** Sessions from the server, sessions started offline and not sent yet, and unsent `sessionDrafts`. */
   sessions: Session[];
@@ -498,6 +500,7 @@ export class Hub {
       this.o.persistence.put('servers', key, renamed);
     }
     this.setPrefNow(`deviceId:${key}`, welcome.deviceId);
+    if (welcome.sshUser) this.setPrefNow(`sshUser:${key}`, welcome.sshUser);
     // Agents are cached so a session can be configured while offline.
     this.refreshAgents(key);
     this.refreshSettingsNow(key);
@@ -586,6 +589,7 @@ export class Hub {
         connection: e.connection,
         connected: e.isConnected,
         deviceId: e.welcome?.deviceId ?? this.prefs.get(`deviceId:${e.serverKey}`) ?? null,
+        sshUser: e.welcome?.sshUser ?? this.prefs.get(`sshUser:${e.serverKey}`) ?? null,
         projects,
         sessions: [...unsentSessions, ...drafts, ...sessions],
         draftIds: new Set(drafts.map((d) => d.id)),

@@ -1,10 +1,11 @@
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
-import { sessionLinkText } from '../../core/links.ts';
+import { sessionLinkText, vscodeUrl } from '../../core/links.ts';
 import type { Project, Session } from '../../core/protocol.ts';
 import { currentServer, decodeFiles, messageDraftKey, messageDraftFilesKey, type ServerState } from '../hub.ts';
 import { ago, ConnectionBanner, copyText, Dialog, IconButton, Menu, opLabel, RenameDialog, SectionTitle, settleWarning, TopBar, useContextMenu, useSettleConfirm, type MenuItem } from './common.tsx';
 import { SidebarContext, useActions, useActionsState, useAppState, useHub, useLayout, useNav, type RowMotion } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
+import { usePlatform } from './platform.ts';
 import { ProjectBadge, ProjectIcon } from './project-icon.tsx';
 import { describeTime } from './schedule.tsx';
 import { SnoozeDialog } from './snooze.tsx';
@@ -409,6 +410,7 @@ export function FailedActions({ server }: { server: ServerState }) {
 function useSessionMenu(s: Session, server: ServerState, { collapses = false, onScreen = false, settled = s.status === 'settled' } = {}) {
   const hub = useHub();
   const actions = useActions();
+  const platform = usePlatform();
   const navigation = useNav();
   const go = useContext(SidebarContext) ? navigation.show : navigation.go;
   const settleConfirm = useSettleConfirm();
@@ -431,6 +433,7 @@ function useSessionMenu(s: Session, server: ServerState, { collapses = false, on
     const scheduled = s.status === 'scheduled';
     const home = server.projects.find((p) => p.kind === 'home')?.id;
     const projectId = s.projectId ?? home;
+    const folder = server.projects.find((p) => p.id === projectId)?.path;
     const list: MenuItem[] = [];
     if (!draft) {
       list.push({ label: s.pinned ? 'Unpin' : 'Pin', icon: icon('pushPin'), testid: 'pin', onClick: () => actions.run('sessions.pin', { sessionId, pinned: !s.pinned }, undefined, server.key) });
@@ -459,6 +462,20 @@ function useSessionMenu(s: Session, server: ServerState, { collapses = false, on
       { label: 'Rename', icon: icon('edit'), testid: 'rename', onClick: () => setRenaming(true) },
       { label: 'New session', icon: icon('add'), testid: 'new-session-here', onClick: () => go({ name: 'newSession', ...(projectId ? { projectId } : {}) }) },
       { label: 'Terminal', icon: icon('terminal'), testid: 'open-terminal', onClick: () => go({ name: 'terminal', sessionId }) },
+    );
+    // There is no VS Code for Android.
+    if (folder && platform.kind !== 'android')
+      list.push({
+        label: 'Open in VS Code',
+        icon: icon('openInNew'),
+        testid: 'open-vscode',
+        onClick: () => {
+          const url = vscodeUrl(server.url, server.sshUser, folder);
+          if (platform.openUrl) platform.openUrl(url);
+          else window.location.assign(url);
+        },
+      });
+    list.push(
       {
         label: 'Copy link',
         icon: icon('link'),

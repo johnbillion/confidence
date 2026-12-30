@@ -1653,7 +1653,7 @@ await run("a session's row and its own screen have the same menu", async (t) => 
   const id = [...t.server.sessions.keys()][0]!;
   fireEvent.click(byTestId('session-menu'));
   const own = await eventually(labels);
-  assert.deepEqual(own, ['Pin', 'Mark as unread', 'Snooze…', 'Settle', 'Rename', 'New session', 'Terminal', 'Copy link', 'Delete']);
+  assert.deepEqual(own, ['Pin', 'Mark as unread', 'Snooze…', 'Settle', 'Rename', 'New session', 'Terminal', 'Open in VS Code', 'Copy link', 'Delete']);
   fireEvent.click(byTestId('session-menu'));
   back();
   await eventually(() => gone('session-menu'));

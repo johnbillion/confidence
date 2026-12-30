@@ -203,8 +203,9 @@ A session's row and its own screen have the same menu. In order, with their icon
 5. Rename (edit)
 6. New session (add)
 7. Terminal (terminal)
-8. Copy link (link)
-9. Delete (delete), in `error`, icon and text
+8. Open in VS Code (openInNew), except in the Android app
+9. Copy link (link)
+10. Delete (delete), in `error`, icon and text
 
 A scheduled session has no Mark, Snooze or Settle, and a settled one no Mark or Snooze. A session
 that hasn't reached the server yet has no Pin, Mark or Snooze. Pinning and marking have no Undo,
