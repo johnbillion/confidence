@@ -187,7 +187,8 @@ A full-width card, `large` shape, filled with the tone's `container`:
 - A scheduled session that hasn't started says when it next runs ("Tomorrow, 09:00") in place of its
   time, or "After another session" when it waits for one to be settled. Below is the
   prompt it will send, without "You:", then "Repeats every week on Mon" or "Starts when "Fix the
-  build" is settled". A single run at a set time has only the prompt.
+  build" is settled". A single run at a set time has only the prompt. The prompt leaves out what the
+  title already says, so there is no prompt line when the title is all of it.
 - A snoozed session says "Snoozed until Tomorrow, 09:00" in place of its time.
 - The row menu is the [session menu](#session-menu).
 
@@ -552,8 +553,8 @@ can't read a reset time for the others.
     their size. A folded column is a 56-wide rail with the badge, each session's status shape at
     30, and the name running up the rail.
   - **Status board:** four lanes, the same as columns: Needs you (waiting and error), Running
-    (running, background and CI), Done, not settled, and Not started (scheduled, drafts and not
-    sent). Not started has the next to start first, then sessions with no start time, such as
+    (running, background and CI), Done (idle), and Not started (scheduled, drafts and not sent).
+    Cards in Done leave out the activity line, since the lane's name says it. Not started has the next to start first, then sessions with no start time, such as
     drafts. Each lane head has a dot in its tone and a count. Cards are the smaller cards with the
     project.
   - Other screens (and every session, on the board) open in a pane on the right, up to 680 wide,

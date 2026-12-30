@@ -74,19 +74,24 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
   }[s.status];
 }
 
-/** The prompt and activity lines of a session's card. A draft has only its text, and only when that says more than its title. */
+/** What `text` says after `title`, which is usually its start. All of it when the title is something else or was cut mid-word. */
+export function afterTitle(text: string, title: string): string {
+  const all = text.replace(/\s+/g, ' ').trim();
+  // The server ends a long title at a word, without the punctuation after it, and adds "…".
+  const start = title.replace(/\s+/g, ' ').trim().replace(/…$/, '');
+  const end = all.startsWith(start) ? /^[,.;:]*(\s|$)/.exec(all.slice(start.length)) : null;
+  return end ? all.slice(start.length + end[0].length) : all;
+}
+
+/** The prompt and activity lines of a session's card. Before it starts, the prompt leaves out what the title says. */
 function previewLines(s: Session, server: ServerState): { prompt?: string; activity?: string } {
   const unsent = server.sessionDrafts.get(s.id);
-  if (unsent) {
-    const [first, ...rest] = unsent.text.trim().split('\n');
-    // The title is the first line, unless that was too long.
-    return { prompt: first!.trim() === s.title ? rest.join('\n').trim() : unsent.text.trim() };
-  }
+  if (unsent) return { prompt: afterTitle(unsent.text, s.title) };
   const draft = server.draftIds.has(s.id);
   const phrase = sessionStatusPhrase(s, draft);
   if (s.status === 'scheduled' && s.schedule) {
     const { prompt: text, attachments, afterSettled, recurrence } = s.schedule;
-    const prompt = text.trim() || attachments?.map((a) => a.name).join(', ') || 'No prompt yet';
+    const prompt = afterTitle(text.trim() || (attachments ?? []).map((a) => a.name).join(', '), s.title);
     if (draft || recurrence) return { prompt, activity: phrase };
     // The icon and date already say all there is about a single run.
     return afterSettled !== undefined ? { prompt, activity: describeAfterSettled(settleTarget(server.sessions, afterSettled), false) } : { prompt };
@@ -544,12 +549,15 @@ export function SessionRow({
   server,
   showProject = true,
   collapses = false,
+  hidesActivity = false,
   selected = false,
 }: {
   s: Session;
   server: ServerState;
   showProject?: boolean;
   collapses?: boolean;
+  /** For a list whose heading already says it. */
+  hidesActivity?: boolean;
   selected?: boolean;
 }) {
   const hub = useHub();
@@ -608,7 +616,7 @@ export function SessionRow({
                 <>
                   {preview.prompt && <span class="ellipsis" title={s.lastPrompt ?? unsent?.text ?? s.schedule?.prompt ?? ''}>{preview.prompt}</span>}
                   {/* Wrapping what a running agent is doing would change the card's height as it works. */}
-                  {preview.activity && <span class={s.status === 'running' ? 'ellipsis muted' : 'muted'} title={preview.activity}>{preview.activity}</span>}
+                  {preview.activity && !hidesActivity && <span class={s.status === 'running' ? 'ellipsis muted' : 'muted'} title={preview.activity}>{preview.activity}</span>}
                 </>
               )}
             </span>
@@ -678,6 +686,7 @@ export function SwipeableSessionRow(props: {
   showProject?: boolean;
   keptOnStatusChange?: boolean;
   playsRowMotion?: boolean;
+  hidesActivity?: boolean;
   selected?: boolean;
 }) {
   const { s, server } = props;
@@ -848,7 +857,7 @@ export function SwipeableSessionRow(props: {
         </div>
       )}
       <div class={`swipe-fg${dragging ? ' dragging' : ''}`} style={{ transform: dx ? `translateX(${dx}px)` : undefined }}>
-        <SessionRow s={s} server={server} showProject={props.showProject ?? true} collapses={!!props.playsRowMotion} selected={!!props.selected} />
+        <SessionRow s={s} server={server} showProject={props.showProject ?? true} collapses={!!props.playsRowMotion} hidesActivity={!!props.hidesActivity} selected={!!props.selected} />
       </div>
     </div>
   );
