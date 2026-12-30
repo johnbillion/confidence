@@ -646,6 +646,7 @@ To be added from the owner’s list.
 1. [x] [Show structured WebSearch queries and results in tool cards](https://github.com/johnbillion/confidence/issues/103).
 1. [x] Usage reset scheduling: a session can start after the Claude or Codex account's session or weekly window resets. The server reads the reset time and saves it as a one-off start. An unknown reset is an error, and another used up window delays the start. See [integration details](usage-reset-scheduling.md)
 1. [x] CI waiting: Claude can mark awaited tasks with `reason: ci` in `wait_for_tasks`. While any of those tasks remain, the resting status is `ci`, with the same lifecycle and restart recovery as `background`. Other background tasks continue to count after CI finishes
+1. [x] One watch for each pull request: the agent instructions and the `wait_for_tasks` description say to use `workflows_watch` for a pull request's checks, in place of `gh pr checks --watch`. With both running, each started its own turn and the chat reported the same result twice. `wait_for_tasks` with `reason: ci` is for CI runs that have no pull request
 1. [x] A session waiting for CI is in the status board's Running lane and its project column's running count, not under Not started
 
 ## macOS app
