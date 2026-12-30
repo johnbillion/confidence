@@ -595,7 +595,7 @@ export function SessionRow({
       <button type="button" class="session-row-main" onClick={open}>
         <StatusBlob s={s} draft={draft} unsent={!!unsent} />
         <span class="list-item-text">
-          <span class="card-title session-title">
+          <span class="card-title session-title" title={s.title}>
             {unread && <span class="unread-dot" data-testid="unread-dot" role="img" aria-label="Unread" />}
             {s.pinned && <Icon name="pushPin" label="Pinned" size={14} />} {s.title}
           </span>

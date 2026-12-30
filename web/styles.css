@@ -1233,6 +1233,13 @@ button.filter-chip:hover {
   overflow-wrap: anywhere;
 }
 
+.session-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .session-row.unread .session-title {
   font-weight: 800;
 }
@@ -1286,6 +1293,11 @@ button.filter-chip:hover {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* Keeps the tag on the right when there is no preview beside it. */
+.session-foot > .status-tag {
+  margin-left: auto;
 }
 
 .session-preview {

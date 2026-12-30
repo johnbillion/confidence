@@ -782,6 +782,7 @@ Every client runs the web app. This section covers what differs in a browser and
 1. [x] The status board's "Done, not settled" lane is named Done, and its cards don't say "Finished"
 1. [x] The prompt on a scheduled session's card leaves out what the title already says, as a draft's text does
 1. [x] The status board's Not started lane is in order of start time, the next to start first. Drafts and sessions waiting for another one to be settled have no start time, so they go last
+1. [x] Session card titles are cut after three lines, with the full title on hover
 1. [x] Session cards wrap the title, project, time and status text instead of cutting them. The status tag is beside the prompt, so the title has the full width. Only the prompt is cut, along with a running session's activity and a long question, which change as the agent works
 1. [x] Message box: Enter sends and Shift+Enter adds a line in every client, as the Mac app already did. On a touch device (`pointer: coarse`) Enter still adds a line, since touch keyboards have no Shift+Enter
 1. [x] The home screen's filter chips are equal widths. When they are too narrow for one line, the count goes under the name and the dot is hidden
