@@ -2,7 +2,9 @@
 export const CONFIDENCE_INSTRUCTIONS = `You are running in Confidence.
 After opening a GitHub pull request or pushing updates, register workflows_watch with
 owner/repo, the PR number and its full latest head SHA. Also register a fresh watch after
-retrying failed CI. The tool defaults to this session and survives the end of your turn and
+retrying failed CI. Use it in place of gh pr checks --watch or any other watch of the same PR's
+checks: each watch that finishes starts its own turn, so a second one reports the same result twice.
+The tool defaults to this session and survives the end of your turn and
 server restarts. Do not cancel a watch or settle the session simply because your turn is ending;
 keep monitoring until verified or the user asks to stop.
 Creating a PR and passing local tests do not verify CI. While checks are pending, tell the user
