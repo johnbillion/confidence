@@ -525,6 +525,19 @@ test('a session in the background says what it waits for, and only then', async 
   assert.equal((await phone.run('sessions.get', { sessionId: id })).session.waitingFor, undefined);
 });
 
+test('a turn during background work still says what the session waits for, until that ends', async () => {
+  const id = await create(script([{ background: true, waitingFor: 'tests' }, { text: 'running them' }]), { agent: 'fake-steer' });
+  await waitUntil(() => server.app.store.getSession(id)?.status === 'background');
+  await phone.run('sessions.send', { sessionId: id, messageId: newId('m-'), text: script([{ sleep: 300 }, { background: false }, { hang: true }]) });
+  const session = async () => (await phone.run('sessions.get', { sessionId: id })).session;
+  const busy = await session();
+  assert.deepEqual([busy.status, busy.stillWaitingOn, busy.waitingFor], ['running', 'background', 'tests']);
+  await waitUntil(() => server.app.runtime.stillWaitingOn(id) === undefined);
+  const after = await session();
+  assert.deepEqual([after.status, after.stillWaitingOn, after.waitingFor], ['running', undefined, undefined]);
+  await phone.run('sessions.stop', { sessionId: id });
+});
+
 test('a session with CI work rests as ci, then idle when the work ends', async () => {
   const id = await create(script([{ background: true, reason: 'ci' }, { text: 'watching checks' }, { later: [{ background: false }, { text: 'checks passed' }], afterMs: 50 }]), { agent: 'fake-steer' });
   await waitForEvent(server.app, id, turnEnded);

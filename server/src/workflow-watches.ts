@@ -111,11 +111,12 @@ export class WorkflowWatches {
   }
   private save(watch: StoredWatch): void {
     const before = this.progress(watch.sessionId);
+    const stillBefore = this.app.runtime.stillWaitingOn(watch.sessionId);
     this.app.db.prepare('INSERT INTO workflow_watches (id, session_id, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data')
       .run(watch.id, watch.sessionId, JSON.stringify(watch));
     this.app.runtime.refreshWorkflowStatus(watch.sessionId);
     const after = this.progress(watch.sessionId);
-    if (before?.done !== after?.done || before?.total !== after?.total || before?.provider !== after?.provider) this.app.changed('sessions', watch.sessionId);
+    if (before?.done !== after?.done || before?.total !== after?.total || before?.provider !== after?.provider || stillBefore !== this.app.runtime.stillWaitingOn(watch.sessionId)) this.app.changed('sessions', watch.sessionId);
   }
   /** How many checks have finished and where they run, over all the PRs a session is watching. Undefined until some are found. */
   progress(sessionId: string): CheckProgress | undefined {

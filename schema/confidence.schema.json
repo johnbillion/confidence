@@ -442,6 +442,14 @@
         "scheduled"
       ]
     },
+    "BackgroundWait": {
+      "type": "string",
+      "description": "`ci` is waiting for CI checks. `background` is any other background work.",
+      "enum": [
+        "background",
+        "ci"
+      ]
+    },
     "RecurrenceUnit": {
       "type": "string",
       "enum": [
@@ -652,7 +660,11 @@
         },
         "waitingFor": {
           "type": "string",
-          "description": "What a session in `background` waits for, in words that follow \"Waiting for\", such as \"tests and 2 subagents\". Absent when the agent didn't say."
+          "description": "What a session in `background`, or with `stillWaitingOn` set to `background`, waits for, in words that follow \"Waiting for\", such as \"tests and 2 subagents\". Absent when the agent didn't say."
+        },
+        "stillWaitingOn": {
+          "$ref": "#/$defs/BackgroundWait",
+          "description": "Work that carries on while the session is `running` or `waiting`, such as a CI watch the user sent a message during. Absent in every other status, since `background` and `ci` say it themselves."
         },
         "runningSecrets": {
           "type": "array",
@@ -663,7 +675,7 @@
         },
         "ciChecks": {
           "$ref": "#/$defs/CheckProgress",
-          "description": "Progress of the checks a session in `ci` waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait."
+          "description": "Progress of the checks a session in `ci`, or with `stillWaitingOn` set to `ci`, waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait."
         },
         "pinned": {
           "type": "boolean",
