@@ -597,20 +597,22 @@ export function SessionRow({
             )}
             <span>{rowTime}</span>
           </small>
-          <span class="session-preview" data-testid="session-preview">
-            {s.status === 'waiting' && s.question ? (
-              <span class="session-question" title={s.question}>{s.question}</span>
-            ) : (
-              <>
-                {preview.prompt && <span class="ellipsis" title={s.lastPrompt ?? unsent?.text ?? s.schedule?.prompt ?? ''}>{preview.prompt}</span>}
-                {/* Wrapping what a running agent is doing would change the card's height as it works. */}
-                {preview.activity && <span class={s.status === 'running' ? 'ellipsis muted' : 'muted'} title={preview.activity}>{preview.activity}</span>}
-              </>
-            )}
+          <span class="session-foot">
+            <span class="session-preview" data-testid="session-preview">
+              {s.status === 'waiting' && s.question ? (
+                <span class="session-question" title={s.question}>{s.question}</span>
+              ) : (
+                <>
+                  {preview.prompt && <span class="ellipsis" title={s.lastPrompt ?? unsent?.text ?? s.schedule?.prompt ?? ''}>{preview.prompt}</span>}
+                  {/* Wrapping what a running agent is doing would change the card's height as it works. */}
+                  {preview.activity && <span class={s.status === 'running' ? 'ellipsis muted' : 'muted'} title={preview.activity}>{preview.activity}</span>}
+                </>
+              )}
+            </span>
+            {/* Unsettled is the common case and the green check already says it, so its tag is for screen readers only. */}
+            {!unsent && <span class={!draft && s.status === 'idle' ? 'sr-only' : 'status-tag'}>{sessionStatusLabel(s, draft)}</span>}
           </span>
         </span>
-        {/* Unsettled is the common case and the green check already says it, so its tag is for screen readers only. */}
-        {!unsent && <span class={!draft && s.status === 'idle' ? 'sr-only' : 'status-tag'}>{sessionStatusLabel(s, draft)}</span>}
       </button>
       <Menu items={items()} trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />} />
       {context.menu}

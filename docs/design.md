@@ -161,12 +161,14 @@ Run now). Agent output and automatic scheduled runs don't change the order.
 A full-width card, `large` shape, filled with the tone's `container`:
 
 ```
-[status shape 44]  Title (card title, onContainer)                [Status tag]
+[status shape 44]  Title (card title, onContainer)
                    ◧ project · 2m ago (meta)
-                   You: latest prompt
+                   You: latest prompt                             [Status tag]
                    Short activity summary
 ```
 
+- The title, project and time have the card's full width, up to the menu button. The status tag is
+  beside the lines below them.
 - The title, project, time and status text wrap when they don't fit, and are never cut. The time
   moves to the next line before it breaks.
 - The prompt is one line, cut with an ellipsis, with its full text on hover. So is the activity of a

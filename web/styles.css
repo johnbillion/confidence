@@ -1282,7 +1282,15 @@ button.filter-chip:hover {
   min-width: 0;
 }
 
+.session-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .session-preview {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   margin-top: 4px;
