@@ -50,9 +50,8 @@ const shownLists = (server: ServerState, matches: (s: Session) => boolean = () =
     .map((list) => ({ list, name: SESSION_LISTS[list].name, sessions: SESSION_LISTS[list].sessions(server).filter(matches) }))
     .filter(({ list, sessions }) => list === 'active' || list === 'settled' || sessions.length > 0);
 
-/** The short label in a session card's status tag. */
-export function sessionStatusLabel(s: Session, draft: boolean, unsent: boolean): string {
-  if (unsent) return 'Draft';
+/** The short label in a session card's status tag. Unsent drafts have no tag. */
+export function sessionStatusLabel(s: Session, draft: boolean): string {
   if (draft) return 'Not sent';
   return { idle: 'Unsettled', running: 'Running', waiting: 'Waiting', background: s.waitingFor ? `Waiting for ${s.waitingFor}` : 'Background work', ci: 'Waiting for CI', settled: 'Settled', error: 'Error', scheduled: s.schedule?.recurrence ? 'Repeating' : 'Scheduled' }[s.status];
 }
@@ -68,20 +67,26 @@ export function sessionStatusPhrase(s: Session, draft: boolean): string {
     ci: s.ciChecks ? `Waiting for CI checks · ${s.ciChecks.done}/${s.ciChecks.total}` : 'Waiting for CI checks',
     settled: 'Settled',
     error: 'Error',
-    scheduled: s.schedule?.recurrence ? describeRepeat(s.schedule.recurrence) : 'Scheduled once',
+    scheduled: s.schedule?.recurrence ? describeRepeat(s.schedule.recurrence) : 'Scheduled',
   }[s.status];
 }
 
-/** The prompt and activity lines of a session's card. */
-function previewLines(s: Session, server: ServerState): { prompt: string; activity: string } {
-  if (server.sessionDrafts.has(s.id)) return { prompt: 'Unsent draft', activity: sessionStatusPhrase(s, true) };
-  const phrase = sessionStatusPhrase(s, server.draftIds.has(s.id));
+/** The prompt and activity lines of a session's card. A draft has only its text, and only when that says more than its title. */
+function previewLines(s: Session, server: ServerState): { prompt?: string; activity?: string } {
+  const unsent = server.sessionDrafts.get(s.id);
+  if (unsent) {
+    const [first, ...rest] = unsent.text.trim().split('\n');
+    // The title is the first line, unless that was too long.
+    return { prompt: first!.trim() === s.title ? rest.join('\n').trim() : unsent.text.trim() };
+  }
+  const draft = server.draftIds.has(s.id);
+  const phrase = sessionStatusPhrase(s, draft);
   if (s.status === 'scheduled' && s.schedule) {
-    const { prompt, attachments, afterSettled } = s.schedule;
-    return {
-      prompt: prompt.trim() || attachments?.map((a) => a.name).join(', ') || 'No prompt yet',
-      activity: afterSettled !== undefined && !server.draftIds.has(s.id) ? describeAfterSettled(settleTarget(server.sessions, afterSettled), false) : phrase,
-    };
+    const { prompt: text, attachments, afterSettled, recurrence } = s.schedule;
+    const prompt = text.trim() || attachments?.map((a) => a.name).join(', ') || 'No prompt yet';
+    if (draft || recurrence) return { prompt, activity: phrase };
+    // The icon and date already say all there is about a single run.
+    return afterSettled !== undefined ? { prompt, activity: describeAfterSettled(settleTarget(server.sessions, afterSettled), false) } : { prompt };
   }
   return { prompt: s.lastPrompt ? `You: ${s.lastPrompt}` : 'No prompt yet', activity: s.activity ?? phrase };
 }
@@ -597,15 +602,15 @@ export function SessionRow({
               <span class="session-question" title={s.question}>{s.question}</span>
             ) : (
               <>
-                <span class="ellipsis" title={s.lastPrompt ?? unsent?.text ?? s.schedule?.prompt ?? ''}>{preview.prompt}</span>
+                {preview.prompt && <span class="ellipsis" title={s.lastPrompt ?? unsent?.text ?? s.schedule?.prompt ?? ''}>{preview.prompt}</span>}
                 {/* Wrapping what a running agent is doing would change the card's height as it works. */}
-                <span class={s.status === 'running' ? 'ellipsis muted' : 'muted'} title={preview.activity}>{preview.activity}</span>
+                {preview.activity && <span class={s.status === 'running' ? 'ellipsis muted' : 'muted'} title={preview.activity}>{preview.activity}</span>}
               </>
             )}
           </span>
         </span>
         {/* Unsettled is the common case and the green check already says it, so its tag is for screen readers only. */}
-        <span class={!draft && !unsent && s.status === 'idle' ? 'sr-only' : 'status-tag'}>{sessionStatusLabel(s, draft, !!unsent)}</span>
+        {!unsent && <span class={!draft && s.status === 'idle' ? 'sr-only' : 'status-tag'}>{sessionStatusLabel(s, draft)}</span>}
       </button>
       <Menu items={items()} trigger={(o) => <IconButton icon="moreVert" label="Session actions" testid="row-menu" onClick={o} class="row-menu" />} />
       {context.menu}

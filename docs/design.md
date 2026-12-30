@@ -179,12 +179,13 @@ A full-width card, `large` shape, filled with the tone's `container`:
   which is extra bold (800). Screen readers hear "Unread". Settled and scheduled sessions never show
   as unread.
 - A session that was never sent says "Draft" in place of the time, and its menu has Discard, which
-  asks first. Its two lines are "Unsent draft" and "Not sent yet". One with an unsent message says
-  "Draft" beside its time.
+  asks first. Nothing else on the card repeats that: it has no status tag or status text, and shows
+  the rest of the draft's text only when there is more than the title. One with an unsent message says "Draft"
+  beside its time.
 - A scheduled session that hasn't started says when it next runs ("Tomorrow, 09:00") in place of its
-  time, or "After another session" when it waits for one to be settled. Its two lines are the prompt
-  it will send, without "You:", and "Scheduled once", "Repeats every week on Mon" or "Starts when
-  "Fix the build" is settled".
+  time, or "After another session" when it waits for one to be settled. Below is the
+  prompt it will send, without "You:", then "Repeats every week on Mon" or "Starts when "Fix the
+  build" is settled". A single run at a set time has only the prompt.
 - A snoozed session says "Snoozed until Tomorrow, 09:00" in place of its time.
 - The row menu is the [session menu](#session-menu).
 
@@ -512,9 +513,9 @@ can't read a reset time for the others.
 | CI | Waiting for CI | Waiting for CI checks, then " · 12/15" (finished/all) when the count is known. The session card says "12/15 CI checks done", so a narrow card doesn't cut the count |
 | Settled | Settled | Settled |
 | Error | Error | Error |
-| Scheduled, single run | Scheduled | Scheduled once |
+| Scheduled, single run | Scheduled | Scheduled |
 | Scheduled, repeating | Repeating | Repeats, then how often ("Repeats every week on Mon") |
-| Draft (never sent) | Draft | Not sent yet |
+| Draft (never sent) | None, "Draft" is in place of the time | None |
 | Not yet on the server | Not sent | Not sent yet |
 
 ## Platform notes

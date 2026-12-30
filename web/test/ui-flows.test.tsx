@@ -101,6 +101,7 @@ await run('shared text opens an unsent draft and can be edited before starting',
   await eventually(() => assert.equal(t.hub.state.servers[0]?.sessionDrafts.get('share-draft')?.text, text));
   back();
   await eventually(() => screen.getByText(/Read https:/));
+  assert.equal(byTestId('session-preview').textContent, 'Then explain + # details');
   fireEvent.click(screen.getByText(/Read https:/));
   await eventually(() => assert.equal((byTestId('message-input') as HTMLTextAreaElement).value, text));
   type('message-input', 'Edited shared text');
@@ -1025,7 +1026,7 @@ await run('scheduled rows show their prompt, next run and whether they repeat', 
   }));
   assert.match(single!.sub, /Tomorrow, /);
   assert.ok(!/ago|just now/i.test(single!.sub));
-  assert.equal(single!.preview, 'prompt of singleScheduled once');
+  assert.equal(single!.preview, 'prompt of single');
   assert.match(weekly!.sub, /Tomorrow, /);
   assert.match(weekly!.preview, /^prompt of weeklyRepeats every week on /);
   assert.notEqual(single!.icon, weekly!.icon);
@@ -1411,7 +1412,7 @@ await run('draft rows show Draft instead of a date and offer confirmed Discard',
   const row = await eventually(() => byTestId('session-row'));
   assert.ok(row.querySelector('.session-sub')?.textContent?.includes('Draft'));
   assert.ok(!row.querySelector('.session-sub')?.textContent?.includes('ago'));
-  assert.equal(row.querySelector('.session-preview')?.textContent, 'Unsent draftNot sent yet');
+  assert.equal(row.textContent?.trim(), 'draft to discardNo project · Draft');
   fireEvent.click(byTestId('row-menu'));
   await eventually(() => byTestId('row-discard-draft'));
   gone('new-session-here');
