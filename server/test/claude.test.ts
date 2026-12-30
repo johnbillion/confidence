@@ -65,6 +65,25 @@ test('every self-started turn ends, and an earlier interrupt does not leak into 
 const system = (subtype: string, fields: object) => ({ type: 'system', subtype, uuid: 'u-sys', session_id: 'native-1', ...fields });
 const inside = (type: 'assistant' | 'user', message: object, agentId = 'sub1') => ({ type, message, parent_tool_use_id: 'call1', agent_id: agentId, uuid: 'u-in', session_id: 'native-1' });
 
+test('how an awaited task ended stays in the chat once, whichever message comes first', () => {
+  const { host, events } = fakeHost();
+  const agent = new ClaudeAgent(host);
+  feed(agent, tasksChanged([{ task_id: 'checks' }, { task_id: 'tests' }, { task_id: 'build' }, { task_id: 'emulator' }, { task_id: 'sub1', task_type: 'local_agent' }]));
+  agent.waitFor(['checks', 'tests', 'build', 'sub1']);
+  feed(agent, tasksChanged([]));
+  feed(agent, system('task_notification', { task_id: 'checks', status: 'completed', summary: '' }));
+  feed(agent, system('task_updated', { task_id: 'tests', patch: { status: 'failed' } }));
+  feed(agent, system('task_notification', { task_id: 'tests', status: 'failed', summary: '' }));
+  feed(agent, system('task_updated', { task_id: 'build', patch: { status: 'killed' } }));
+  feed(agent, system('task_notification', { task_id: 'emulator', status: 'completed', summary: '' }));
+  feed(agent, system('task_notification', { task_id: 'sub1', status: 'completed', summary: '' }));
+  assert.deepEqual(events, [
+    { type: 'notice', level: 'info', text: 'Background task finished: checks' },
+    { type: 'notice', level: 'error', text: 'Background task failed: tests' },
+    { type: 'notice', level: 'info', text: 'Background task stopped: build' },
+  ]);
+});
+
 test('a subagent is reported from start to end, and what it does stays out of the session', () => {
   const { host, events, subagents, subagentEvents } = fakeHost();
   const agent = new ClaudeAgent(host);

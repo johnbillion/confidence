@@ -361,7 +361,9 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
   Errors are in `error` with an error icon before the text. The CI and background work notes have
   three 5 dots before the text, in the status tone's `accent`, that rise and brighten in turn every
   1.4 seconds. They stay still when reduced motion is enabled. These notes say what the agent waits
-  for and that it continues when that finishes.
+  for and that it continues when that finishes. When a wait ends, its result stays in the chat as one
+  of these lines: "CI checks passed on owner/repo#12 (15/15)", or in `error` "CI checks failed on
+  owner/repo#12 (2 of 15): Build, Lint" and "Background task failed: Run the tests".
 
 ### Approval and question card
 
