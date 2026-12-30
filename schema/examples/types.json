@@ -166,8 +166,20 @@
       "createdAt": 1766188800000,
       "lastActivityAt": 1766188900000,
       "lastSequence": 20
+    },
+    {
+      "id": "s-7",
+      "title": "Fix the release notes",
+      "status": "running",
+      "stillWaitingOn": "ci",
+      "ciChecks": {"done": 3, "total": 15},
+      "config": {"agent": "claude"},
+      "createdAt": 1766188800000,
+      "lastActivityAt": 1766188900000,
+      "lastSequence": 24
     }
   ],
+  "BackgroundWait": ["background", "ci"],
   "CheckProgress": [
     {"done": 12, "total": 15},
     {"done": 3, "total": 4, "provider": "github"}

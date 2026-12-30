@@ -430,6 +430,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
     return () => document.removeEventListener('keydown', onKey);
   }, [platform.kind, view.turnRunning, sessionId, server.key, embedded]);
   const isSettled = !!session && (view.settled || session.status === 'settled');
+  const stillWaitingOn = view.waitingForYou ? undefined : session?.stillWaitingOn;
   const statusNote: [string, string | undefined] | null = !session
     ? null
     : isSettled
@@ -438,11 +439,16 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
         ? [`Waiting for CI checks to complete${session.ciChecks ? ` (${session.ciChecks.done}/${session.ciChecks.total})` : ''}. The agent will continue when they finish.`, 'ci-note']
       : session.status === 'background'
         ? [`${sessionStatusPhrase(session, false)}. The agent will continue when ${session.waitingFor ? 'that' : 'it'} finishes.`, 'background-note']
+      : stillWaitingOn === 'ci'
+        ? [`Still waiting for CI checks to complete${session.ciChecks ? ` (${session.ciChecks.done}/${session.ciChecks.total})` : ''}.`, 'ci-note']
+      : stillWaitingOn === 'background'
+        ? [session.waitingFor ? `Still waiting for ${session.waitingFor}.` : 'Still waiting on background work.', 'background-note']
       : view.agentStopped
         ? ['The agent stopped. Send a message to start it again.', undefined]
         : view.waitingForYou
           ? ['Waiting for you.', undefined]
           : null;
+  const waitingOn = isSettled ? undefined : session?.status === 'ci' || session?.status === 'background' ? session.status : stillWaitingOn;
   const forkNote = session?.forkedFrom
     ? session.forkedFrom.method === 'replay'
       ? 'Forked by replay: the agent was given the history up to the fork.'
@@ -603,7 +609,7 @@ export function SessionScreen({ sessionId, embedded = false, actions: extraActio
             <ChatStatus
               text={statusNote[0]}
               testid={statusNote[1]}
-              {...(!isSettled && (session?.status === 'ci' || session?.status === 'background') ? { waitingOn: session.status } : {})}
+              {...(waitingOn ? { waitingOn } : {})}
             />
           )}
         </div>

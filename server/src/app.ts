@@ -240,9 +240,10 @@ export class App {
     this.events.sync(s.id);
     const waitingFor = this.runtime.waitingFor(s.id);
     const question = this.runtime.pendingQuestion(s.id);
-    const ciChecks = s.status === 'ci' ? this.workflows.progress(s.id) : undefined;
+    const stillWaitingOn = this.runtime.stillWaitingOn(s.id);
+    const ciChecks = s.status === 'ci' || stillWaitingOn === 'ci' ? this.workflows.progress(s.id) : undefined;
     const runningSecrets = this.secrets.runningRequests(s.id);
-    const session: Session = { ...publicSession(s), ...(waitingFor ? { waitingFor } : {}), ...(runningSecrets.length ? { runningSecrets } : {}), ...(question ? { question } : {}), ...(ciChecks ? { ciChecks } : {}) };
+    const session: Session = { ...publicSession(s), ...(waitingFor ? { waitingFor } : {}), ...(stillWaitingOn ? { stillWaitingOn } : {}), ...(runningSecrets.length ? { runningSecrets } : {}), ...(question ? { question } : {}), ...(ciChecks ? { ciChecks } : {}) };
     return { ...session, ...this.store.sessionPreview(session), lastSequence: this.events.currentSequence(s.id) };
   }
 

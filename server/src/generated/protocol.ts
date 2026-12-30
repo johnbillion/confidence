@@ -156,6 +156,9 @@ export type FsEntry = {
 /** `waiting` means the session waits for you (an approval or question). `background` means no turn is running but the agent has background work going (a shell command or a watcher) that may start a turn by itself. `ci` has the same behavior as `background`, specifically while waiting for CI checks to complete. `error` means the last turn failed (for example on a usage limit), until the next turn starts. `scheduled` means the session has not started yet and sends its first message at its schedule's `runAt`, or when the session in its schedule's `afterSettled` is settled. */
 export type SessionStatus = "idle" | "running" | "waiting" | "background" | "ci" | "settled" | "error" | "scheduled";
 
+/** `ci` is waiting for CI checks. `background` is any other background work. */
+export type BackgroundWait = "background" | "ci";
+
 export type RecurrenceUnit = "minute" | "hour" | "day" | "week" | "month";
 
 /** How often a schedule repeats. Runs are counted from the schedule's first run in `timeZone`, so a daily run keeps its local time through daylight saving changes, and a monthly run on the 31st runs on the last day of shorter months. */
@@ -236,11 +239,13 @@ export type Session = {
   activity?: string;
   /** The question a `waiting` session waits on, shortened. Absent when it waits for something else, such as permission to run a command. */
   question?: string;
-  /** What a session in `background` waits for, in words that follow "Waiting for", such as "tests and 2 subagents". Absent when the agent didn't say. */
+  /** What a session in `background`, or with `stillWaitingOn` set to `background`, waits for, in words that follow "Waiting for", such as "tests and 2 subagents". Absent when the agent didn't say. */
   waitingFor?: string;
+  /** Work that carries on while the session is `running` or `waiting`, such as a CI watch the user sent a message during. Absent in every other status, since `background` and `ci` say it themselves. */
+  stillWaitingOn?: BackgroundWait;
   /** The ids of answered `secret` requests whose commands are still running. `sessions.stop` stops them, also when no turn is running. */
   runningSecrets?: string[];
-  /** Progress of the checks a session in `ci` waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait. */
+  /** Progress of the checks a session in `ci`, or with `stillWaitingOn` set to `ci`, waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait. */
   ciChecks?: CheckProgress;
   /** Pinned sessions stay above unpinned sessions in lists. */
   pinned?: boolean;
@@ -1878,6 +1883,14 @@ export const schemaTypes: Record<string, unknown> = {
       "scheduled"
     ]
   },
+  "BackgroundWait": {
+    "type": "string",
+    "description": "`ci` is waiting for CI checks. `background` is any other background work.",
+    "enum": [
+      "background",
+      "ci"
+    ]
+  },
   "RecurrenceUnit": {
     "type": "string",
     "enum": [
@@ -2088,7 +2101,11 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "waitingFor": {
         "type": "string",
-        "description": "What a session in `background` waits for, in words that follow \"Waiting for\", such as \"tests and 2 subagents\". Absent when the agent didn't say."
+        "description": "What a session in `background`, or with `stillWaitingOn` set to `background`, waits for, in words that follow \"Waiting for\", such as \"tests and 2 subagents\". Absent when the agent didn't say."
+      },
+      "stillWaitingOn": {
+        "$ref": "#/$defs/BackgroundWait",
+        "description": "Work that carries on while the session is `running` or `waiting`, such as a CI watch the user sent a message during. Absent in every other status, since `background` and `ci` say it themselves."
       },
       "runningSecrets": {
         "type": "array",
@@ -2099,7 +2116,7 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "ciChecks": {
         "$ref": "#/$defs/CheckProgress",
-        "description": "Progress of the checks a session in `ci` waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait."
+        "description": "Progress of the checks a session in `ci`, or with `stillWaitingOn` set to `ci`, waits for, over all the pull requests it watches. Absent when the server doesn't know it, such as when the agent runs its own command to wait."
       },
       "pinned": {
         "type": "boolean",

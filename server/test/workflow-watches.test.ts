@@ -296,6 +296,27 @@ test('GitHub check runs and legacy statuses retain pending, failure and skipped 
   assert.throws(() => parsePullRequestChecks({}), /Invalid GitHub response/);
 });
 
+test('a turn does not hide or stop a CI wait, and clients hear when the wait ends during it', async () => {
+  const t = await setup();
+  const session = async () => (await t.phone.run('sessions.get', { sessionId: t.sessionId })).session;
+  const changes: (string | undefined)[] = [];
+  try {
+    const w = t.server.app.workflows.watch(t.sessionId, input);
+    await t.server.app.workflows.poll();
+    assert.equal((await session()).stillWaitingOn, undefined, 'the ci status says it');
+    await t.phone.run('sessions.send', { sessionId: t.sessionId, messageId: newId('m-'), text: script([{ hang: true }]) });
+    await waitUntil(() => t.server.app.runtime.isTurnActive(t.sessionId));
+    const busy = await session();
+    assert.deepEqual([busy.status, busy.stillWaitingOn, busy.ciChecks?.total], ['running', 'ci', 1]);
+    assert.equal(t.server.app.workflows.get(w.id).state, 'watching');
+
+    t.server.app.onChange((topic, id) => { if (topic === 'sessions') changes.push(id); });
+    t.server.app.workflows.cancel(w.id);
+    assert.deepEqual(changes, [t.sessionId]);
+    assert.equal((await session()).stillWaitingOn, undefined);
+  } finally { await t.server.close(); }
+});
+
 test('cancelling an in-flight query cannot resurrect a watch', async () => {
   const t = await setup();
   try {

@@ -1,6 +1,6 @@
 // Runs agents for sessions: turns, steering and queueing, stop and force stop, approvals,
 // config changes, agent switches by replay, settling and forking.
-import type { AgentConfig, Attachment, EventBody, Session, StoredEvent, TurnOutcome, UsageLimitHit, UserMessageSource } from './generated/protocol.ts';
+import type { AgentConfig, Attachment, BackgroundWait, EventBody, Session, StoredEvent, TurnOutcome, UsageLimitHit, UserMessageSource } from './generated/protocol.ts';
 import { promptWithAttachments } from './attachments.ts';
 import type { EventLog } from './db/eventlog.ts';
 import type { SessionRecord, Store } from './db/store.ts';
@@ -172,9 +172,19 @@ export class Runtime {
     return asked ? 'waiting' : this.restingStatus(sessionId, run);
   }
 
-  /** What a session in `background` waits for, when the agent said. */
+  /** Background work that carries on during a turn or while the session waits for the user. */
+  stillWaitingOn(sessionId: string): BackgroundWait | undefined {
+    const status = this.deps.store.getSession(sessionId)?.status;
+    if (status !== 'running' && status !== 'waiting') return undefined;
+    if (this.deps.workflowPending(sessionId)) return 'ci';
+    const run = this.runs.get(sessionId);
+    return run?.adapter && run.background ? (run.backgroundReason ?? 'background') : undefined;
+  }
+
+  /** What a session waits for in the background, when the agent said. */
   waitingFor(sessionId: string): string | undefined {
     const run = this.runs.get(sessionId);
+    if (this.stillWaitingOn(sessionId) === 'background') return run?.waitingFor;
     if (this.deps.store.getSession(sessionId)?.status !== 'background') return undefined;
     return (run?.adapter && run.waitingFor) || (this.deps.secretCommandRunning(sessionId) ? 'a command' : undefined);
   }
@@ -252,11 +262,12 @@ export class Runtime {
       backgroundWork: (active, reason, waitingFor) => {
         if (self && !isCurrent(self)) return;
         const before = this.waitingFor(sessionId);
+        const stillBefore = this.stillWaitingOn(sessionId);
         run.background = active;
         run.backgroundReason = reason;
         run.waitingFor = waitingFor;
         this.updateRestingStatus(sessionId, run);
-        if (this.waitingFor(sessionId) !== before) this.deps.sessionChanged(sessionId);
+        if (this.waitingFor(sessionId) !== before || this.stillWaitingOn(sessionId) !== stillBefore) this.deps.sessionChanged(sessionId);
       },
       titled: (title) => {
         if (self && !isCurrent(self)) return;

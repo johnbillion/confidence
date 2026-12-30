@@ -1808,6 +1808,24 @@ await run('ci work has a distinct row shape, explicit label and explanatory sess
   assert.ok(byTestId('session-subtitle').textContent?.includes('Waiting for CI checks · 12/15'));
 });
 
+await run('a turn keeps the note about what the session still waits for', async (t) => {
+  await home(t);
+  const session = { id: 'still-test', title: 'Watching tests', status: 'running' as const, config: { agent: 'fake' }, createdAt: 1, lastActivityAt: 1, lastSequence: 0 };
+  t.server.sessions.set(session.id, { ...session, stillWaitingOn: 'ci', ciChecks: { done: 3, total: 15 } });
+  t.server.announceChanged('sessions');
+  const row = await eventually(() => byTestId('session-row'));
+  fireEvent.click(row.querySelector('.session-row-main')!);
+  await eventually(() => byTestId('ci-note'));
+  assert.equal(byTestId('ci-note').textContent, 'Still waiting for CI checks to complete (3/15).');
+  assert.equal(byTestId('ci-note').querySelectorAll('.waiting-dots.tone-ci').length, 1);
+  t.server.sessions.set(session.id, { ...session, stillWaitingOn: 'background', waitingFor: 'tests' });
+  t.server.announceChanged('sessions');
+  await eventually(() => assert.equal(byTestId('background-note').textContent, 'Still waiting for tests.'));
+  t.server.sessions.set(session.id, session);
+  t.server.announceChanged('sessions');
+  await eventually(() => gone('background-note'));
+});
+
 await run('ci work shows the GitHub icon only when the checks are known to run on GitHub', async (t) => {
   await home(t);
   const ci = (ciChecks?: { done: number; total: number; provider?: string }) => {
