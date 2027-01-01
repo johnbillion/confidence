@@ -398,9 +398,9 @@ A request for a secret, such as a password, uses the same card:
 
 - After the title: the reason, the web page to get the value from (if any) as a link with its full
   address, the command in the monospace block, and "In" with the folder it runs in (meta).
-- Each value has a label over a masked single-line field, with a `medium` Show button beside it in
-  the Deny colours. The label says how the value is delivered: "(sent to standard input)", or
-  "(sent as NAME)" with the environment variable in monospace.
+- Each value has a label over a masked single-line field, with no button to show what was typed. The
+  label says how the value is delivered: "(sent to standard input)", or "(sent as NAME)" with the
+  environment variable in monospace.
 - Hidden characters in any text from the agent are shown as codes, such as `\u{202e}`.
 - Under the fields (meta): "This command can do anything with what you enter, so only continue if
   you recognise it. Confidence doesn't save what you enter, and removes it from the output the agent

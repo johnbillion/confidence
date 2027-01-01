@@ -117,7 +117,6 @@ export function SecretCard({ item, sessionId, server }: { item: SecretItem; sess
 
 function SecretInput({ field, value, disabled, onInput }: { field: SecretField; value: string; disabled: boolean; onInput: (v: string) => void }) {
   const id = useId();
-  const [shown, setShown] = useState(false);
   return (
     <div class="secret-field">
       <label class="label" for={id}>
@@ -131,28 +130,23 @@ function SecretInput({ field, value, disabled, onInput }: { field: SecretField; 
           <span> (sent to standard input)</span>
         )}
       </label>
-      <div class="secret-input">
-        <input
-          id={id}
-          class="text-field"
-          data-testid={`secret-${field.name}`}
-          // Chrome ignores "off" on a password field and offers saved logins. Preact's types allow
-          // "one-time-code" on text fields only.
-          {...({ type: shown ? 'text' : 'password', autocomplete: 'one-time-code' } as { type: 'text' })}
-          value={value}
-          disabled={disabled}
-          autocapitalize="off"
-          autocorrect="off"
-          spellcheck={false}
-          data-1p-ignore
-          data-lpignore="true"
-          data-bwignore
-          onInput={(e) => onInput(e.currentTarget.value)}
-        />
-        <button type="button" class="card-button deny" aria-pressed={shown} aria-label={`Show ${field.label}`} onClick={() => setShown(!shown)}>
-          {shown ? 'Hide' : 'Show'}
-        </button>
-      </div>
+      <input
+        id={id}
+        class="text-field"
+        data-testid={`secret-${field.name}`}
+        // Chrome ignores "off" on a password field and offers saved logins. Preact's types allow
+        // "one-time-code" on text fields only.
+        {...({ type: 'password', autocomplete: 'one-time-code' } as unknown as { type: 'text' })}
+        value={value}
+        disabled={disabled}
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck={false}
+        data-1p-ignore
+        data-lpignore="true"
+        data-bwignore
+        onInput={(e) => onInput(e.currentTarget.value)}
+      />
     </div>
   );
 }

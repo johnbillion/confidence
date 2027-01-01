@@ -32,8 +32,6 @@ await run('a secret is sent as typed, once, and never stored on the device', asy
   screen.getByText('In /home/me/code/plugin');
   assert.equal(button('secret-run').disabled, true);
   assert.equal(byTestId('secret-password').getAttribute('type'), 'password');
-  fireEvent.click(screen.getByRole('button', { name: 'Show Password' }));
-  assert.equal(byTestId('secret-password').getAttribute('type'), 'text');
 
   type('secret-password', VALUE);
   assert.equal(button('secret-run').disabled, false);
