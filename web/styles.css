@@ -2567,16 +2567,6 @@ button.media-thumb img {
   gap: 4px;
 }
 
-.secret-input {
-  display: flex;
-  gap: 8px;
-}
-
-.secret-input .text-field {
-  flex: 1;
-  min-width: 0;
-}
-
 .approval .chip {
   background: color-mix(in srgb, var(--surface) 80%, transparent);
   border-color: transparent;
