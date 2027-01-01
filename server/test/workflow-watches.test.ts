@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '../src/client.ts';
-import { CHECK_DISCOVERY_MS, MAX_READ_ERRORS, parsePullRequestChecks, STABLE_MS, WATCH_POLL_MS,WATCH_TIMEOUT_MS, type PullRequestChecks } from '../src/workflow-watches.ts';
+import { CHECK_DISCOVERY_MS, MAX_READ_ERRORS, parseCommitChecks, parsePullRequestChecks, STABLE_MS, WATCH_POLL_MS,WATCH_TIMEOUT_MS, type PullRequestChecks } from '../src/workflow-watches.ts';
 import { newId } from '../src/util.ts';
 import { FakeClock, script, startServer, turnEnded, waitForEvent, waitUntil, type TestServer } from './helpers.ts';
 
@@ -27,6 +27,49 @@ async function setup() {
 const notifications = (s: TestServer, id: string) => s.app.events.read(id, 0).filter(e => e.body.type === 'userMessage' && e.body.messageId.startsWith('workflow-'));
 
 const notices = (s: TestServer, id: string) => s.app.events.read(id, 0).flatMap(e => e.body.type === 'notice' ? [{ level: e.body.level, text: e.body.text }] : []);
+
+test('a commit without a PR is watched by its SHA, with progress and a linked result', async () => {
+  const t = await setup();
+  try {
+    const { watch } = await t.phone.run('workflows.watch', { repo: input.repo, headSha: SHA, sessionId: t.sessionId });
+    assert.ok(!('pullRequest' in watch));
+    await t.server.app.workflows.poll();
+    assert.deepEqual(t.server.app.workflows.progress(t.sessionId), { done: 0, total: 1, provider: 'github' });
+    t.set(snapshot('failed'));
+    await t.server.app.workflows.poll();
+    assert.equal(t.server.app.workflows.get(watch.id).state, 'failed');
+    assert.deepEqual(notices(t.server, t.sessionId), [{ level: 'error', text: 'CI checks failed on example/repo@aaaaaaa (1 of 1): CI' }]);
+    const body = notifications(t.server, t.sessionId)[0].body;
+    assert.ok(body.type === 'userMessage');
+    assert.match(body.text, new RegExp(`https://github\\.com/example/repo/commit/${SHA}\n`));
+  } finally { await t.server.close(); }
+});
+
+test('watches of different commits without a PR run side by side, and one commit is watched once', async () => {
+  const t = await setup();
+  try {
+    const { workflows } = t.server.app;
+    const first = workflows.watch(t.sessionId, { repo: input.repo, headSha: SHA });
+    const second = workflows.watch(t.sessionId, { repo: input.repo, headSha: 'b'.repeat(40) });
+    const pullRequest = workflows.watch(t.sessionId, input);
+    assert.equal(workflows.watch(t.sessionId, { repo: input.repo, headSha: SHA.toUpperCase() }).id, first.id);
+    for (const w of [first, second, pullRequest]) assert.equal(workflows.get(w.id).state, 'watching');
+  } finally { await t.server.close(); }
+});
+
+test('commit checks are read from every page, and an unknown commit is an error, not an empty result', () => {
+  const page = (object: unknown) => ({ data: { repository: { object } } });
+  const nodes = (...n: unknown[]) => page({ statusCheckRollup: { contexts: { nodes: n } } });
+  assert.deepEqual(parseCommitChecks([
+    nodes({ __typename: 'CheckRun', name: 'Build', status: 'IN_PROGRESS', conclusion: null, detailsUrl: 'https://github.com/a' }),
+    nodes({ __typename: 'StatusContext', context: 'Legacy', state: 'SUCCESS', targetUrl: null }),
+  ], SHA), { headSha: SHA, state: 'open', checks: [
+    { name: 'Build', state: 'pending', url: 'https://github.com/a' },
+    { name: 'Legacy', state: 'passed', url: '' },
+  ] });
+  assert.deepEqual(parseCommitChecks([page({ statusCheckRollup: null })], SHA).checks, []);
+  for (const bad of [[], [page(null)], [page({})], [{ data: { repository: null } }]]) assert.throws(() => parseCommitChecks(bad, SHA));
+});
 
 test('the result of a watch stays in the chat once, also when it starts no turn', async () => {
   const many = (state: 'passed' | 'failed', n: number) => Array.from({ length: n }, (_, i) => ({ name: `${state} ${i + 1}`, state, url: '' }));

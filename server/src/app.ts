@@ -15,7 +15,7 @@ import { Runtime } from './runtime.ts';
 import { SecretCommands } from './secrets.ts';
 import { readUsageReset } from './usage-limits.ts';
 import { CONFIDENCE_INSTRUCTIONS } from './agents/instructions.ts';
-import { WorkflowWatches, type ReadPullRequestChecks } from './workflow-watches.ts';
+import { WorkflowWatches, type ReadChecks } from './workflow-watches.ts';
 import { AgentUpdates, claudeUpdater, codexUpdater, fakeUpdater, type AgentUpdater } from './agent-updates.ts';
 import { Scheduler } from './scheduler.ts';
 import { removeSessionAttachments } from './attachments.ts';
@@ -41,7 +41,7 @@ export interface AppOptions {
   notificationTiming?: Partial<NotificationTiming>;
   clock?: Clock;
   usageReset?: typeof readUsageReset;
-  workflowChecks?: ReadPullRequestChecks;
+  workflowChecks?: ReadChecks;
   /** Replace the agent updaters (tests). */
   agentUpdaters?: Map<string, AgentUpdater>;
   eventLog?: Partial<EventLogOptions>;

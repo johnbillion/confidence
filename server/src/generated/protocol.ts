@@ -11,12 +11,13 @@ export type ErrorInfo = {
 
 export type WorkflowWatchState = "watching" | "passed" | "failed" | "blocked" | "superseded" | "cancelled";
 
-/** A persistent watch of the checks on one GitHub pull request commit. */
+/** A persistent watch of the checks on one GitHub commit, usually the head of a pull request. */
 export type WorkflowWatch = {
   id: string;
   sessionId: string;
   repo: string;
-  pullRequest: number;
+  /** Absent when the watch is of a commit without a pull request. */
+  pullRequest?: number;
   headSha: string;
   state: WorkflowWatchState;
   detail: string;
@@ -1272,7 +1273,8 @@ export type AuditListOutput = {
 export type WorkflowsWatchInput = {
   sessionId?: string;
   repo: string;
-  pullRequest: number;
+  /** Leave out to watch the commit in `headSha` by itself. */
+  pullRequest?: number;
   headSha: string;
 };
 
@@ -1437,7 +1439,7 @@ export const operations: Record<OperationName, OperationSpec> = {
   "undo.run": {"name":"undo.run","kind":"change","agent":"ask","setting":false,"description":"Undo an earlier action from the undo history.","inputType":"UndoRunInput","outputType":"UndoRunOutput"},
   "commands.receipts": {"name":"commands.receipts","kind":"read","agent":"deny","setting":false,"description":"Which of these command ids the server has received. Clients call this after reconnecting and resend the rest.","inputType":"CommandsReceiptsInput","outputType":"CommandsReceiptsOutput"},
   "audit.list": {"name":"audit.list","kind":"read","agent":"allow","setting":false,"description":"Audit log of operations run by agents, newest first.","inputType":"AuditListInput","outputType":"AuditListOutput"},
-  "workflows.watch": {"name":"workflows.watch","kind":"create","agent":"allow","setting":false,"removedBy":"workflows.cancel","description":"Watch a GitHub PR's checks persistently, including after this turn or a server restart. Use after opening or updating a PR, and again after a CI retry. Requires authenticated gh on the Confidence server. Supply owner/repo, PR number and the full latest head SHA. Confidence sends a follow-up message to this session on failure, stable completion, changed head, missing checks or blocked access. A PR that is merged with passing checks, or closed without merging, ends the watch with no message; a merged PR with failing checks still sends one. Registration is not a CI pass; report it as pending until the result is verified.","inputType":"WorkflowsWatchInput","outputType":"WorkflowsWatchOutput"},
+  "workflows.watch": {"name":"workflows.watch","kind":"create","agent":"allow","setting":false,"removedBy":"workflows.cancel","description":"Watch the checks on a GitHub PR or commit persistently, including after this turn or a server restart. Use after opening or updating a PR, and again after a CI retry. For CI on a commit that has no open PR, such as a push to the main branch or the run after a merge, leave out the PR number and supply that commit's SHA. Requires authenticated gh on the Confidence server. Supply owner/repo, the PR number if there is one, and the full latest head SHA. Confidence sends a follow-up message to this session on failure, stable completion, changed head, missing checks or blocked access. A PR that is merged with passing checks, or closed without merging, ends the watch with no message; a merged PR with failing checks still sends one. Registration is not a CI pass; report it as pending until the result is verified.","inputType":"WorkflowsWatchInput","outputType":"WorkflowsWatchOutput"},
   "workflows.list": {"name":"workflows.list","kind":"read","agent":"allow","setting":false,"description":"List workflow watches and their latest observed result for this session. Agents may access only their own session.","inputType":"WorkflowsListInput","outputType":"WorkflowsListOutput"},
   "workflows.cancel": {"name":"workflows.cancel","kind":"reversible","agent":"allow","setting":false,"undo":"workflows.resume","description":"Cancel a workflow watch. Agents may cancel only their own watches. This does not cancel GitHub's workflow runs.","inputType":"WorkflowsCancelInput","outputType":"WorkflowsCancelOutput"},
   "workflows.resume": {"name":"workflows.resume","kind":"change","agent":"deny","setting":false,"description":"Restore a cancelled workflow watch. Used by Undo.","inputType":"WorkflowsResumeInput","outputType":"WorkflowsResumeOutput"},
@@ -1474,7 +1476,7 @@ export const schemaTypes: Record<string, unknown> = {
   },
   "WorkflowWatch": {
     "type": "object",
-    "description": "A persistent watch of the checks on one GitHub pull request commit.",
+    "description": "A persistent watch of the checks on one GitHub commit, usually the head of a pull request.",
     "properties": {
       "id": {
         "type": "string"
@@ -1486,7 +1488,8 @@ export const schemaTypes: Record<string, unknown> = {
         "type": "string"
       },
       "pullRequest": {
-        "type": "integer"
+        "type": "integer",
+        "description": "Absent when the watch is of a commit without a pull request."
       },
       "headSha": {
         "type": "string"
@@ -1505,7 +1508,6 @@ export const schemaTypes: Record<string, unknown> = {
       "id",
       "sessionId",
       "repo",
-      "pullRequest",
       "headSha",
       "state",
       "detail",
@@ -5252,7 +5254,8 @@ export const schemaTypes: Record<string, unknown> = {
       },
       "pullRequest": {
         "type": "integer",
-        "minimum": 1
+        "minimum": 1,
+        "description": "Leave out to watch the commit in `headSha` by itself."
       },
       "headSha": {
         "type": "string",
@@ -5261,7 +5264,6 @@ export const schemaTypes: Record<string, unknown> = {
     },
     "required": [
       "repo",
-      "pullRequest",
       "headSha"
     ]
   },

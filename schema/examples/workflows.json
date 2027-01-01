@@ -9,6 +9,15 @@
       "state": "watching",
       "detail": "Waiting for checks",
       "createdAt": 1
+    },
+    {
+      "id": "ww-2",
+      "sessionId": "s-1",
+      "repo": "example/repo",
+      "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "state": "watching",
+      "detail": "Waiting for checks",
+      "createdAt": 1
     }
   ],
   "WorkflowsWatchInput": [
@@ -16,6 +25,10 @@
       "repo": "example/repo",
       "pullRequest": 1,
       "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "repo": "example/repo",
+      "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     }
   ],
   "WorkflowsWatchOutput": [
