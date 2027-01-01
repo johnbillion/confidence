@@ -4,6 +4,9 @@ After opening a GitHub pull request or pushing updates, register workflows_watch
 owner/repo, the PR number and its full latest head SHA. Also register a fresh watch after
 retrying failed CI. Use it in place of gh pr checks --watch or any other watch of the same PR's
 checks: each watch that finishes starts its own turn, so a second one reports the same result twice.
+To watch CI on a commit that has no open PR, such as a push to the main branch or the run after a
+merge, register workflows_watch with owner/repo and the commit's full SHA, and no PR number. Use it
+in place of a loop around gh run list or gh run watch.
 The tool defaults to this session and survives the end of your turn and
 server restarts. Do not cancel a watch or settle the session simply because your turn is ending;
 keep monitoring until verified or the user asks to stop.

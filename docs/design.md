@@ -381,7 +381,8 @@ hidden "You:", "Agent:" and "Agent activity:" labels.
   the latest item as "Still waiting for CI checks to complete (3/15)." or "Still waiting for tests.",
   because a message doesn't stop the wait. "Waiting for you." replaces it. When a wait ends, its result stays in the chat as one
   of these lines: "CI checks passed on owner/repo#12 (15/15)", or in `error` "CI checks failed on
-  owner/repo#12 (2 of 15): Build, Lint" and "Background task failed: Run the tests".
+  owner/repo#12 (2 of 15): Build, Lint" and "Background task failed: Run the tests". Checks on a commit
+  without a pull request are named by its short SHA: "CI checks passed on owner/repo@587cf3f (15/15)".
 
 ### Approval and question card
 

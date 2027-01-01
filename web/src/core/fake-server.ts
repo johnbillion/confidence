@@ -452,7 +452,7 @@ export class FakeServer implements Transport {
       case 'workflows.watch': {
         this.session(req('sessionId'));
         const watch: WorkflowWatch = { id: `ww-${++this.counter}`, sessionId: req('sessionId'), repo: req('repo'),
-          pullRequest: i.pullRequest as number, headSha: req('headSha'), state: 'watching', detail: 'Waiting for GitHub checks', createdAt: now };
+          ...(i.pullRequest !== undefined ? { pullRequest: i.pullRequest as number } : {}), headSha: req('headSha'), state: 'watching', detail: 'Waiting for GitHub checks', createdAt: now };
         this.workflowWatches.set(watch.id, watch);
         this.updateWorkflowStatus(watch.sessionId);
         return [{ watch }, null];

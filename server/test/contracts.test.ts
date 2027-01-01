@@ -61,6 +61,7 @@ const ctx = (): Ctx => ({
 const contracts: Contracts = {
   'workflows.watch': [
     { name: 'persists a check watch', input: async c => ({ sessionId: await c.session(), repo: 'example/repo', pullRequest: 1, headSha: 'a'.repeat(40) }), expect: o => assert.equal(o.watch.state, 'watching') },
+    { name: 'watches a commit without a PR', input: async c => ({ sessionId: await c.session(), repo: 'example/repo', headSha: 'a'.repeat(40) }), expect: o => { assert.equal(o.watch.state, 'watching'); assert.ok(!('pullRequest' in o.watch)); } },
     { name: 'requires a session for local callers', input: () => ({ repo: 'example/repo', pullRequest: 1, headSha: 'a'.repeat(40) }), error: 'invalid_input' },
     { name: 'rejects a repo containing shell options', input: async c => ({ sessionId: await c.session(), repo: '--help', pullRequest: 1, headSha: 'a'.repeat(40) }), error: 'invalid_input' },
   ],
