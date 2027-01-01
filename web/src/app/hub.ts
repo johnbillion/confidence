@@ -187,6 +187,9 @@ const SHORTCUT_LIMIT = 10;
 const IDLE_MS = 5 * 60_000;
 const PRESENCE_EVERY_MS = 60_000;
 
+/** How soon a server's name is looked up again while the VPN is up but the name doesn't resolve. */
+const LOOKUP_RETRY_MS = 2_000;
+
 const SESSION_DRAFT = 'sessionDraft:';
 const MESSAGE_DRAFT_FILES = 'messageDraftFiles:';
 
@@ -277,6 +280,8 @@ export class Hub {
   private pairingSelf: AppState['pairingSelf'] = null;
   private selfAttempt = false;
   private selfRetry: Cancellable | null = null;
+  /** By server: the name lookup that is running or waiting to repeat. Gone once the name resolves. */
+  private readonly lookups = new Map<string, { retry: Cancellable | null }>();
   private readonly idFactory: () => string;
   private lastInput: number;
   /** The last presence each server was told, so only changes are sent. */
@@ -466,18 +471,37 @@ export class Hub {
 
   /**
    * Applies a network change. With Tailscale's VPN up, a server name that doesn't resolve means
-   * its DNS is off, so the app says Tailscale is down rather than that the server is.
+   * its DNS is off, so the app says Tailscale is down rather than that the server is. The VPN can
+   * come up before its DNS, and nothing reports the DNS coming up, so the lookup repeats until it works.
    */
   private networkChanged(engine: SyncEngine, n: NetworkState) {
+    const key = engine.serverKey;
+    this.cancelLookup(key);
     const resolve = this.o.resolveHost;
-    const host = this.rows.get(engine.serverKey)?.url.replace(/^https:\/\//, '').replace(/:\d+$/, '');
+    const host = this.rows.get(key)?.url.replace(/^https:\/\//, '').replace(/:\d+$/, '');
     if (!resolve || !host || !n.hasNetwork || !n.hasVpn) {
       engine.onNetworkChanged(n);
       return;
     }
-    void resolve(host).then((serverResolves) => {
-      if (this.engines.get(engine.serverKey) === engine) engine.onNetworkChanged({ ...n, serverResolves });
-    });
+    const lookup: { retry: Cancellable | null } = { retry: null };
+    this.lookups.set(key, lookup);
+    const run = () => {
+      lookup.retry = null;
+      void resolve(host).then((serverResolves) => {
+        // A newer network change, or the server's removal, makes this answer out of date.
+        if (this.lookups.get(key) !== lookup) return;
+        if (serverResolves) this.lookups.delete(key);
+        // An app that disconnects in the background has no use for the answer until it's shown again.
+        else if (this.foreground || this.o.backgroundDisconnectMs == null) lookup.retry = this.o.clock.schedule(LOOKUP_RETRY_MS, run);
+        engine.onNetworkChanged({ ...n, serverResolves });
+      });
+    };
+    run();
+  }
+
+  private cancelLookup(key: string) {
+    this.lookups.get(key)?.retry?.cancel();
+    this.lookups.delete(key);
   }
 
   refreshAgents(key: string) {
@@ -707,6 +731,7 @@ export class Hub {
     if (!existing || existing.url !== row.url) {
       this.engines.get(row.key)?.stop();
       this.engines.delete(row.key);
+      this.cancelLookup(row.key);
       this.o.persistence.put('servers', row.key, row);
       this.addEngine(row);
     } else if (existing.name !== row.name) {
@@ -764,6 +789,7 @@ export class Hub {
     this.setPrefNow(`disconnected:${key}`, JSON.stringify(row));
     this.engines.get(key)?.stop();
     this.engines.delete(key);
+    this.cancelLookup(key);
     this.rows.delete(key);
     this.open.delete(key);
     this.o.persistence.delete('servers', key);
@@ -1123,7 +1149,10 @@ export class Hub {
     this.foreground = isForeground;
     // Switching to the tab is using it.
     if (isForeground) this.lastInput = this.o.clock.now();
-    for (const e of this.engines.values()) e.onForeground(isForeground);
+    for (const e of this.engines.values()) {
+      e.onForeground(isForeground);
+      if (isForeground && this.lookups.has(e.serverKey)) this.networkChanged(e, this.o.network.current());
+    }
     if (isForeground && this.pairingSelf) this.pairWithSelf();
     this.reportPresence();
   }
@@ -1139,6 +1168,7 @@ export class Hub {
     this.stopped = true;
     this.selfRetry?.cancel();
     this.presenceHeartbeat?.cancel();
+    for (const key of [...this.lookups.keys()]) this.cancelLookup(key);
     for (const e of this.engines.values()) e.stop();
   }
 

@@ -204,9 +204,11 @@ export class SyncEngine {
 
   onNetworkChanged(state: NetworkState) {
     if (sameNetwork(state, this.network)) return;
+    // An attempt made while Tailscale was down can hang for minutes, so start a new one.
+    const staleAttempt = tailscaleDown(this.network) && !this.welcomed;
     this.network = state;
     this.resetBackoff();
-    if (!state.hasNetwork || tailscaleDown(state)) this.closeSocket();
+    if (!state.hasNetwork || tailscaleDown(state) || staleAttempt) this.closeSocket();
     this.evaluate();
   }
 
@@ -240,7 +242,7 @@ export class SyncEngine {
       this.racing = this.openSocket();
       this.probeTimer = this.clock.schedule(this.config.foregroundProbeMs, () => this.probeTimedOut());
     } else {
-      this.evaluate();
+      this.retryNow();
     }
   }
 
@@ -248,6 +250,8 @@ export class SyncEngine {
   retryNow() {
     this.resetBackoff();
     this.evaluate();
+    // evaluate() only schedules the slow probe while Tailscale looks down, which may be out of date.
+    if (tailscaleDown(this.network)) this.connectNow();
   }
 
   private resetBackoff() {

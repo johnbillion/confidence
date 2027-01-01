@@ -35,6 +35,14 @@ scenarios:
       - network: online
       - expect: {connection: connected, connectAttempts: 1}
 
+  - id: connection.tailscale-down.foreground
+    title: Coming to the foreground tries at once even when Tailscale looks down
+    given: {network: noDns, foreground: false}
+    steps:
+      - expect: {connection: tailscaleDown, connectAttempts: 0}
+      - user: {foreground: true}
+      - expect: {connection: connected, connectAttempts: 1}
+
   - id: connection.server-unreachable.backoff
     title: An unreachable server is retried with jittered backoff from 1 to 30 seconds
     given: {server: {reachable: false}}
